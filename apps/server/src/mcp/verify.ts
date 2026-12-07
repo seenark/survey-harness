@@ -46,10 +46,31 @@ export async function authenticateMcpRequest(
       });
     }
     const clientId = payload.azp as string;
+    // One indexed lookup doubles as the revocation check: the user must still have a consent or a
+    // live refresh token for this client, so revoking takes effect on already-issued JWTs.
     const [workspace, client] = await Promise.all([
       getOrCreateWorkspace(db, user.id),
-      db.oauthClient.findUnique({ where: { clientId }, select: { name: true } }),
+      db.oauthClient.findFirst({
+        where: {
+          clientId,
+          OR: [
+            { oauthconsents: { some: { userId: user.id } } },
+            {
+              oauthrefreshtokens: {
+                some: { userId: user.id, revoked: null, expiresAt: { gt: new Date() } },
+              },
+            },
+          ],
+        },
+        select: { name: true },
+      }),
     ]);
+    if (!client) {
+      throw new APIError("UNAUTHORIZED", {
+        error: "invalid_token",
+        error_description: "access for this client was revoked",
+      });
+    }
     return {
       ok: true,
       token: request.headers.get("authorization")!.replace(/^Bearer\s+/i, ""),
@@ -57,7 +78,7 @@ export async function authenticateMcpRequest(
         userId: user.id,
         workspaceId: workspace.id,
         clientId,
-        clientLabel: client?.name ?? clientId,
+        clientLabel: client.name ?? clientId,
       },
     };
   } catch (error) {

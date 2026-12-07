@@ -1,0 +1,219 @@
+import { createHash, randomBytes } from "node:crypto";
+
+import type { Database } from "@survey-harness/db";
+import {
+  cleanSubmission,
+  walkQuestions,
+  type Form,
+  type SubmissionError,
+} from "@survey-harness/engine";
+
+import type { Storage } from "../storage";
+import { loadVersionDocument } from "./responses";
+
+type AnswersInput = Parameters<Database["response"]["create"]>[0]["data"]["answers"];
+
+export const PARTIAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export type PartialFile = { fileId: string; questionId: string; filename: string; size: number };
+
+export type LoadedPartial = {
+  id: string;
+  formId: string;
+  versionId: string;
+  slug: string;
+  versionNumber: number;
+  document: Form;
+  answers: Record<string, unknown>;
+};
+
+export type LoadPartialResult =
+  | { ok: true; partial: LoadedPartial }
+  | { ok: false; kind: "not_found" | "expired" };
+
+/** Resolves a resume token to its PartialResponse and pinned Version document. */
+export async function loadPartial(
+  db: Database,
+  token: string,
+  now: Date = new Date(),
+): Promise<LoadPartialResult> {
+  const row = await db.partialResponse.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { version: true, form: { select: { slug: true } } },
+  });
+  if (!row) return { ok: false, kind: "not_found" };
+  if (row.expiresAt <= now) return { ok: false, kind: "expired" };
+  return {
+    ok: true,
+    partial: {
+      id: row.id,
+      formId: row.formId,
+      versionId: row.versionId,
+      slug: row.form.slug,
+      versionNumber: row.version.number,
+      document: loadVersionDocument(row.version.document),
+      answers: (row.answers ?? {}) as Record<string, unknown>,
+    },
+  };
+}
+
+/** Starts a PartialResponse pinned to the latest Version; null when the Form was never published. */
+export async function createPartial(db: Database, slug: string, now: Date = new Date()) {
+  const version = await db.version.findFirst({
+    where: { form: { slug } },
+    orderBy: { number: "desc" },
+  });
+  if (!version) return null;
+  const token = randomBytes(32).toString("base64url");
+  await db.partialResponse.create({
+    data: {
+      formId: version.formId,
+      versionId: version.id,
+      tokenHash: hashToken(token),
+      answers: {},
+      expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
+    },
+  });
+  return {
+    token,
+    versionNumber: version.number,
+    document: loadVersionDocument(version.document),
+  };
+}
+
+export type PartialView = {
+  slug: string;
+  versionNumber: number;
+  document: Form;
+  answers: Record<string, unknown>;
+  files: PartialFile[];
+};
+
+export async function getPartial(
+  db: Database,
+  token: string,
+  now?: Date,
+): Promise<{ ok: true; view: PartialView } | { ok: false; kind: "not_found" | "expired" }> {
+  const loaded = await loadPartial(db, token, now);
+  if (!loaded.ok) return loaded;
+  const { partial } = loaded;
+  const files = await db.uploadedFile.findMany({
+    where: { partialResponseId: partial.id, status: "attached" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, questionId: true, filename: true, size: true },
+  });
+  return {
+    ok: true,
+    view: {
+      slug: partial.slug,
+      versionNumber: partial.versionNumber,
+      document: partial.document,
+      answers: partial.answers,
+      files: files.map((f) => ({
+        fileId: f.id,
+        questionId: f.questionId,
+        filename: f.filename,
+        size: f.size,
+      })),
+    },
+  };
+}
+
+/** Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry. */
+export async function savePartial(
+  db: Database,
+  token: string,
+  answers: Record<string, unknown>,
+  now: Date = new Date(),
+): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" }> {
+  const loaded = await loadPartial(db, token, now);
+  if (!loaded.ok) return loaded;
+  const known = new Set<string>();
+  walkQuestions(loaded.partial.document, (q) => known.add(q.id));
+  const kept = Object.fromEntries(Object.entries(answers).filter(([id]) => known.has(id)));
+  await db.partialResponse.update({
+    where: { id: loaded.partial.id },
+    data: {
+      answers: kept as unknown as AnswersInput,
+      expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
+    },
+  });
+  return { ok: true };
+}
+
+export type SubmitPartialResult =
+  | { ok: true; responseId: string }
+  | { ok: false; kind: "not_found" | "expired" }
+  | { ok: false; kind: "invalid"; errors: SubmissionError[] };
+
+/**
+ * Validates the saved answers against the pinned Version and stores the cleaned result as a
+ * Response. File answers must be files attached to this PartialResponse for that question; those
+ * files move to the Response and the rest are deleted with the PartialResponse.
+ */
+export async function submitPartial(
+  db: Database,
+  storage: Storage,
+  token: string,
+  now: Date = new Date(),
+): Promise<SubmitPartialResult> {
+  const loaded = await loadPartial(db, token, now);
+  if (!loaded.ok) return loaded;
+  const { partial } = loaded;
+
+  const cleaned = cleanSubmission(partial.document, partial.answers);
+  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: cleaned.errors };
+
+  const files = await db.uploadedFile.findMany({
+    where: { partialResponseId: partial.id },
+    select: { id: true, questionId: true, status: true, storageKey: true },
+  });
+  const attachedTo = new Map(
+    files.filter((f) => f.status === "attached").map((f) => [f.id, f.questionId]),
+  );
+  const errors: SubmissionError[] = [];
+  const used = new Set<string>();
+  walkQuestions(partial.document, (q) => {
+    if (q.type !== "file_upload") return;
+    const value = cleaned.answers[q.id];
+    if (!Array.isArray(value)) return;
+    for (const id of value as string[]) {
+      if (attachedTo.get(id) === q.id) used.add(id);
+      else
+        errors.push({ questionId: q.id, message: "An uploaded file is missing. Upload it again" });
+    }
+  });
+  if (errors.length > 0) return { ok: false, kind: "invalid", errors };
+
+  class LostRace extends Error {}
+  let responseId: string;
+  try {
+    responseId = await db.$transaction(async (tx) => {
+      const response = await tx.response.create({
+        data: {
+          formId: partial.formId,
+          versionId: partial.versionId,
+          // AnswerValue is JSON-serialisable; Prisma's input type cannot see through the record.
+          answers: cleaned.answers as unknown as AnswersInput,
+        },
+        select: { id: true },
+      });
+      await tx.uploadedFile.updateMany({
+        where: { id: { in: [...used] }, partialResponseId: partial.id },
+        data: { responseId: response.id, partialResponseId: null },
+      });
+      // Deleting the PartialResponse also deletes its remaining (unused or pending) file rows.
+      const removed = await tx.partialResponse.deleteMany({ where: { id: partial.id } });
+      // Another submit of the same token won the race.
+      if (removed.count === 0) throw new LostRace();
+      return response.id;
+    });
+  } catch (e) {
+    if (e instanceof LostRace) return { ok: false, kind: "not_found" };
+    throw e;
+  }
+  await Promise.all(files.filter((f) => !used.has(f.id)).map((f) => storage.delete(f.storageKey)));
+  return { ok: true, responseId };
+}

@@ -3,12 +3,15 @@ import type { Database } from "@survey-harness/db";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { Actor } from "../domain/forms";
+import type { Storage } from "../storage";
 
 export type McpDeps = {
   db: Database;
   auth: Auth;
   /** Public origin, e.g. `https://forms.example.com`; used for preview links and OAuth metadata. */
   baseUrl: string;
+  /** Object storage (logos). */
+  storage: Storage;
 };
 
 /** What a verified bearer token resolves to. */

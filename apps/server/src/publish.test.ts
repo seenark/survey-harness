@@ -6,11 +6,11 @@ import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
 import { createApp } from "./app";
 import { applyDraftOperation, createForm } from "./domain/forms";
 import { ENV } from "./env.server";
-import { auth, db } from "./services";
+import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
 const baseUrl = ENV.BETTER_AUTH_URL.replace(/\/+$/, "");
-const app = createApp({ db, auth, baseUrl });
+const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(() => resetDb(db));
 

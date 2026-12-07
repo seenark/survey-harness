@@ -15,7 +15,11 @@ export default defineConfig({
     tsconfigPaths: true,
   },
   plugins: [
-    serverProxy("http://localhost:3000", ["/api", "/mcp", "/.well-known"]),
+    serverProxy([
+      { target: "http://localhost:3000", prefixes: ["/api", "/mcp", "/.well-known"] },
+      // Presigned storage URLs are signed for this origin; RustFS from docker-compose.yml.
+      { target: "http://localhost:9100", prefixes: ["/survey-harness"] },
+    ]),
     varlockVitePlugin({ ssrInjectMode: "auto-load" }),
     tailwindcss(),
     tanstackStart(),

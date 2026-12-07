@@ -14,24 +14,31 @@ import {
 import { Elysia } from "elysia";
 
 import { previewRoutes } from "./routes/preview";
+import { brandingRoutes } from "./routes/branding";
+import { clientsRoutes } from "./routes/clients";
 import { publicRoutes } from "./routes/public";
 import { publishRoutes } from "./routes/publish";
+import { responsesRoutes } from "./routes/responses";
+import { tryRoutes } from "./routes/try";
 import { handleMcpRequest } from "./mcp/server";
 import { createSessionWorkspace } from "./session";
+import { type Storage } from "./storage";
 
 export type AppDeps = {
   db: Database;
   auth: Auth;
   /** Public origin the app is served from (BETTER_AUTH_URL). */
   baseUrl: string;
+  /** Object storage for uploads and logos (RustFS). */
+  storage: Storage;
 };
 
 const PUBLIC_CORS = { "Access-Control-Allow-Origin": "*" };
 
-export function createApp({ db, auth, baseUrl: rawBaseUrl }: AppDeps) {
+export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const env = { BETTER_AUTH_URL: baseUrl };
-  const mcpDeps = { db, auth, baseUrl };
+  const mcpDeps = { db, auth, baseUrl, storage };
   const authServerMetadata = oauthProviderAuthServerMetadata(auth, { headers: PUBLIC_CORS });
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth, { headers: PUBLIC_CORS });
   // RFC 9728 protected resource metadata for the MCP endpoint.
@@ -79,8 +86,12 @@ export function createApp({ db, auth, baseUrl: rawBaseUrl }: AppDeps) {
         };
       })
       .use(previewRoutes({ db, auth, baseUrl, sessionWorkspace }))
-      .use(publishRoutes({ db, auth, baseUrl, sessionWorkspace }))
-      .use(publicRoutes({ db, auth, baseUrl, sessionWorkspace }))
+      .use(publishRoutes({ db, auth, baseUrl, storage, sessionWorkspace }))
+      .use(responsesRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
+      .use(publicRoutes({ db, storage }))
+      .use(tryRoutes({ db, auth, baseUrl, sessionWorkspace }))
+      .use(brandingRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
+      .use(clientsRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
       .get("/", () => "OK")
   );
 }

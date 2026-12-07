@@ -1,5 +1,7 @@
 import type { Database } from "@survey-harness/db";
 
+import type { Storage } from "../storage";
+
 import { publish } from "../events";
 import type { Actor } from "./forms";
 import { getDraftStatus } from "./status";
@@ -68,6 +70,7 @@ export type ConfirmPublishResult =
  */
 export async function confirmPublish(
   db: Database,
+  storage: Storage,
   input: { workspaceId: string; formId: string },
 ): Promise<ConfirmPublishResult> {
   const { workspaceId, formId } = input;
@@ -90,7 +93,7 @@ export async function confirmPublish(
 
     const latest = await tx.version.findFirst({ where: { formId }, orderBy: { number: "desc" } });
     if (latest && stableStringify(latest.document) === stableStringify(draftDocument)) {
-      return { version: latest.number, created: false };
+      return { version: latest.number, created: false, storageKeys: [] as string[] };
     }
     const number = (latest?.number ?? 0) + 1;
     await tx.version.create({ data: { formId, number, document: draftDocument as object } });
@@ -98,19 +101,25 @@ export async function confirmPublish(
       where: { formId, status: "pending" },
       data: { status: "confirmed" },
     });
+    const files = await tx.uploadedFile.findMany({
+      where: { testResponse: { formId } },
+      select: { storageKey: true },
+    });
     await tx.uploadedFile.deleteMany({ where: { testResponse: { formId } } });
     await tx.testResponse.deleteMany({ where: { formId } });
     await tx.activityEntry.create({
       data: { formId, kind: "published", message: `published v${number}` },
     });
-    return { version: number, created: true };
+    return { version: number, created: true, storageKeys: files.map((f) => f.storageKey) };
   });
   if (!result) return { ok: false, kind: "not_found" };
   if (result.created) {
+    // Objects go after the commit; a failed delete leaves nothing referencing them.
+    await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
     publish(formId, { type: "publish_changed", status: "confirmed", version: result.version });
     publish(formId, { type: "activity", message: `published v${result.version}` });
   }
-  return { ok: true, ...result };
+  return { ok: true, version: result.version, created: result.created };
 }
 
 /** Cancels the pending publish request(s); true when something was pending. */

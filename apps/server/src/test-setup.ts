@@ -6,6 +6,8 @@ const TEST_DB = "survey_harness_test";
 const BASE = "postgresql://postgres:password@localhost:5442";
 
 process.env.DATABASE_URL = `${BASE}/${TEST_DB}`;
+// Tests talk to RustFS directly (no dev proxy), so presigned URLs must target it too.
+process.env.S3_PUBLIC_ENDPOINT = process.env.S3_ENDPOINT ?? "http://localhost:9100";
 
 const admin = new Bun.SQL(`${BASE}/postgres`);
 const existing = await admin`SELECT 1 FROM pg_database WHERE datname = ${TEST_DB}`;

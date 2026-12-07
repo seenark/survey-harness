@@ -59,7 +59,7 @@ function Logo({ form }: { form: Form }) {
   if (!form.logo) return null;
   return (
     <img
-      src={`/api/public/files/${form.logo.fileId}`}
+      src={`/api/public/logos/${form.logo.fileId}`}
       alt=""
       className="mb-6 h-12 w-auto max-w-full object-contain object-left"
     />

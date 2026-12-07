@@ -71,7 +71,7 @@ export const testsLine = (status: DraftStatus) => {
 /** Creates or replaces (by name) a test case of the Draft. */
 export async function upsertTestCase(
   db: Database,
-  input: { workspaceId: string; formId: string; testCase: TestCase },
+  input: { workspaceId: string; formId: string; testCase: TestCase; activity?: string },
 ): Promise<TestCaseResult> {
   const { workspaceId, formId, testCase } = input;
   const owned = await db.form.findFirst({
@@ -91,7 +91,12 @@ export async function upsertTestCase(
   if (existing) await db.testCase.update({ where: { id: existing.id }, data });
   else await db.testCase.create({ data: { formId, name: testCase.name, ...data } });
   publish(formId, { type: "tests_changed" });
-  await log(db, formId, "test_case", `${existing ? "updated" : "added"} test "${testCase.name}"`);
+  await log(
+    db,
+    formId,
+    "test_case",
+    input.activity ?? `${existing ? "updated" : "added"} test "${testCase.name}"`,
+  );
   return { ok: true, created: !existing, status: (await getDraftStatus(db, formId))! };
 }
 

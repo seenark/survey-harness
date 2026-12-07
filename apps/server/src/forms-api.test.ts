@@ -4,10 +4,10 @@ import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
 import { createApp } from "./app";
 import { createForm } from "./domain/forms";
 import { ENV } from "./env.server";
-import { auth, db } from "./services";
+import { auth, db, storage } from "./services";
 import { createSignedInUser, resetDb } from "./test-support";
 
-const app = createApp({ db, auth, baseUrl: ENV.BETTER_AUTH_URL });
+const app = createApp({ db, auth, storage, baseUrl: ENV.BETTER_AUTH_URL });
 const get = (path: string, cookie?: string) =>
   app.handle(new Request(`http://localhost${path}`, { headers: cookie ? { cookie } : {} }));
 

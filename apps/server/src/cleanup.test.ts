@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { runCleanup } from "./jobs/cleanup";
+import { setupForm } from "./public-test-support";
+import { db, storage } from "./services";
+import { resetDb } from "./test-support";
+
+beforeEach(() => resetDb(db));
+
+const DAY = 86_400_000;
+
+async function seedFile(
+  formId: string,
+  name: string,
+  data: Record<string, unknown>,
+): Promise<string> {
+  const key = `uploads/${formId}/${name}`;
+  await storage.write(key, new TextEncoder().encode(name), "text/plain");
+  await db.uploadedFile.create({
+    data: {
+      storageKey: key,
+      filename: `${name}.txt`,
+      contentType: "text/plain",
+      size: name.length,
+      questionId: "q_name",
+      ...data,
+    } as never,
+  });
+  return key;
+}
+
+describe("runCleanup", () => {
+  test("removes expired partials, stale pending uploads and orphans; keeps live files", async () => {
+    const s = await setupForm([{ id: "q_name", type: "text", title: "Name", required: true }]);
+    await s.publishForm();
+    const live = await s.startPartial();
+    const dead = await s.startPartial();
+    const version = await db.version.findFirstOrThrow({ where: { formId: s.form.id } });
+    const livePartial = await db.partialResponse.findFirstOrThrow({
+      where: { tokenHash: { not: "" } },
+      orderBy: { updatedAt: "asc" },
+    });
+    const deadPartial = await db.partialResponse.findFirstOrThrow({
+      orderBy: { updatedAt: "desc" },
+    });
+    await db.partialResponse.update({
+      where: { id: deadPartial.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    const response = await db.response.create({
+      data: { formId: s.form.id, versionId: version.id, answers: {} },
+    });
+
+    const keys = {
+      liveAttached: await seedFile(s.form.id, "live-attached", {
+        status: "attached",
+        partialResponseId: livePartial.id,
+      }),
+      livePendingFresh: await seedFile(s.form.id, "live-pending", {
+        status: "pending",
+        partialResponseId: livePartial.id,
+      }),
+      pendingStale: await seedFile(s.form.id, "pending-stale", {
+        status: "pending",
+        partialResponseId: livePartial.id,
+        createdAt: new Date(Date.now() - 2 * DAY),
+      }),
+      ofExpired: await seedFile(s.form.id, "of-expired", {
+        status: "attached",
+        partialResponseId: deadPartial.id,
+      }),
+      orphan: await seedFile(s.form.id, "orphan", { status: "attached" }),
+      onResponse: await seedFile(s.form.id, "on-response", {
+        status: "attached",
+        responseId: response.id,
+      }),
+    };
+
+    const run = () => runCleanup({ db, storage, now: new Date() });
+    await run();
+
+    const exists = async (k: string) => (await storage.size(k)) !== null;
+    expect(await exists(keys.liveAttached)).toBe(true);
+    expect(await exists(keys.livePendingFresh)).toBe(true);
+    expect(await exists(keys.onResponse)).toBe(true);
+    expect(await exists(keys.pendingStale)).toBe(false);
+    expect(await exists(keys.ofExpired)).toBe(false);
+    expect(await exists(keys.orphan)).toBe(false);
+    expect(await db.uploadedFile.count()).toBe(3);
+    expect(await db.partialResponse.count()).toBe(1);
+    expect((await s.load(live.token)).status).toBe(200);
+    expect((await s.load(dead.token)).status).toBe(404);
+
+    // Idempotent.
+    await run();
+    expect(await db.uploadedFile.count()).toBe(3);
+    expect(await db.partialResponse.count()).toBe(1);
+  });
+});

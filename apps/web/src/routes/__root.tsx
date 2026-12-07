@@ -1,12 +1,18 @@
 import { Toaster } from "@survey-harness/ui/components/sonner";
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
-import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
-
-import Header from "../components/header";
+import { lazy, Suspense } from "react";
 
 import appCss from "../index.css?url";
 
 export interface RouterAppContext {}
+
+const Devtools = import.meta.env.DEV
+  ? lazy(() =>
+      import("@tanstack/react-router-devtools").then((m) => ({
+        default: () => <m.TanStackRouterDevtools position="bottom-left" />,
+      })),
+    )
+  : null;
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
@@ -19,7 +25,12 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         content: "width=device-width, initial-scale=1",
       },
       {
-        title: "My App",
+        title: "Survey Harness",
+      },
+      {
+        name: "description",
+        content:
+          "Build forms by chatting with your own AI client. Preview them live, then publish a link.",
       },
     ],
     links: [
@@ -40,12 +51,13 @@ function RootDocument() {
         <HeadContent />
       </head>
       <body>
-        <div className="grid h-svh grid-rows-[auto_1fr]">
-          <Header />
-          <Outlet />
-        </div>
+        <Outlet />
         <Toaster richColors />
-        <TanStackRouterDevtools position="bottom-left" />
+        {Devtools ? (
+          <Suspense fallback={null}>
+            <Devtools />
+          </Suspense>
+        ) : null}
         <Scripts />
       </body>
     </html>

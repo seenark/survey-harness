@@ -21,17 +21,20 @@ function FormsPage() {
       ) : (
         <ul className="mt-6 divide-y rounded-lg border">
           {forms.map((form) => (
-            <li key={form.id}>
+            <li key={form.id} className="flex items-baseline hover:bg-muted">
               <Link
                 to="/forms/$id/preview"
                 params={{ id: form.id }}
-                className="flex items-baseline justify-between gap-4 px-4 py-3 hover:bg-muted"
+                className="flex min-w-0 flex-1 items-baseline justify-between gap-4 px-4 py-3"
               >
-                <span className="font-medium">{form.title}</span>
-                <span className="text-sm text-muted-foreground">
+                <span className="truncate font-medium">{form.title}</span>
+                <span className="shrink-0 text-sm text-muted-foreground">
                   Updated {new Date(form.updatedAt).toLocaleString()}
                 </span>
               </Link>
+              <a href={`/forms/${form.id}/responses`} className="px-4 py-3 text-sm underline">
+                Responses
+              </a>
             </li>
           ))}
         </ul>

@@ -4,15 +4,17 @@ import { Elysia } from "elysia";
 
 import { cancelPublish, confirmPublish, getPublication } from "../domain/publish";
 import type { SessionWorkspace } from "../session";
+import type { Storage } from "../storage";
 
 export type RouteDeps = {
   db: Database;
   auth: Auth;
   baseUrl: string;
+  storage: Storage;
   sessionWorkspace: SessionWorkspace;
 };
 
-export const publishRoutes = ({ db, baseUrl, sessionWorkspace }: RouteDeps) =>
+export const publishRoutes = ({ db, storage, baseUrl, sessionWorkspace }: RouteDeps) =>
   new Elysia()
     .get("/api/forms/:id/publication", async ({ request, params, status }) => {
       const current = await sessionWorkspace(request);
@@ -28,7 +30,7 @@ export const publishRoutes = ({ db, baseUrl, sessionWorkspace }: RouteDeps) =>
     .post("/api/forms/:id/publish", async ({ request, params, status }) => {
       const current = await sessionWorkspace(request);
       if (!current) return status(401, { error: "Unauthorized" });
-      const result = await confirmPublish(db, {
+      const result = await confirmPublish(db, storage, {
         workspaceId: current.workspace.id,
         formId: params.id,
       });

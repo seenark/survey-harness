@@ -3,28 +3,29 @@ import { Link } from "@tanstack/react-router";
 import UserMenu from "./user-menu";
 
 export default function Header() {
-  const links = [
-    { to: "/", label: "Home" },
-    { to: "/forms", label: "Forms" },
-  ] as const;
+  const linkClass = "text-sm text-muted-foreground transition-colors hover:text-foreground";
 
   return (
-    <div>
-      <div className="flex flex-row items-center justify-between px-2 py-1">
-        <nav className="flex gap-4 text-lg">
-          {links.map(({ to, label }) => {
-            return (
-              <Link key={to} to={to}>
-                {label}
-              </Link>
-            );
-          })}
+    <header className="border-b">
+      <div className="flex items-center justify-between px-4 py-2">
+        <nav className="flex items-center gap-6">
+          <Link to="/forms" className="text-sm font-semibold">
+            Survey Harness
+          </Link>
+          <Link
+            to="/forms"
+            className={linkClass}
+            activeProps={{ className: "text-sm text-foreground" }}
+          >
+            Forms
+          </Link>
+          {/* Plain anchor: the AI clients route is created by a sibling. */}
+          <a href="/settings/clients" className={linkClass}>
+            AI clients
+          </a>
         </nav>
-        <div className="flex items-center gap-2">
-          <UserMenu />
-        </div>
+        <UserMenu />
       </div>
-      <hr />
-    </div>
+    </header>
   );
 }

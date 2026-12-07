@@ -8,7 +8,7 @@ import { PublishPanel } from "@/components/preview/publish-panel";
 import { RevisionsTab } from "@/components/preview/revisions-tab";
 import { StatusBadges } from "@/components/preview/status-badges";
 import { StructureTab } from "@/components/preview/structure-tab";
-import { TryTab } from "@/components/preview/try-tab";
+import { TryMode } from "@/components/preview/try-mode";
 import { NotFoundError, fetchForm } from "@/lib/forms";
 import { usePreviewData } from "@/lib/preview";
 
@@ -54,12 +54,17 @@ function PreviewPage() {
             </Link>
             <h1 className="truncate text-xl font-bold">{data.form.document.title}</h1>
           </div>
-          <span
-            className={`shrink-0 text-xs ${data.connected ? "text-emerald-600" : "text-muted-foreground"}`}
-            title={data.connected ? "Live updates connected" : "Reconnecting…"}
-          >
-            {data.connected ? "● Live" : "○ Reconnecting"}
-          </span>
+          <div className="flex shrink-0 items-baseline gap-4">
+            <a href={`/forms/${initial.id}/responses`} className="text-xs underline">
+              Responses
+            </a>
+            <span
+              className={`text-xs ${data.connected ? "text-emerald-600" : "text-muted-foreground"}`}
+              title={data.connected ? "Live updates connected" : "Reconnecting…"}
+            >
+              {data.connected ? "● Live" : "○ Reconnecting"}
+            </span>
+          </div>
         </div>
         <StatusBadges status={data.status} />
         <PublishPanel formId={initial.id} />
@@ -105,7 +110,7 @@ function PreviewPage() {
         {tab === "revisions" ? (
           <RevisionsTab formId={initial.id} revisions={data.revisions} onChanged={data.refresh} />
         ) : null}
-        {tab === "try" ? <TryTab /> : null}
+        {tab === "try" ? <TryMode formId={initial.id} document={data.form.document} /> : null}
       </main>
     </div>
   );

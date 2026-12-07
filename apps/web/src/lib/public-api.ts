@@ -3,29 +3,62 @@ import type { Answers, Form } from "@survey-harness/engine";
 export type PublicForm = { versionNumber: number; document: Form };
 
 export class PublicNotFoundError extends Error {}
+/** The saved answers (resume token) are unknown or older than 30 days. */
+export class PartialExpiredError extends Error {}
+export class PartialNotFoundError extends Error {}
+
+const enc = encodeURIComponent;
+const jsonHeaders = { "content-type": "application/json" };
 
 export async function fetchPublicForm(slug: string): Promise<PublicForm> {
-  const res = await fetch(`/api/public/forms/${encodeURIComponent(slug)}`);
+  const res = await fetch(`/api/public/forms/${enc(slug)}`);
   if (res.status === 404) throw new PublicNotFoundError("This form is not published.");
   if (!res.ok) throw new Error(`Could not load the form (${res.status})`);
   return res.json();
+}
+
+export type StartedPartial = PublicForm & { token: string };
+
+export async function createPartial(slug: string): Promise<StartedPartial> {
+  const res = await fetch(`/api/public/forms/${enc(slug)}/partials`, { method: "POST" });
+  if (res.status === 404) throw new PublicNotFoundError("This form is not published.");
+  if (!res.ok) throw new Error(`Could not start the form (${res.status})`);
+  return res.json();
+}
+
+export type PartialFile = { fileId: string; questionId: string; filename: string; size: number };
+export type LoadedPartial = PublicForm & {
+  slug: string;
+  answers: Answers;
+  files: PartialFile[];
+};
+
+export async function fetchPartial(token: string): Promise<LoadedPartial> {
+  const res = await fetch(`/api/public/partials/${enc(token)}`);
+  if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!res.ok) throw new Error(`Could not load saved answers (${res.status})`);
+  return res.json();
+}
+
+export async function savePartial(token: string, answers: Answers): Promise<void> {
+  const res = await fetch(`/api/public/partials/${enc(token)}`, {
+    method: "PUT",
+    headers: jsonHeaders,
+    body: JSON.stringify({ answers }),
+  });
+  if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!res.ok) throw new Error(`Could not save (${res.status})`);
 }
 
 export type SubmitOutcome =
   | { ok: true; responseId: string }
   | { ok: false; errors: Record<string, string>; message?: string };
 
-/** Posts answers pinned to the Version the respondent saw; maps server errors by question id. */
-export async function submitPublicResponse(
-  slug: string,
-  versionNumber: number,
-  answers: Answers,
-): Promise<SubmitOutcome> {
-  const res = await fetch(`/api/public/forms/${encodeURIComponent(slug)}/responses`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ versionNumber, answers }),
-  });
+/** Submits the saved answers of a partial; maps server errors by question id. */
+export async function submitPartial(token: string): Promise<SubmitOutcome> {
+  const res = await fetch(`/api/public/partials/${enc(token)}/submit`, { method: "POST" });
   if (res.status === 201) return { ok: true, responseId: (await res.json()).responseId };
   if (res.status === 422) {
     const body: { errors: { questionId: string; message: string }[] } = await res.json();
@@ -34,5 +67,41 @@ export async function submitPublicResponse(
       errors: Object.fromEntries(body.errors.map((e) => [e.questionId, e.message])),
     };
   }
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
   return { ok: false, errors: {}, message: "Could not submit. Please try again." };
+}
+
+/** Requests an upload slot, PUTs the file to the presigned URL, then completes it. */
+export async function uploadPartialFile(
+  token: string,
+  questionId: string,
+  file: File,
+): Promise<{ fileId: string; filename: string }> {
+  const contentType = file.type || "application/octet-stream";
+  const requested = await fetch(`/api/public/partials/${enc(token)}/uploads`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({ questionId, filename: file.name, contentType, size: file.size }),
+  });
+  if (requested.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!requested.ok) throw new Error(await uploadError(requested, "Could not upload the file."));
+  const { fileId, uploadUrl }: { fileId: string; uploadUrl: string } = await requested.json();
+
+  const put = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "content-type": contentType },
+    body: file,
+  });
+  if (!put.ok) throw new Error("Could not upload the file.");
+
+  const done = await fetch(`/api/public/partials/${enc(token)}/uploads/${enc(fileId)}/complete`, {
+    method: "POST",
+  });
+  if (!done.ok) throw new Error(await uploadError(done, "Could not upload the file."));
+  return { fileId, filename: file.name };
+}
+
+async function uploadError(res: Response, fallback: string): Promise<string> {
+  const body: { error?: string } | null = await res.json().catch(() => null);
+  return res.status === 422 && body?.error ? body.error : fallback;
 }

@@ -4,11 +4,11 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { createApp } from "./app";
 import { ENV } from "./env.server";
-import { auth, db } from "./services";
+import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
 const baseUrl = ENV.BETTER_AUTH_URL.replace(/\/+$/, "");
-const app = createApp({ db, auth, baseUrl });
+const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(() => resetDb(db));
 
