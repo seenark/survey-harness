@@ -45,7 +45,7 @@ const mcpInitialize = (accessToken: string) =>
   );
 
 const api = (path: string, cookie: string, method = "GET") =>
-  app.handle(new Request(`${baseUrl}${path}`, { method, headers: { cookie } }));
+  app.handle(new Request(`${baseUrl}${path}`, { method, headers: { cookie, origin: baseUrl } }));
 
 type ClientRow = { clientId: string; name: string; createdAt: string; lastUsedAt: string | null };
 const listClients = async (cookie: string) =>
@@ -55,8 +55,14 @@ describe("connected AI clients", () => {
   test("requires sign-in", async () => {
     expect((await app.handle(new Request(`${baseUrl}/api/oauth-clients`))).status).toBe(401);
     expect(
-      (await app.handle(new Request(`${baseUrl}/api/oauth-clients/x`, { method: "DELETE" })))
-        .status,
+      (
+        await app.handle(
+          new Request(`${baseUrl}/api/oauth-clients/x`, {
+            method: "DELETE",
+            headers: { origin: baseUrl },
+          }),
+        )
+      ).status,
     ).toBe(401);
   });
 

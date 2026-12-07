@@ -3,6 +3,7 @@ import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 
 /** Where Better Auth mounts its routes; also the OAuth issuer path. */
@@ -26,13 +27,23 @@ export type AuthConfig = {
   CORS_ORIGIN: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
+  /** Comma-separated sign-up allowlist; empty or unset lets anyone sign up. */
+  ALLOWED_EMAILS?: string;
 };
+
+/** Parses the ALLOWED_EMAILS list into lowercase addresses. */
+export const parseAllowedEmails = (raw: string | undefined) =>
+  (raw ?? "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
 
 export function createAuth(
   env: AuthConfig,
   database: Database,
   desktopOrigins: readonly string[] = [],
 ) {
+  const allowedEmails = parseAllowedEmails(env.ALLOWED_EMAILS);
   return betterAuth({
     database: prismaAdapter(database, {
       provider: "postgresql",
@@ -47,6 +58,8 @@ export function createAuth(
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
+      // Behind Cloudflare, cf-connecting-ip is set by the edge; Caddy forwards it untouched.
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
       defaultCookieAttributes: {
         sameSite: "lax",
         secure: env.BETTER_AUTH_URL.startsWith("https://"),
@@ -56,6 +69,13 @@ export function createAuth(
     databaseHooks: {
       user: {
         create: {
+          before: async (user) => {
+            if (allowedEmails.length > 0 && !allowedEmails.includes(user.email.toLowerCase())) {
+              throw new APIError("FORBIDDEN", {
+                message: "This email address is not allowed to sign up.",
+              });
+            }
+          },
           after: async (user) => {
             await getOrCreateWorkspace(database, user.id);
           },

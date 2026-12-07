@@ -1,7 +1,7 @@
 import type { Answers, AnswerValue, Question } from "@survey-harness/engine";
 import * as React from "react";
 
-import { FileField, type UploadFile } from "./file-field";
+import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
 import { SignaturePad } from "./signature-pad";
 
 /** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
@@ -20,6 +20,8 @@ export type FieldProps<Q extends Question = Question> = {
   invalid: boolean;
   describedBy: string | undefined;
   uploadFile: UploadFile | undefined;
+  files?: FileMeta;
+  removeFile?: RemoveFile;
 };
 
 const focusRing =
@@ -478,6 +480,8 @@ function Upload({
   onChange,
   describedBy,
   uploadFile,
+  files,
+  removeFile,
 }: FieldProps<Of<"file_upload">>) {
   return (
     <FileField
@@ -489,6 +493,8 @@ function Upload({
       value={asList(value)}
       onChange={onChange}
       uploadFile={uploadFile}
+      files={files}
+      removeFile={removeFile}
       describedBy={describedBy}
     />
   );

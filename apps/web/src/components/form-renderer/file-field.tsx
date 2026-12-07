@@ -5,6 +5,9 @@ export type UploadFile = (
   file: File,
 ) => Promise<{ fileId: string; filename: string }>;
 
+/** fileId -> metadata of files already attached (e.g. after resuming saved answers). */
+export type FileMeta = Record<string, { filename: string; size?: number }>;
+export type RemoveFile = (questionId: string, fileId: string) => Promise<void>;
 type Props = {
   id: string;
   questionId: string;
@@ -15,6 +18,8 @@ type Props = {
   onChange: (value: string[] | undefined) => void;
   uploadFile: UploadFile | undefined;
   describedBy?: string;
+  files?: FileMeta;
+  removeFile?: RemoveFile;
 };
 
 function matchesType(file: File, allowed: string[]): boolean {
@@ -40,6 +45,8 @@ export function FileField({
   onChange,
   uploadFile,
   describedBy,
+  files,
+  removeFile,
 }: Props) {
   const [names, setNames] = React.useState<Record<string, string>>({});
   const [uploading, setUploading] = React.useState(0);
@@ -48,6 +55,8 @@ export function FileField({
   // Uploads finish asynchronously; always append to the latest list.
   const latest = React.useRef(value);
   latest.current = value;
+
+  const nameOf = (fileId: string) => names[fileId] ?? files?.[fileId]?.filename ?? fileId;
 
   if (!uploadFile) {
     return (
@@ -104,8 +113,17 @@ export function FileField({
     );
   };
 
-  const remove = (fileId: string) => {
-    const next = value.filter((f) => f !== fileId);
+  const remove = async (fileId: string) => {
+    if (removeFile) {
+      try {
+        await removeFile(questionId, fileId);
+      } catch {
+        setProblems([`${nameOf(fileId)}: could not remove the file. Please try again.`]);
+        return;
+      }
+    }
+    setProblems([]);
+    const next = latest.current.filter((f) => f !== fileId);
     onChange(next.length > 0 ? next : undefined);
   };
 
@@ -138,12 +156,12 @@ export function FileField({
               key={fileId}
               className="flex items-center justify-between gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] pl-3"
             >
-              <span className="min-w-0 truncate text-sm">{names[fileId] ?? fileId}</span>
+              <span className="min-w-0 truncate text-sm">{nameOf(fileId)}</span>
               <button
                 type="button"
                 onClick={() => remove(fileId)}
                 className="min-h-11 shrink-0 px-3 text-sm underline underline-offset-4"
-                aria-label={`Remove ${names[fileId] ?? fileId}`}
+                aria-label={`Remove ${nameOf(fileId)}`}
               >
                 Remove
               </button>

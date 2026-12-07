@@ -125,6 +125,38 @@ describe("MCP testing tools", () => {
     expect(await db.testCase.count({ where: { formId } })).toBe(1);
   });
 
+  test("expect.options is accepted for every question type that has options", async () => {
+    const { call, formId } = await carService();
+    await call("add_question", {
+      formId,
+      parentId: "s_main",
+      question: {
+        id: "q_extras",
+        type: "multi_choice",
+        title: "Extras",
+        options: [
+          { value: "wash", label: "Wash", show_if: "q_has_car == 'yes'" },
+          { value: "wax", label: "Wax" },
+        ],
+      },
+    });
+    const ok = await call("add_test_case", {
+      formId,
+      name: "extras",
+      answers: { q_has_car: "yes" },
+      expect: { options: { q_extras: ["wash", "wax"] } },
+    });
+    expect(isError(ok)).toBe(false);
+    const bad = await call("add_test_case", {
+      formId,
+      name: "extras bad",
+      answers: {},
+      expect: { options: { q_extras: ["nope"] } },
+    });
+    expect(isError(bad)).toBe(true);
+    expect(payload(bad).message ?? payload(bad).error).toContain("q_extras");
+  });
+
   test("run_tests reports pass, fail with diff, uncovered Conditions, and logs the line", async () => {
     const { call, formId } = await carService();
     await call("add_test_case", {

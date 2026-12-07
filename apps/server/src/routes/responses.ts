@@ -78,11 +78,13 @@ export const responsesRoutes = ({
           id: params.fileId,
           response: { formId: params.id, form: { workspaceId: current.workspace.id } },
         },
-        select: { storageKey: true },
+        select: { storageKey: true, filename: true },
       });
       if (!file) return status(404, { error: "File not found" });
       return new Response(null, {
         status: 302,
-        headers: { location: storage.presignGet(file.storageKey) },
+        headers: {
+          location: storage.presignGet(file.storageKey, undefined, { filename: file.filename }),
+        },
       });
     });

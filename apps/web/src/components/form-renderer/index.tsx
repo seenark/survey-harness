@@ -9,7 +9,7 @@ import {
 import * as React from "react";
 
 import { Field, GROUP_TYPES } from "./fields";
-import type { UploadFile } from "./file-field";
+import type { FileMeta, RemoveFile, UploadFile } from "./file-field";
 import { themeStyle } from "./theme";
 
 export { themeStyle };
@@ -23,6 +23,8 @@ export type FormRendererProps = {
   submitting?: boolean;
   submitLabel?: string;
   uploadFile?: UploadFile;
+  files?: FileMeta;
+  removeFile?: RemoveFile;
   device?: "mobile" | "desktop";
 };
 
@@ -122,6 +124,8 @@ type Ctx = {
   errors: Record<string, string>;
   uid: string;
   uploadFile: UploadFile | undefined;
+  files: FileMeta | undefined;
+  removeFile: RemoveFile | undefined;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
 };
 
@@ -159,6 +163,8 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
       invalid={error !== undefined}
       describedBy={describedBy}
       uploadFile={ctx.uploadFile}
+      files={ctx.files}
+      removeFile={ctx.removeFile}
     />
   );
   const meta = (
@@ -221,6 +227,8 @@ export function FormRenderer({
   submitting,
   submitLabel,
   uploadFile,
+  files,
+  removeFile,
   device,
 }: FormRendererProps) {
   const uid = React.useId();
@@ -251,6 +259,8 @@ export function FormRenderer({
     errors: errors ?? {},
     uid,
     uploadFile,
+    files,
+    removeFile,
     setAnswer,
   };
 

@@ -3,12 +3,15 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
+import type { FileMeta } from "@/components/form-renderer/file-field";
 import {
   PartialExpiredError,
   PartialNotFoundError,
   PublicNotFoundError,
   createPartial,
+  deletePartialFile,
   fetchPartial,
+  forkPartial,
   fetchPublicForm,
   savePartial,
   submitPartial,
@@ -52,6 +55,7 @@ function PublicFormPage() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [resumeLink, setResumeLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [files, setFiles] = useState<FileMeta>({});
 
   const token = useRef<string | null>(null);
   const creating = useRef<Promise<string> | null>(null);
@@ -70,6 +74,7 @@ function PublicFormPage() {
     setLive(latest);
     setAnswers({});
     answersRef.current = {};
+    setFiles({});
     setErrors({});
     setResumeLink(null);
     setStage(latest.document.welcome ? "welcome" : "form");
@@ -79,19 +84,29 @@ function PublicFormPage() {
   useEffect(() => {
     const url = new URL(window.location.href);
     const fromUrl = url.searchParams.get("resume");
-    const saved = fromUrl ?? localStorage.getItem(tokenKey(slug));
+    const stored = localStorage.getItem(tokenKey(slug));
+    const saved = fromUrl ?? stored;
     if (!saved) {
       setChecking(false);
       return;
     }
+    // A token from a link this browser did not create is someone else's: continue on a copy, so the
+    // link's owner cannot read or overwrite what is typed here.
+    const foreign = fromUrl !== null && fromUrl !== stored;
     let cancelled = false;
-    fetchPartial(saved)
-      .then((partial) => {
+    (foreign ? forkPartial(saved) : Promise.resolve(saved))
+      .then(async (own) => ({ own, partial: await fetchPartial(own) }))
+      .then(({ own, partial }) => {
         if (cancelled) return;
-        token.current = saved;
-        localStorage.setItem(tokenKey(slug), saved);
+        token.current = own;
+        localStorage.setItem(tokenKey(slug), own);
         setLive({ versionNumber: partial.versionNumber, document: partial.document });
         setAnswers(partial.answers);
+        setFiles(
+          Object.fromEntries(
+            partial.files.map((f) => [f.fileId, { filename: f.filename, size: f.size }]),
+          ),
+        );
         answersRef.current = partial.answers;
         setStage(
           Object.keys(partial.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
@@ -167,7 +182,9 @@ function PublicFormPage() {
 
   async function uploadFile(questionId: string, file: File) {
     try {
-      return await uploadPartialFile(await ensureToken(), questionId, file);
+      const res = await uploadPartialFile(await ensureToken(), questionId, file);
+      setFiles((prev) => ({ ...prev, [res.fileId]: { filename: res.filename, size: file.size } }));
+      return res;
     } catch (error) {
       if (error instanceof PartialExpiredError) {
         forget();
@@ -175,6 +192,22 @@ function PublicFormPage() {
       }
       throw error;
     }
+  }
+
+  async function removeFile(_questionId: string, fileId: string) {
+    try {
+      await deletePartialFile(await ensureToken(), fileId);
+    } catch (error) {
+      if (error instanceof PartialExpiredError) {
+        forget();
+        setExpired(true);
+      }
+      throw error;
+    }
+    setFiles((prev) => {
+      const { [fileId]: _gone, ...rest } = prev;
+      return rest;
+    });
   }
 
   async function showResumeLink() {
@@ -258,6 +291,8 @@ function PublicFormPage() {
             onSubmit={submit}
             submitting={submitting}
             uploadFile={uploadFile}
+            files={files}
+            removeFile={removeFile}
           />
           <div className="mx-auto w-full max-w-2xl px-4 pb-12 @md:px-6">
             {failure ? (

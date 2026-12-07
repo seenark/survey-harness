@@ -152,8 +152,13 @@ export async function getResponsesTable(
   return { columns, rows, total };
 }
 
-const csvField = (text: string) =>
-  /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+/** OWASP CSV-injection guard: spreadsheets run text starting with these characters as formulas. */
+export const neutralize = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+
+const csvField = (raw: string) => {
+  const text = neutralize(raw);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
 
 /** UTF-8 CSV with a BOM so Excel reads Thai and other non-ASCII text correctly. */
 export function toCsv(table: ResponsesTable): string {
@@ -168,7 +173,7 @@ export async function toXlsx(table: ResponsesTable): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Responses");
   sheet.addRow(table.columns.map((c) => c.label)).font = { bold: true };
-  for (const row of table.rows) sheet.addRow(row.cells.map((c) => c.text));
+  for (const row of table.rows) sheet.addRow(row.cells.map((c) => neutralize(c.text)));
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }

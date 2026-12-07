@@ -3,6 +3,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
+import {
+  fetchLogo,
+  isForbiddenAddress,
+  logoFetchOptions,
+  type LogoFetchOptions,
+} from "./domain/branding";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -10,7 +16,11 @@ import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support
 const baseUrl = ENV.BETTER_AUTH_URL.replace(/\/+$/, "");
 const app = createApp({ db, auth, storage, baseUrl });
 
-beforeEach(() => resetDb(db));
+beforeEach(async () => {
+  // The images are served from localhost; the network guard is tested in its own describe.
+  logoFetchOptions.allowPrivateNetwork = true;
+  await resetDb(db);
+});
 
 type Tool = { content: { type: string; text?: string }[]; isError?: boolean };
 const payload = (result: unknown) =>
@@ -162,6 +172,96 @@ describe("branding tools", () => {
   });
 });
 
+describe("set_logo network guard", () => {
+  beforeEach(() => {
+    logoFetchOptions.allowPrivateNetwork = false;
+  });
+
+  test("refuses loopback, private, metadata, localhost, odd ports and non-http schemes", async () => {
+    const { client, formId } = await user("Ada", "ada@example.com");
+    const urls = [
+      "http://127.0.0.1/logo.png",
+      "http://10.1.2.3/logo.png",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://localhost/logo.png",
+      "http://[::1]/logo.png",
+      "http://[::ffff:127.0.0.1]/logo.png",
+      `http://127.0.0.1:${images.port}/logo.png`,
+      "http://example.com:8301/logo.png",
+      "file:///etc/passwd",
+    ];
+    for (const imageUrl of urls) {
+      const result = await client.callTool({ name: "set_logo", arguments: { formId, imageUrl } });
+      expect((result as Tool).isError, imageUrl).toBe(true);
+      expect(payload(result).error, imageUrl).toBeString();
+    }
+    expect((await draft(formId)).logo).toBeUndefined();
+  });
+
+  test("classifies addresses", () => {
+    for (const a of [
+      "0.1.2.3",
+      "10.0.0.1",
+      "100.64.0.1",
+      "127.0.0.1",
+      "169.254.1.1",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.1.1",
+      "224.0.0.1",
+      "::",
+      "::1",
+      "fe80::1",
+      "fc00::1",
+      "fd12:3456::1",
+      "ff02::1",
+      "::ffff:10.0.0.1",
+      "::ffff:7f00:1",
+    ]) {
+      expect(isForbiddenAddress(a), a).toBe(true);
+    }
+    for (const a of ["8.8.8.8", "93.184.216.34", "172.32.0.1", "100.63.0.1", "2606:4700::1111"]) {
+      expect(isForbiddenAddress(a), a).toBe(false);
+    }
+  });
+
+  test("vets every redirect hop and connects to the vetted address", async () => {
+    const seen: string[] = [];
+    const options: LogoFetchOptions = {
+      resolve: async (host) => (host === "cdn.test" ? ["93.184.216.34"] : ["10.0.0.5"]),
+      fetch: (async (target: URL) => {
+        seen.push(target.href);
+        if (target.hostname === "93.184.216.34" && target.pathname === "/hop")
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://internal.test/x" },
+          });
+        if (target.pathname === "/ok.png")
+          return new Response(png(), { headers: { "content-type": "image/png" } });
+        return new Response(null, { status: 302, headers: { location: "/hop" } });
+      }) as unknown as typeof fetch,
+    };
+    const refused = await fetchLogo("http://cdn.test/start", options);
+    expect(refused.ok).toBe(false);
+    expect(seen).toEqual(["http://93.184.216.34/start", "http://93.184.216.34/hop"]);
+
+    const ok = await fetchLogo("http://cdn.test/ok.png", options);
+    expect(ok.ok).toBe(true);
+  });
+
+  test("gives up after 3 redirects", async () => {
+    const result = await fetchLogo("http://cdn.test/a", {
+      resolve: async () => ["93.184.216.34"],
+      fetch: (async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "/a" },
+        })) as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({ ok: false });
+  });
+});
+
 describe("admin logo upload", () => {
   const upload = (formId: string, cookie: string | null, file: File) => {
     const body = new FormData();
@@ -170,7 +270,7 @@ describe("admin logo upload", () => {
       new Request(`${baseUrl}/api/forms/${formId}/logo`, {
         method: "POST",
         body,
-        headers: cookie ? { cookie } : {},
+        headers: { origin: baseUrl, ...(cookie ? { cookie } : {}) },
       }),
     );
   };

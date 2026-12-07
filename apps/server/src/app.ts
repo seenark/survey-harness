@@ -35,6 +35,13 @@ export type AppDeps = {
 
 const PUBLIC_CORS = { "Access-Control-Allow-Origin": "*" };
 
+/** Largest request body the server accepts; uploads go straight to object storage. */
+export const MAX_REQUEST_BODY_BYTES = 3 * 1024 * 1024;
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** State-changing /api routes that are not cookie-authenticated admin actions. */
+const CSRF_EXEMPT = [`${AUTH_BASE_PATH}/`, "/api/public/"];
+
 export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const env = { BETTER_AUTH_URL: baseUrl };
@@ -55,9 +62,21 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
     );
 
   const sessionWorkspace = createSessionWorkspace(db, auth);
+  const appOrigin = new URL(baseUrl).origin;
 
   return (
-    new Elysia()
+    new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
+      // CSRF: cookie-authenticated mutations must come from the app's own origin. Better Auth
+      // checks its own routes; /api/public is anonymous and called cross-origin by design.
+      .onRequest(({ request }) => {
+        if (SAFE_METHODS.has(request.method)) return;
+        const { pathname } = new URL(request.url);
+        if (!pathname.startsWith("/api/")) return;
+        if (CSRF_EXEMPT.some((prefix) => pathname.startsWith(prefix))) return;
+        if (request.headers.get("origin") !== appOrigin) {
+          return Response.json({ error: "Forbidden: cross-origin request" }, { status: 403 });
+        }
+      })
       .all(`${AUTH_BASE_PATH}/*`, async ({ request, status }) => {
         if (["POST", "GET"].includes(request.method)) {
           return auth.handler(request);

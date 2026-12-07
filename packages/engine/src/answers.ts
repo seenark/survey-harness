@@ -5,6 +5,8 @@ export const TEXT_MAX_LENGTH = 2_000;
 export const LONG_TEXT_MAX_LENGTH = 20_000;
 /** A drawn signature as an inline image. Uploaded signatures are referenced by file id instead. */
 const SIGNATURE_DATA_URL = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
+/** Longest accepted signature data URL (characters), about 225 KB of image. */
+export const SIGNATURE_MAX_LENGTH = 300_000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -140,6 +142,7 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
     case "signature":
       return z
         .string()
+        .max(SIGNATURE_MAX_LENGTH, "Signature image is too large")
         .refine(
           (s) => SIGNATURE_DATA_URL.test(s) || fileId.safeParse(s).success,
           "Signature must be an image data URL or an uploaded file id",

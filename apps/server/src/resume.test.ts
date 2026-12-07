@@ -120,4 +120,44 @@ describe("resume", () => {
     expect((await s.load(token)).status).toBe(200);
     expect(await db.response.count()).toBe(0);
   });
+
+  test("oversized answers are 413 on save and submit", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    expect((await s.save(token, { q_name: "x".repeat(300 * 1024) })).status).toBe(413);
+    expect((await s.load(token).then((r) => r.json())) as { answers: object }).toMatchObject({
+      answers: {},
+    });
+    await db.partialResponse.updateMany({ data: { answers: { q_name: "x".repeat(300 * 1024) } } });
+    expect((await s.submit(token)).status).toBe(413);
+    expect(await db.response.count()).toBe(0);
+  });
+
+  test("fork copies answers to a new token pinned to the same Version, independent of the old one", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    await s.save(token, { q_name: "Ada" });
+    await s.add({ id: "q_extra", type: "text", title: "Extra" });
+    await s.publishForm();
+
+    const res = await s.req(`/api/public/partials/${token}/fork`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const { token: forked } = (await res.json()) as { token: string };
+    expect(forked).not.toBe(token);
+
+    const view = (await (await s.load(forked)).json()) as {
+      answers: Record<string, unknown>;
+      versionNumber: number;
+    };
+    expect(view.answers).toEqual({ q_name: "Ada" });
+    expect(view.versionNumber).toBe(1);
+
+    await s.save(token, { q_name: "Mallory" });
+    const after = (await (await s.load(forked)).json()) as { answers: Record<string, unknown> };
+    expect(after.answers).toEqual({ q_name: "Ada" });
+
+    expect((await s.req(`/api/public/partials/nope/fork`, { method: "POST" })).status).toBe(404);
+  });
 });

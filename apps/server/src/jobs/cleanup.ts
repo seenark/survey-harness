@@ -4,6 +4,10 @@ import type { Storage } from "../storage";
 
 const PENDING_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** An object younger than this may belong to an upload whose row is still being created. */
+const ORPHAN_OBJECT_MIN_AGE_MS = 60 * 60 * 1000;
+const UPLOAD_PREFIX = "uploads/";
+
 export type CleanupResult = { partials: number; files: number };
 
 /** Deletes the stored objects, then the rows, so a failed run is retried on the next one. */
@@ -18,7 +22,8 @@ async function deleteFiles(
 
 /**
  * Housekeeping: expired PartialResponses with their files, uploads that never completed within
- * 24 h, and attached files that belong to no PartialResponse, Response or TestResponse.
+ * 24 h, attached files that belong to no PartialResponse, Response or TestResponse, and objects
+ * under `uploads/` with no UploadedFile row older than 1 h (a replayed or abandoned presigned PUT).
  */
 export async function runCleanup({
   db,
@@ -56,5 +61,23 @@ export async function runCleanup({
   });
   await deleteFiles(db, storage, stale);
 
-  return { partials: expired.length, files: expiredFiles.length + stale.length };
+  const cutoff = now.getTime() - ORPHAN_OBJECT_MIN_AGE_MS;
+  const old = (await storage.list(UPLOAD_PREFIX)).filter((o) => o.lastModified.getTime() < cutoff);
+  let orphans = 0;
+  for (let i = 0; i < old.length; i += 1000) {
+    const batch = old.slice(i, i + 1000);
+    const known = new Set(
+      (
+        await db.uploadedFile.findMany({
+          where: { storageKey: { in: batch.map((o) => o.key) } },
+          select: { storageKey: true },
+        })
+      ).map((f) => f.storageKey),
+    );
+    const gone = batch.filter((o) => !known.has(o.key));
+    await Promise.all(gone.map((o) => storage.delete(o.key)));
+    orphans += gone.length;
+  }
+
+  return { partials: expired.length, files: expiredFiles.length + stale.length + orphans };
 }

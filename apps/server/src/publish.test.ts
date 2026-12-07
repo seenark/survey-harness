@@ -50,7 +50,11 @@ async function setup(email = "a@example.com") {
     app.handle(
       new Request(`${baseUrl}${path}`, {
         ...init,
-        headers: { ...(cookie ? { cookie } : {}), ...(init.headers as object) },
+        headers: {
+          origin: baseUrl,
+          ...(cookie ? { cookie } : {}),
+          ...(init.headers as object),
+        },
       }),
     );
   const addTests = () =>

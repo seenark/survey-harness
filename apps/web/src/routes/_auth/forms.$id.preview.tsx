@@ -2,6 +2,7 @@ import { Button } from "@survey-harness/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { BrandingPanel } from "@/components/preview/branding-panel";
 import { ActivityTab } from "@/components/preview/activity-tab";
 import { CommentsTab } from "@/components/preview/comments-tab";
 import { PublishPanel } from "@/components/preview/publish-panel";
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_auth/forms/$id/preview")({
   component: PreviewPage,
 });
 
-type TabId = "structure" | "activity" | "comments" | "revisions" | "try";
+type TabId = "structure" | "activity" | "comments" | "revisions" | "try" | "branding";
 
 function PreviewPage() {
   const initial = Route.useLoaderData();
@@ -42,6 +43,7 @@ function PreviewPage() {
     { id: "comments", label: openComments > 0 ? `Comments (${openComments})` : "Comments" },
     { id: "revisions", label: "Revisions" },
     { id: "try", label: "Try" },
+    { id: "branding", label: "Branding" },
   ];
 
   return (
@@ -111,6 +113,7 @@ function PreviewPage() {
           <RevisionsTab formId={initial.id} revisions={data.revisions} onChanged={data.refresh} />
         ) : null}
         {tab === "try" ? <TryMode formId={initial.id} document={data.form.document} /> : null}
+        {tab === "branding" ? <BrandingPanel formId={initial.id} /> : null}
       </main>
     </div>
   );

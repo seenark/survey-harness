@@ -140,8 +140,17 @@ const cases: Record<string, Case> = {
   signature: {
     def: { type: "signature" },
     kind: "string",
-    good: ["data:image/png;base64,iVBORw0KGgo=", "file_abc123"],
-    bad: ["hello world", "data:text/html;base64,AAAA", ""],
+    good: [
+      "data:image/png;base64,iVBORw0KGgo=",
+      "file_abc123",
+      `data:image/png;base64,${"A".repeat(300_000 - "data:image/png;base64,".length)}`,
+    ],
+    bad: [
+      "hello world",
+      "data:text/html;base64,AAAA",
+      "",
+      `data:image/png;base64,${"A".repeat(300_000)}`,
+    ],
   },
   file_upload: {
     def: { type: "file_upload", allowedTypes: ["image/png"], maxSizeMb: 5, maxFiles: 2 },

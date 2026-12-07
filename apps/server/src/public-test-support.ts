@@ -44,7 +44,11 @@ export async function setupForm(questions: Record<string, unknown>[]) {
       }),
     );
   const publishForm = async () => {
-    const res = await req(`/api/forms/${form.id}/publish`, { method: "POST" }, signedIn.cookie);
+    const res = await req(
+      `/api/forms/${form.id}/publish`,
+      { method: "POST", headers: { origin: baseUrl } },
+      signedIn.cookie,
+    );
     expect(res.status).toBe(200);
   };
   const json = (method: string, body?: unknown) => ({

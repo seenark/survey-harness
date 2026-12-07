@@ -18,20 +18,44 @@ function findFileQuestion(form: Form, questionId: string): FileUploadQuestion | 
   return found[0] ?? null;
 }
 
-/** `.pdf` matches the file name's extension, `image/*` a MIME prefix, `image/png` a MIME type. */
-function isAllowedType(allowed: readonly string[], filename: string, contentType: string): boolean {
+export const OCTET_STREAM = "application/octet-stream";
+/** How long a presigned PUT stays valid; replays after it are refused by the store. */
+export const UPLOAD_URL_TTL_SECONDS = 60;
+/** A pending upload only holds a maxFiles slot this long. */
+export const PENDING_SLOT_TTL_MS = 60 * 60 * 1000;
+
+/** Types a browser would render or execute from our origin: markup (HTML, XML, SVG) and scripts. */
+const ACTIVE_MIME = /\+xml$|^(text|application)\/(x?html|xml|(x-)?javascript|ecmascript)$/;
+
+const baseMime = (contentType: string) => contentType.split(";")[0]!.trim().toLowerCase();
+
+/**
+ * Decides whether the file is allowed and which Content-Type it is stored with. `image/png` matches
+ * the declared MIME type and `image/*` a MIME prefix, but never active content such as
+ * `image/svg+xml`. `.pdf` matches the file name only, so the declared type is untrusted and the
+ * object is stored as `application/octet-stream`.
+ */
+export function resolveUploadType(
+  allowed: readonly string[],
+  filename: string,
+  contentType: string,
+): string | null {
   const name = filename.toLowerCase();
-  const mime = contentType.toLowerCase();
-  return allowed.some((raw) => {
-    const t = raw.toLowerCase();
-    if (t.startsWith(".")) return name.endsWith(t);
-    if (t.endsWith("/*")) return mime.startsWith(t.slice(0, -1));
-    return mime === t;
-  });
+  const mime = baseMime(contentType);
+  const mimeOk =
+    !ACTIVE_MIME.test(mime) &&
+    allowed.some((raw) => {
+      const t = raw.toLowerCase();
+      if (t.startsWith(".")) return false;
+      return t.endsWith("/*") ? mime.startsWith(t.slice(0, -1)) : mime === t;
+    });
+  if (mimeOk) return mime;
+  const extOk = allowed.some((raw) => raw.startsWith(".") && name.endsWith(raw.toLowerCase()));
+  return extOk ? OCTET_STREAM : null;
 }
 
 export type RequestUploadResult =
-  | { ok: true; fileId: string; uploadUrl: string }
+  | { ok: true; fileId: string; uploadUrl: string; contentType: string }
   | { ok: false; kind: "not_found" | "expired" }
   | { ok: false; kind: "invalid"; message: string };
 
@@ -48,7 +72,8 @@ export async function requestUpload(
 
   const q = findFileQuestion(partial.document, input.questionId);
   if (!q) return { ok: false, kind: "invalid", message: "This question does not accept files" };
-  if (!isAllowedType(q.allowedTypes, input.filename, input.contentType)) {
+  const storedType = resolveUploadType(q.allowedTypes, input.filename, input.contentType);
+  if (!storedType) {
     return {
       ok: false,
       kind: "invalid",
@@ -61,10 +86,18 @@ export async function requestUpload(
   if (input.size > q.maxSizeMb * MB) {
     return { ok: false, kind: "invalid", message: `The file is larger than ${q.maxSizeMb} MB` };
   }
-  const attached = await db.uploadedFile.count({
-    where: { partialResponseId: partial.id, questionId: q.id, status: "attached" },
+  // Pending uploads hold a slot too, so repeated requests cannot pile up objects past maxFiles.
+  const taken = await db.uploadedFile.count({
+    where: {
+      partialResponseId: partial.id,
+      questionId: q.id,
+      OR: [
+        { status: "attached" },
+        { status: "pending", createdAt: { gt: new Date(Date.now() - PENDING_SLOT_TTL_MS) } },
+      ],
+    },
   });
-  if (attached >= q.maxFiles) {
+  if (taken >= q.maxFiles) {
     return { ok: false, kind: "invalid", message: `Upload at most ${q.maxFiles} file(s)` };
   }
 
@@ -75,13 +108,18 @@ export async function requestUpload(
       id: fileId,
       storageKey,
       filename: input.filename,
-      contentType: input.contentType,
+      contentType: storedType,
       size: input.size,
       questionId: q.id,
       partialResponseId: partial.id,
     },
   });
-  return { ok: true, fileId, uploadUrl: storage.presignPut(storageKey, input.contentType) };
+  return {
+    ok: true,
+    fileId,
+    contentType: storedType,
+    uploadUrl: storage.presignPut(storageKey, storedType, UPLOAD_URL_TTL_SECONDS),
+  };
 }
 
 export type CompleteUploadResult =
@@ -113,8 +151,14 @@ export async function completeUpload(
     return { ok: false, kind: "invalid", message };
   };
 
-  const actual = await storage.size(file.storageKey);
-  if (actual === null) return { ok: false, kind: "invalid", message: "The upload did not arrive" };
+  const stored = await storage.stat(file.storageKey);
+  if (stored === null) return { ok: false, kind: "invalid", message: "The upload did not arrive" };
+  const actual = stored.size;
+  // The PUT's Content-Type header is not part of the signature; refuse a body stored as anything
+  // other than the type we issued the URL for.
+  if (baseMime(stored.type) !== file.contentType) {
+    return reject("The uploaded file does not match its declared type");
+  }
   const q = findFileQuestion(partial.document, file.questionId);
   if (!q || actual > q.maxSizeMb * MB) return reject(`The file is larger than ${q?.maxSizeMb} MB`);
   if (actual !== file.size) return reject("The uploaded file does not match its declared size");

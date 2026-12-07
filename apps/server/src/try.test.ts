@@ -52,7 +52,11 @@ const api = (path: string, cookie?: string, init: RequestInit = {}) =>
   app.handle(
     new Request(`http://localhost${path}`, {
       ...init,
-      headers: { ...(cookie ? { cookie } : {}), "content-type": "application/json" },
+      headers: {
+        origin: baseUrl,
+        ...(cookie ? { cookie } : {}),
+        "content-type": "application/json",
+      },
     }),
   );
 const postJson = (path: string, cookie: string | undefined, body?: unknown) =>

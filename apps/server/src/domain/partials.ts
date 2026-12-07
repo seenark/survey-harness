@@ -15,6 +15,11 @@ type AnswersInput = Parameters<Database["response"]["create"]>[0]["data"]["answe
 
 export const PARTIAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** Serialized answers beyond this are refused on save and submit. */
+export const MAX_ANSWERS_BYTES = 256 * 1024;
+const answersTooLarge = (answers: unknown) =>
+  Buffer.byteLength(JSON.stringify(answers)) > MAX_ANSWERS_BYTES;
+
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export type PartialFile = { fileId: string; questionId: string; filename: string; size: number };
@@ -83,6 +88,45 @@ export async function createPartial(db: Database, slug: string, now: Date = new 
   };
 }
 
+/**
+ * Copies a PartialResponse's answers into a fresh one (new token, same Version, new expiry) so a
+ * respondent who arrived through a shared `?resume=` link continues on a token only they hold.
+ * Uploaded files stay with the original: sharing their objects would make deleting or submitting
+ * either copy remove the other's files. File and uploaded-signature answers are therefore dropped
+ * and the respondent uploads them again.
+ */
+export async function forkPartial(
+  db: Database,
+  token: string,
+  now: Date = new Date(),
+): Promise<{ ok: true; token: string } | { ok: false; kind: "not_found" | "expired" }> {
+  const loaded = await loadPartial(db, token, now);
+  if (!loaded.ok) return loaded;
+  const { partial } = loaded;
+  const fileIds = new Set<string>();
+  walkQuestions(partial.document, (q) => {
+    if (q.type === "file_upload") fileIds.add(q.id);
+    if (q.type === "signature") {
+      const v = partial.answers[q.id];
+      if (typeof v === "string" && !v.startsWith("data:")) fileIds.add(q.id);
+    }
+  });
+  const answers = Object.fromEntries(
+    Object.entries(partial.answers).filter(([id]) => !fileIds.has(id)),
+  );
+  const forked = randomBytes(32).toString("base64url");
+  await db.partialResponse.create({
+    data: {
+      formId: partial.formId,
+      versionId: partial.versionId,
+      tokenHash: hashToken(forked),
+      answers: answers as unknown as AnswersInput,
+      expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
+    },
+  });
+  return { ok: true, token: forked };
+}
+
 export type PartialView = {
   slug: string;
   versionNumber: number;
@@ -127,12 +171,13 @@ export async function savePartial(
   token: string,
   answers: Record<string, unknown>,
   now: Date = new Date(),
-): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" }> {
+): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" }> {
   const loaded = await loadPartial(db, token, now);
   if (!loaded.ok) return loaded;
   const known = new Set<string>();
   walkQuestions(loaded.partial.document, (q) => known.add(q.id));
   const kept = Object.fromEntries(Object.entries(answers).filter(([id]) => known.has(id)));
+  if (answersTooLarge(kept)) return { ok: false, kind: "too_large" };
   await db.partialResponse.update({
     where: { id: loaded.partial.id },
     data: {
@@ -145,7 +190,7 @@ export async function savePartial(
 
 export type SubmitPartialResult =
   | { ok: true; responseId: string }
-  | { ok: false; kind: "not_found" | "expired" }
+  | { ok: false; kind: "not_found" | "expired" | "too_large" }
   | { ok: false; kind: "invalid"; errors: SubmissionError[] };
 
 /**
@@ -163,6 +208,7 @@ export async function submitPartial(
   if (!loaded.ok) return loaded;
   const { partial } = loaded;
 
+  if (answersTooLarge(partial.answers)) return { ok: false, kind: "too_large" };
   const cleaned = cleanSubmission(partial.document, partial.answers);
   if (!cleaned.ok) return { ok: false, kind: "invalid", errors: cleaned.errors };
 

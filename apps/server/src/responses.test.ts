@@ -33,7 +33,7 @@ async function setup(email = "a@example.com") {
       new Request(`${baseUrl}${path}`, {
         ...init,
         redirect: "manual",
-        headers: cookie ? { cookie } : {},
+        headers: { origin: baseUrl, ...(cookie ? { cookie } : {}) },
       }),
     );
   const publish = async () => {
@@ -240,7 +240,7 @@ describe("responses table", () => {
     expect(res.headers.get("content-disposition")).toContain(`${s.form.slug}`);
     expect(res.headers.get("content-disposition")).toContain("attachment");
     const bytes = new Uint8Array(await res.arrayBuffer());
-    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(bytes.slice(0, 3)).toEqual(new Uint8Array([0xef, 0xbb, 0xbf]));
     const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
     const lines = text.slice(1).split("\r\n");
     expect(lines[0]).toBe(
@@ -275,6 +275,27 @@ describe("responses table", () => {
     expect(sheet.getRow(2).getCell(3).value).toBe('สมชาย, "ใจดี"');
   });
 
+  test("exports neutralise spreadsheet formulas in CSV and xlsx", async () => {
+    const s = await setup();
+    await s.add({ id: "q_name", type: "text", title: "Name" });
+    await s.publish();
+    const formula = '=HYPERLINK("http://x","y")';
+    await submitResponse(db, {
+      slug: s.form.slug,
+      versionNumber: 1,
+      answers: { q_name: formula },
+    });
+
+    const csv = await (await s.req(`/api/forms/${s.form.id}/responses.csv`)).text();
+    expect(csv).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
+    expect(csv).not.toMatch(/(^|,)"?=HYPERLINK/m);
+
+    const res = await s.req(`/api/forms/${s.form.id}/responses.xlsx`);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(await res.arrayBuffer());
+    expect(workbook.worksheets[0]!.getRow(2).getCell(3).value).toBe(`'${formula}`);
+  });
+
   test("file links redirect only for admin's own Responses' files", async () => {
     const s = await twoVersions();
     const path = `/api/forms/${s.form.id}/files/${s.fileId}`;
@@ -282,6 +303,10 @@ describe("responses table", () => {
     const ok = await s.req(path);
     expect(ok.status).toBe(302);
     expect(ok.headers.get("location")).toContain(`test/${s.form.id}/${s.fileId}`);
+    const link = new URL(ok.headers.get("location")!);
+    expect(link.searchParams.get("response-content-disposition")).toStartWith("attachment;");
+    expect(link.searchParams.get("response-content-disposition")).toContain("cv.pdf");
+    expect(link.searchParams.get("response-content-type")).toBe("application/octet-stream");
 
     expect((await s.req(path, null)).status).toBe(401);
 

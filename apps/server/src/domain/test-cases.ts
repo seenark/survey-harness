@@ -16,7 +16,7 @@ function referenceCheck(
 ): { message: string; suggested_fix: string } | null {
   const options = new Map<string, string[] | undefined>();
   walkQuestions(form, (q) => {
-    options.set(q.id, q.type === "single_choice" ? q.options.map((o) => o.value) : undefined);
+    options.set(q.id, "options" in q ? q.options.map((o) => o.value) : undefined);
   });
   const known = [...options.keys()];
   const unknown = (ids: string[], where: string) => {
@@ -40,8 +40,8 @@ function referenceCheck(
         const declared = options.get(id);
         if (!declared) {
           return {
-            message: `expect.options lists ${id}, which has no options (only single_choice questions do).`,
-            suggested_fix: `Remove ${id} from expect.options or point it at a single_choice question.`,
+            message: `expect.options lists ${id}, which has no options (only single_choice, multi_choice, dropdown and ranking questions do).`,
+            suggested_fix: `Remove ${id} from expect.options or point it at a question with options.`,
           };
         }
         const bad = values.filter((v) => !declared.includes(v));

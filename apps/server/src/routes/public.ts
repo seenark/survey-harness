@@ -1,13 +1,20 @@
 import type { Database } from "@survey-harness/db";
 import { Elysia, t } from "elysia";
 
-import { createPartial, getPartial, savePartial, submitPartial } from "../domain/partials";
+import {
+  createPartial,
+  forkPartial,
+  getPartial,
+  savePartial,
+  submitPartial,
+} from "../domain/partials";
 import { getPublicForm } from "../domain/responses";
 import { completeUpload, deleteUpload, requestUpload } from "../domain/uploads";
 import type { Storage } from "../storage";
 
 export type PublicRouteDeps = { db: Database; storage: Storage };
 
+const TOO_LARGE = { error: "Answers are too large" };
 const answersBody = t.Object({ answers: t.Record(t.String(), t.Unknown()) });
 
 export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
@@ -34,16 +41,25 @@ export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
       async ({ params, body, status }) => {
         const result = await savePartial(db, params.token, body.answers);
         if (result.ok) return { ok: true };
+        if (result.kind === "too_large") return status(413, TOO_LARGE);
         return result.kind === "expired"
           ? status(410, { error: "These saved answers have expired" })
           : status(404, { error: "Saved answers not found" });
       },
       { body: answersBody },
     )
+    .post("/api/public/partials/:token/fork", async ({ params, status }) => {
+      const result = await forkPartial(db, params.token);
+      if (result.ok) return { token: result.token };
+      return result.kind === "expired"
+        ? status(410, { error: "These saved answers have expired" })
+        : status(404, { error: "Saved answers not found" });
+    })
     .post("/api/public/partials/:token/submit", async ({ params, status }) => {
       const result = await submitPartial(db, storage, params.token);
       if (result.ok) return status(201, { responseId: result.responseId });
       if (result.kind === "invalid") return status(422, { errors: result.errors });
+      if (result.kind === "too_large") return status(413, TOO_LARGE);
       return result.kind === "expired"
         ? status(410, { error: "These saved answers have expired" })
         : status(404, { error: "Saved answers not found" });
@@ -52,7 +68,13 @@ export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
       "/api/public/partials/:token/uploads",
       async ({ params, body, status }) => {
         const result = await requestUpload(db, storage, params.token, body);
-        if (result.ok) return { fileId: result.fileId, uploadUrl: result.uploadUrl };
+        if (result.ok) {
+          return {
+            fileId: result.fileId,
+            uploadUrl: result.uploadUrl,
+            contentType: result.contentType,
+          };
+        }
         if (result.kind === "invalid") return status(422, { error: result.message });
         return result.kind === "expired"
           ? status(410, { error: "These saved answers have expired" })

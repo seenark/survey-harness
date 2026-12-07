@@ -9,6 +9,14 @@ Create `~/survey-harness/.env.prod` on the host first, from `deploy/env.prod.exa
 - Caddy: `/api/*`, `/mcp*`, `/.well-known/*` -> server; `/<S3_BUCKET>/*` -> RustFS (path-style presigned
   URLs, `S3_PUBLIC_ENDPOINT` = `PUBLIC_URL`); everything else -> web.
 - Server runs `prisma migrate deploy` on every start.
+- Request bodies are capped at 3 MB (Caddy and the server); the bucket path allows 25 MB. Containers have
+  memory limits (server/web 512m, postgres/rustfs 1g, caddy 128m).
+- Caddy adds `nosniff`, `Referrer-Policy` and `X-Frame-Options: DENY`. Bucket responses get a sandbox CSP;
+  `/<S3_BUCKET>/uploads/*` is always served as an attachment, logos stay inline.
+- Caddy forwards `CF-Connecting-IP` untouched; Better Auth reads it first for rate limiting.
+- `ALLOWED_EMAILS` (comma-separated) limits who can sign up; empty means any Google account. Existing users are unaffected.
+- Admin API mutations under `/api/*` (except `/api/auth/*` and `/api/public/*`) require an `Origin` header equal to `BETTER_AUTH_URL`.
+- Generate secrets with `openssl rand -hex 32`.
 
 ## Backups
 

@@ -7,25 +7,48 @@
 :80 {
 	encode zstd gzip
 
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+	}
+
 	handle /healthz {
 		respond "ok" 200
 	}
 
 	# Presigned S3 URLs are path-style (<PUBLIC_URL>/<bucket>/<key>). The signature
 	# covers Host and path, so both are forwarded untouched (no prefix stripping).
+	# Uploads are untrusted user files: never rendered, always downloaded, no script
+	# execution. Logos (images) stay inline. CF-Connecting-IP is not touched here.
 	handle /{$S3_BUCKET}/* {
+		request_body {
+			max_size 25MB
+		}
+		header {
+			Content-Security-Policy "sandbox; default-src 'none'"
+			X-Content-Type-Options nosniff
+		}
+		@uploads path /{$S3_BUCKET}/uploads/*
+		header @uploads Content-Disposition attachment
 		reverse_proxy rustfs:9000
 	}
 
 	# flush_interval -1: stream responses immediately (MCP SSE must not be buffered).
 	@server path /api/* /mcp /mcp/* /.well-known/*
 	handle @server {
+		request_body {
+			max_size 3MB
+		}
 		reverse_proxy server:3000 {
 			flush_interval -1
 		}
 	}
 
 	handle {
+		request_body {
+			max_size 3MB
+		}
 		reverse_proxy web:3001 {
 			flush_interval -1
 		}

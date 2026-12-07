@@ -52,6 +52,18 @@ export async function savePartial(token: string, answers: Answers): Promise<void
   if (!res.ok) throw new Error(`Could not save (${res.status})`);
 }
 
+/**
+ * Copies the answers of a partial reached through someone else's link into a new partial this
+ * browser alone holds. Returns the new token.
+ */
+export async function forkPartial(token: string): Promise<string> {
+  const res = await fetch(`/api/public/partials/${enc(token)}/fork`, { method: "POST" });
+  if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!res.ok) throw new Error(`Could not open the saved answers (${res.status})`);
+  return ((await res.json()) as { token: string }).token;
+}
+
 export type SubmitOutcome =
   | { ok: true; responseId: string }
   | { ok: false; errors: Record<string, string>; message?: string };
@@ -85,11 +97,16 @@ export async function uploadPartialFile(
   });
   if (requested.status === 410) throw new PartialExpiredError("Saved answers expired.");
   if (!requested.ok) throw new Error(await uploadError(requested, "Could not upload the file."));
-  const { fileId, uploadUrl }: { fileId: string; uploadUrl: string } = await requested.json();
+  const {
+    fileId,
+    uploadUrl,
+    contentType: storedType,
+  }: { fileId: string; uploadUrl: string; contentType: string } = await requested.json();
 
+  // The server decides the stored Content-Type; the PUT must carry exactly that.
   const put = await fetch(uploadUrl, {
     method: "PUT",
-    headers: { "content-type": contentType },
+    headers: { "content-type": storedType },
     body: file,
   });
   if (!put.ok) throw new Error("Could not upload the file.");
@@ -99,6 +116,14 @@ export async function uploadPartialFile(
   });
   if (!done.ok) throw new Error(await uploadError(done, "Could not upload the file."));
   return { fileId, filename: file.name };
+}
+
+export async function deletePartialFile(token: string, fileId: string): Promise<void> {
+  const res = await fetch(`/api/public/partials/${enc(token)}/uploads/${enc(fileId)}`, {
+    method: "DELETE",
+  });
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!res.ok) throw new Error("Could not remove the file.");
 }
 
 async function uploadError(res: Response, fallback: string): Promise<string> {

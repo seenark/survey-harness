@@ -62,7 +62,7 @@ async function setup() {
     app.handle(
       new Request(`${baseUrl}${path}`, {
         ...init,
-        headers: { ...(cookie ? { cookie } : {}), ...(init?.headers as object) },
+        headers: { origin: baseUrl, ...(cookie ? { cookie } : {}), ...(init?.headers as object) },
       }),
     );
   const publishForm = async () => {

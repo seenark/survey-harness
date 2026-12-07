@@ -17,13 +17,27 @@ export type StorageConfig = {
 export type Storage = {
   /** URL the browser PUTs the file body to, with `Content-Type: contentType`. */
   presignPut(key: string, contentType: string, expiresInSeconds?: number): string;
-  /** Short-lived URL to read an object (admin file viewer, public logo). */
-  presignGet(key: string, expiresInSeconds?: number): string;
+  /**
+   * Short-lived URL to read an object. With `download`, the response is forced to
+   * `Content-Disposition: attachment` and `application/octet-stream` whatever type the object was
+   * stored with, so a browser never renders a respondent's file in our origin.
+   */
+  presignGet(key: string, expiresInSeconds?: number, download?: { filename: string }): string;
+  /** Size and stored Content-Type, or null when the object does not exist (upload never finished). */
+  stat(key: string): Promise<{ size: number; type: string } | null>;
   /** Size in bytes, or null when the object does not exist (upload never finished). */
   size(key: string): Promise<number | null>;
+  /** Every object under `prefix` with its last-modified time. */
+  list(prefix: string): Promise<{ key: string; lastModified: Date }[]>;
   delete(key: string): Promise<void>;
   write(key: string, body: Blob | ArrayBuffer | Uint8Array, contentType: string): Promise<void>;
 };
+
+/** `attachment` with an ASCII fallback name and the RFC 5987 UTF-8 name. */
+function attachmentDisposition(filename: string): string {
+  const ascii = filename.replace(/[^\x20-\x7e]|["\\;]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}
 
 export function createStorage(config: StorageConfig): Storage {
   const credentials = {
@@ -38,13 +52,40 @@ export function createStorage(config: StorageConfig): Storage {
   return {
     presignPut: (key, contentType, expiresIn = 600) =>
       external.presign(key, { method: "PUT", expiresIn, type: contentType }),
-    presignGet: (key, expiresIn = 600) => external.presign(key, { method: "GET", expiresIn }),
-    async size(key) {
+    presignGet: (key, expiresIn = 600, download) =>
+      external.presign(
+        key,
+        download
+          ? {
+              method: "GET",
+              expiresIn,
+              type: "application/octet-stream",
+              contentDisposition: attachmentDisposition(download.filename),
+            }
+          : { method: "GET", expiresIn },
+      ),
+    async stat(key) {
       try {
-        return (await internal.stat(key)).size;
+        const { size, type } = await internal.stat(key);
+        return { size, type };
       } catch {
         return null;
       }
+    },
+    async size(key) {
+      return (await this.stat(key))?.size ?? null;
+    },
+    async list(prefix) {
+      const found: { key: string; lastModified: Date }[] = [];
+      let continuationToken: string | undefined;
+      do {
+        const page = await internal.list({ prefix, continuationToken });
+        for (const o of page.contents ?? []) {
+          found.push({ key: o.key, lastModified: new Date(o.lastModified ?? 0) });
+        }
+        continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
+      } while (continuationToken);
+      return found;
     },
     async delete(key) {
       await internal.delete(key);

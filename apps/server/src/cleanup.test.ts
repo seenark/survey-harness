@@ -96,4 +96,25 @@ describe("runCleanup", () => {
     expect(await db.uploadedFile.count()).toBe(3);
     expect(await db.partialResponse.count()).toBe(1);
   });
+
+  test("removes old objects without a row, keeps old ones with a row and fresh strays", async () => {
+    const s = await setupForm([{ id: "q_name", type: "text", title: "Name", required: true }]);
+    const enc = (x: string) => new TextEncoder().encode(x);
+    const kept = await seedFile(s.form.id, "has-row", { status: "attached", responseId: null });
+    await db.uploadedFile.updateMany({ data: { status: "pending", partialResponseId: null } });
+    const stray = `uploads/${s.form.id}/replayed`;
+    await storage.write(stray, enc("stray"), "text/plain");
+    await storage.write(`logos/keep`, enc("logo"), "text/plain");
+
+    // Fresh: within the grace hour nothing is touched.
+    await runCleanup({ db, storage, now: new Date() });
+    expect(await storage.size(stray)).not.toBeNull();
+
+    await db.uploadedFile.updateMany({ data: { createdAt: new Date() } });
+    await runCleanup({ db, storage, now: new Date(Date.now() + 2 * 3_600_000) });
+    expect(await storage.size(stray)).toBeNull();
+    expect(await storage.size(kept)).not.toBeNull();
+    expect(await storage.size("logos/keep")).not.toBeNull();
+    await storage.delete("logos/keep");
+  });
 });
