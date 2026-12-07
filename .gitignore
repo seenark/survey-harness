@@ -66,3 +66,6 @@ temp
 
 # Private deployment notes
 ssh.md
+
+# Host-side production env
+.env.prod

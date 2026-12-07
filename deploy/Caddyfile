@@ -1,0 +1,33 @@
+# Plain HTTP on :80; TLS terminates at Cloudflare (tunnel -> 127.0.0.1:8310).
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	encode zstd gzip
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Presigned S3 URLs are path-style (<PUBLIC_URL>/<bucket>/<key>). The signature
+	# covers Host and path, so both are forwarded untouched (no prefix stripping).
+	handle /{$S3_BUCKET}/* {
+		reverse_proxy rustfs:9000
+	}
+
+	# flush_interval -1: stream responses immediately (MCP SSE must not be buffered).
+	@server path /api/* /mcp /mcp/* /.well-known/*
+	handle @server {
+		reverse_proxy server:3000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3001 {
+			flush_interval -1
+		}
+	}
+}

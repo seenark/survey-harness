@@ -8,6 +8,11 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   server: {
     port: 3001,
+    proxy: {
+      "/api": "http://localhost:3000",
+      "/mcp": "http://localhost:3000",
+      "/.well-known": "http://localhost:3000",
+    },
   },
   resolve: {
     tsconfigPaths: true,

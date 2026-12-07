@@ -1,73 +1,8 @@
+# Dev infrastructure only: Postgres + RustFS. The apps run on the host via `bun run dev`.
+# Production (all services, built on the host) lives in compose.prod.yaml.
 name: survey-harness
 
 services:
-  web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      secrets:
-        - web_env
-        - server_env
-      args:
-        VITE_SERVER_URL: http://localhost:3000
-    init: true
-    ports:
-      - "3001:3001"
-    env_file:
-      - path: apps/web/.env
-        required: false
-    environment:
-      SERVER_URL: http://server:3000
-    depends_on:
-      server:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "bun",
-          "-e",
-          "fetch('http://localhost:3001/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    restart: unless-stopped
-
-  server:
-    build:
-      context: .
-      dockerfile: apps/server/Dockerfile
-      secrets:
-        - web_env
-        - server_env
-    init: true
-    ports:
-      - "3000:3000"
-    env_file:
-      - path: apps/server/.env
-        required: false
-    environment:
-      CORS_ORIGIN: http://localhost:3001
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/survey-harness
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "bun",
-          "-e",
-          "fetch('http://localhost:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
-
   postgres:
     image: postgres:18
     container_name: survey-harness-postgres
@@ -86,12 +21,47 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # S3-compatible object storage (Apache-2.0). Dev keys are public defaults.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    container_name: survey-harness-rustfs
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+    ports:
+      - "9100:9000" # S3 API
+      - "9101:9001" # console
+    volumes:
+      - survey-harness_rustfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # One-shot: creates the bucket, then exits.
+  rustfs-init:
+    image: amazon/aws-cli:2.27.50
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-rustfsadmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket survey-harness 2>/dev/null \
+          || aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket survey-harness
+    restart: "no"
+
 volumes:
   survey-harness_postgres_data:
-
-# BuildKit makes these available only while install/build commands run.
-secrets:
-  web_env:
-    file: apps/web/.env
-  server_env:
-    file: apps/server/.env
+  survey-harness_rustfs_data:

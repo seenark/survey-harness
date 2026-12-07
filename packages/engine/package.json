@@ -1,0 +1,22 @@
+{
+  "name": "@survey-harness/engine",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@bufbuild/cel": "^0.6.2",
+    "@bufbuild/cel-spec": "0.6.2",
+    "@bufbuild/protobuf": "^2.6.2",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@survey-harness/config": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}
