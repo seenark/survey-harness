@@ -14,6 +14,9 @@ One recorded change to a Draft, made by the AI or the admin. The admin can rever
 **Version**
 An immutable, published snapshot of a Form (v1, v2, ...). The Form's link serves its latest Version. Editing a Form that has Responses never changes an existing Version; the edits go into the Draft and become the next Version when published.
 
+**Condition**
+A rule over earlier answers that decides whether a question or an option is shown, or whether a question is required.
+
 ## Responding
 
 **Response**
