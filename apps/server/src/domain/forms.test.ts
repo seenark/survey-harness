@@ -41,7 +41,9 @@ describe("applyDraftOperation", () => {
       op: op("q_b"),
       actor,
     });
-    expect(events).toEqual([{ type: "draft_changed", revision: 1 }]);
+    expect(events.filter((e) => e.type === "draft_changed")).toEqual([
+      { type: "draft_changed", revision: 1 },
+    ]);
   });
 
   test("a rejected operation saves and publishes nothing", async () => {

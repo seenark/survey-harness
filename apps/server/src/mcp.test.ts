@@ -45,7 +45,9 @@ describe("MCP authoring", () => {
   test("lists the authoring tools", async () => {
     const { client } = await user("Ada", "ada@example.com");
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(["add_question", "create_form", "describe_schema", "get_form"]);
+    expect(names).toEqual(
+      expect.arrayContaining(["add_question", "create_form", "describe_schema", "get_form"]),
+    );
   });
 
   test("create_form, add_question twice, get_form shows both", async () => {

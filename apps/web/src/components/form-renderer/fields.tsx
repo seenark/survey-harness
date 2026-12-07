@@ -1,0 +1,543 @@
+import type { Answers, AnswerValue, Question } from "@survey-harness/engine";
+import * as React from "react";
+
+import { FileField, type UploadFile } from "./file-field";
+import { SignaturePad } from "./signature-pad";
+
+/** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
+const RATING_DEFAULT_SCALE = 5;
+
+type Choice = { value: string; label: string };
+type Of<T extends Question["type"]> = Extract<Question, { type: T }>;
+
+export type FieldProps<Q extends Question = Question> = {
+  q: Q;
+  id: string;
+  value: Answers[string];
+  onChange: (value: AnswerValue | undefined) => void;
+  /** Visible options (choice questions), in declared order. */
+  options: Choice[];
+  invalid: boolean;
+  describedBy: string | undefined;
+  uploadFile: UploadFile | undefined;
+};
+
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-red-600 ${focusRing}`;
+const chipClass = `flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 py-2 text-base has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
+const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
+const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 text-sm disabled:opacity-40 ${focusRing}`;
+
+const asString = (v: Answers[string]) => (typeof v === "string" ? v : "");
+const asNumber = (v: Answers[string]) => (typeof v === "number" ? v : undefined);
+const asList = (v: Answers[string]): string[] => (Array.isArray(v) ? [...(v as string[])] : []);
+const asRecord = (v: Answers[string]): Record<string, string> =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+    ? { ...(v as Record<string, string>) }
+    : {};
+
+function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps) {
+  const props = {
+    id,
+    value: asString(value),
+    "aria-invalid": invalid || undefined,
+    "aria-describedby": describedBy,
+    className: inputClass,
+  };
+  const set = (s: string) => onChange(s === "" ? undefined : s);
+  if (q.type === "long_text") {
+    return (
+      <textarea
+        {...props}
+        rows={4}
+        className={`${inputClass} min-h-28`}
+        onChange={(e) => set(e.target.value)}
+      />
+    );
+  }
+  const kind = {
+    email: { type: "email", autoComplete: "email", inputMode: "email" },
+    phone: { type: "tel", autoComplete: "tel", inputMode: "tel" },
+    text: { type: "text" },
+  } as const;
+  const k = kind[q.type as "email" | "phone" | "text"];
+  return <input {...props} {...k} onChange={(e) => set(e.target.value)} />;
+}
+
+function NumberField({ q, id, value, onChange, invalid, describedBy }: FieldProps<Of<"number">>) {
+  const current = asNumber(value);
+  const [draft, setDraft] = React.useState(current === undefined ? "" : String(current));
+  const parse = (s: string) =>
+    s.trim() === "" || !Number.isFinite(Number(s)) ? undefined : Number(s);
+  // Follow external changes (e.g. a reset) without fighting the user's typing ("1." stays "1.").
+  React.useEffect(() => {
+    if (parse(draft) !== current) setDraft(current === undefined ? "" : String(current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
+  return (
+    <input
+      id={id}
+      type="number"
+      inputMode={q.integer ? "numeric" : "decimal"}
+      min={q.min}
+      max={q.max}
+      step={q.integer ? 1 : "any"}
+      value={draft}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      className={inputClass}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(parse(e.target.value));
+      }}
+    />
+  );
+}
+
+function DatetimeField({
+  q,
+  id,
+  value,
+  onChange,
+  invalid,
+  describedBy,
+}: FieldProps<Of<"datetime">>) {
+  const type = { date: "date", time: "time", datetime: "datetime-local" }[q.mode ?? "datetime"];
+  return (
+    <input
+      id={id}
+      type={type}
+      value={asString(value)}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      className={`${inputClass} sm:max-w-xs`}
+      onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+    />
+  );
+}
+
+function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) {
+  if (!show) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--sh-muted)] underline underline-offset-4"
+    >
+      Clear selection
+    </button>
+  );
+}
+
+function SingleChoice({ q, id, value, onChange, options }: FieldProps) {
+  const current = asString(value);
+  return (
+    <div>
+      <div className="space-y-2">
+        {options.map((o) => (
+          <label key={o.value} className={chipClass}>
+            <input
+              type="radio"
+              name={id}
+              className={nativeControl}
+              checked={current === o.value}
+              onChange={() => onChange(o.value)}
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+      <ClearButton show={current !== "" && !q.required} onClick={() => onChange(undefined)} />
+    </div>
+  );
+}
+
+function MultiChoice({ q, id, value, onChange, options }: FieldProps<Of<"multi_choice">>) {
+  const current = asList(value);
+  const toggle = (v: string, on: boolean) => {
+    // Keep declared order.
+    const next = options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
+    onChange(next.length > 0 ? next : undefined);
+  };
+  const { minSelections: lo, maxSelections: hi } = q;
+  const hint =
+    lo !== undefined && hi !== undefined
+      ? lo === hi
+        ? `Select ${lo}`
+        : `Select ${lo} to ${hi}`
+      : lo !== undefined
+        ? `Select at least ${lo}`
+        : hi !== undefined
+          ? `Select up to ${hi}`
+          : null;
+  return (
+    <div>
+      {hint ? <p className="mb-2 text-sm text-[color:var(--sh-muted)]">{hint}</p> : null}
+      <div className="space-y-2">
+        {options.map((o) => {
+          const checked = current.includes(o.value);
+          return (
+            <label key={o.value} className={chipClass}>
+              <input
+                type="checkbox"
+                name={id}
+                className={nativeControl}
+                checked={checked}
+                disabled={!checked && hi !== undefined && current.length >= hi}
+                onChange={(e) => toggle(o.value, e.target.checked)}
+              />
+              {o.label}
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldProps) {
+  return (
+    <select
+      id={id}
+      value={asString(value)}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      className={inputClass}
+      onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+    >
+      <option value="">Select…</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** A row of numbered radio buttons; native radios give arrow-key navigation for free. */
+function Scale({
+  name,
+  from,
+  to,
+  value,
+  onChange,
+  required,
+  labels,
+  stars,
+}: {
+  name: string;
+  from: number;
+  to: number;
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+  required: boolean;
+  labels?: [string, string];
+  stars?: boolean;
+}) {
+  const items = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  return (
+    <div>
+      <div className={stars ? "flex flex-wrap gap-1" : "grid grid-cols-6 gap-1.5 @md:grid-cols-11"}>
+        {items.map((n) => {
+          const selected = value === n;
+          return (
+            <label key={n} className="relative block">
+              <input
+                type="radio"
+                name={name}
+                className="peer sr-only"
+                checked={selected}
+                aria-label={stars ? `${n} of ${to}` : String(n)}
+                onChange={() => onChange(n)}
+              />
+              {stars ? (
+                <span
+                  aria-hidden
+                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] text-3xl leading-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)] ${
+                    value !== undefined && n <= value
+                      ? "text-[color:var(--sh-brand)]"
+                      : "text-[color:var(--sh-border)]"
+                  }`}
+                >
+                  ★
+                </span>
+              ) : (
+                <span
+                  aria-hidden
+                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] text-base peer-checked:border-[color:var(--sh-brand)] peer-checked:bg-[var(--sh-brand)] peer-checked:text-[color:var(--sh-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)]"
+                >
+                  {n}
+                </span>
+              )}
+            </label>
+          );
+        })}
+      </div>
+      {labels ? (
+        <div className="mt-1 flex justify-between gap-4 text-xs text-[color:var(--sh-muted)]">
+          <span>{labels[0]}</span>
+          <span className="text-right">{labels[1]}</span>
+        </div>
+      ) : null}
+      <ClearButton show={value !== undefined && !required} onClick={() => onChange(undefined)} />
+    </div>
+  );
+}
+
+function Rating({ q, id, value, onChange }: FieldProps<Of<"rating">>) {
+  return (
+    <Scale
+      name={id}
+      from={1}
+      to={q.scale ?? RATING_DEFAULT_SCALE}
+      value={asNumber(value)}
+      onChange={onChange}
+      required={q.required === true}
+      stars
+    />
+  );
+}
+
+function Nps({ q, id, value, onChange }: FieldProps) {
+  return (
+    <Scale
+      name={id}
+      from={0}
+      to={10}
+      value={asNumber(value)}
+      onChange={onChange}
+      required={q.required === true}
+      labels={["Not at all likely", "Extremely likely"]}
+    />
+  );
+}
+
+function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
+  const current = asRecord(value);
+  const pick = (row: string, column: string) => onChange({ ...current, [row]: column });
+  return (
+    <div>
+      {/* Wide container: grid table. */}
+      <div className="hidden overflow-x-auto @md:block">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              <td />
+              {q.columns.map((c) => (
+                <th key={c.value} scope="col" className="px-2 pb-2 text-center font-medium">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {q.rows.map((r) => (
+              <tr key={r.value} className="border-t border-[color:var(--sh-border)]">
+                <th scope="row" className="py-1 pr-3 text-left font-normal">
+                  {r.label}
+                </th>
+                {q.columns.map((c) => (
+                  <td key={c.value} className="p-0 text-center">
+                    <label className="flex min-h-11 cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)]">
+                      <input
+                        type="radio"
+                        name={`${id}-${r.value}-t`}
+                        className={nativeControl}
+                        aria-label={`${r.label}: ${c.label}`}
+                        checked={current[r.value] === c.value}
+                        onChange={() => pick(r.value, c.value)}
+                      />
+                    </label>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {/* Narrow container: one stacked group per row. */}
+      <div className="space-y-4 @md:hidden">
+        {q.rows.map((r) => (
+          <fieldset key={r.value}>
+            <legend className="mb-2 text-sm font-medium">{r.label}</legend>
+            <div className="space-y-2">
+              {q.columns.map((c) => (
+                <label key={c.value} className={chipClass}>
+                  <input
+                    type="radio"
+                    name={`${id}-${r.value}-s`}
+                    className={nativeControl}
+                    checked={current[r.value] === c.value}
+                    onChange={() => pick(r.value, c.value)}
+                  />
+                  {c.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Ranking({ id, value, onChange, options }: FieldProps) {
+  const answered = Array.isArray(value);
+  const chosen = asList(value);
+  const known = new Set(options.map((o) => o.value));
+  // Current order: the answered order (still-visible options), then anything not yet placed.
+  const order = [
+    ...chosen.filter((v) => known.has(v)),
+    ...options.map((o) => o.value).filter((v) => !chosen.includes(v)),
+  ];
+  const labelOf = new Map(options.map((o) => [o.value, o.label]));
+  const move = (index: number, delta: number) => {
+    const next = [...order];
+    const [item] = next.splice(index, 1);
+    next.splice(index + delta, 0, item!);
+    onChange(next);
+  };
+  return (
+    <div>
+      <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--sh-muted)]">
+        Use the arrows to put the options in your order, most preferred first.
+      </p>
+      <ol className="space-y-2" aria-describedby={`${id}-hint`}>
+        {order.map((v, i) => (
+          <li
+            key={v}
+            className="flex items-center gap-2 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] py-1 pl-3 pr-1"
+          >
+            <span aria-hidden className="w-5 text-sm text-[color:var(--sh-muted)]">
+              {i + 1}.
+            </span>
+            <span className="min-w-0 flex-1 text-base">{labelOf.get(v)}</span>
+            <button
+              type="button"
+              className={smallButton}
+              disabled={i === 0}
+              onClick={() => move(i, -1)}
+              aria-label={`Move ${labelOf.get(v)} up`}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className={smallButton}
+              disabled={i === order.length - 1}
+              onClick={() => move(i, 1)}
+              aria-label={`Move ${labelOf.get(v)} down`}
+            >
+              ↓
+            </button>
+          </li>
+        ))}
+      </ol>
+      {answered ? null : (
+        <button type="button" className={`${smallButton} mt-2`} onClick={() => onChange(order)}>
+          Keep this order
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Consent({ q, id, value, onChange }: FieldProps<Of<"consent">>) {
+  return (
+    <label className={chipClass}>
+      <input
+        id={id}
+        type="checkbox"
+        className={nativeControl}
+        checked={value === true}
+        onChange={(e) => onChange(e.target.checked ? true : undefined)}
+      />
+      {q.label}
+    </label>
+  );
+}
+
+function Signature({ id, value, onChange, invalid, describedBy }: FieldProps) {
+  return (
+    <SignaturePad
+      id={id}
+      value={typeof value === "string" ? value : undefined}
+      onChange={onChange}
+      invalid={invalid}
+      describedBy={describedBy}
+    />
+  );
+}
+
+function Upload({
+  q,
+  id,
+  value,
+  onChange,
+  describedBy,
+  uploadFile,
+}: FieldProps<Of<"file_upload">>) {
+  return (
+    <FileField
+      id={id}
+      questionId={q.id}
+      allowedTypes={q.allowedTypes}
+      maxSizeMb={q.maxSizeMb}
+      maxFiles={q.maxFiles}
+      value={asList(value)}
+      onChange={onChange}
+      uploadFile={uploadFile}
+      describedBy={describedBy}
+    />
+  );
+}
+
+/** Question types whose control is several inputs: they get a fieldset + legend instead of a label. */
+export const GROUP_TYPES: readonly Question["type"][] = [
+  "single_choice",
+  "multi_choice",
+  "rating",
+  "nps",
+  "matrix",
+  "ranking",
+  "consent",
+  "signature",
+  "file_upload",
+];
+
+export function Field(props: FieldProps) {
+  const q = props.q;
+  switch (q.type) {
+    case "text":
+    case "long_text":
+    case "email":
+    case "phone":
+      return <TextField {...props} />;
+    case "number":
+      return <NumberField {...(props as FieldProps<Of<"number">>)} q={q} />;
+    case "datetime":
+      return <DatetimeField {...(props as FieldProps<Of<"datetime">>)} q={q} />;
+    case "single_choice":
+      return <SingleChoice {...props} />;
+    case "multi_choice":
+      return <MultiChoice {...(props as FieldProps<Of<"multi_choice">>)} q={q} />;
+    case "dropdown":
+      return <Dropdown {...props} />;
+    case "rating":
+      return <Rating {...(props as FieldProps<Of<"rating">>)} q={q} />;
+    case "nps":
+      return <Nps {...props} />;
+    case "matrix":
+      return <Matrix {...(props as FieldProps<Of<"matrix">>)} q={q} />;
+    case "ranking":
+      return <Ranking {...props} />;
+    case "consent":
+      return <Consent {...(props as FieldProps<Of<"consent">>)} q={q} />;
+    case "signature":
+      return <Signature {...props} />;
+    case "file_upload":
+      return <Upload {...(props as FieldProps<Of<"file_upload">>)} q={q} />;
+  }
+}

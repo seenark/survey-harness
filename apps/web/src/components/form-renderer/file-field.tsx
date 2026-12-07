@@ -1,0 +1,163 @@
+import * as React from "react";
+
+export type UploadFile = (
+  questionId: string,
+  file: File,
+) => Promise<{ fileId: string; filename: string }>;
+
+type Props = {
+  id: string;
+  questionId: string;
+  allowedTypes: string[];
+  maxSizeMb: number;
+  maxFiles: number;
+  value: string[];
+  onChange: (value: string[] | undefined) => void;
+  uploadFile: UploadFile | undefined;
+  describedBy?: string;
+};
+
+function matchesType(file: File, allowed: string[]): boolean {
+  const name = file.name.toLowerCase();
+  return allowed.some((t) => {
+    const type = t.toLowerCase();
+    if (type.startsWith(".")) return name.endsWith(type);
+    if (type.endsWith("/*")) return file.type.toLowerCase().startsWith(type.slice(0, -1));
+    return file.type.toLowerCase() === type;
+  });
+}
+
+const btn =
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+
+export function FileField({
+  id,
+  questionId,
+  allowedTypes,
+  maxSizeMb,
+  maxFiles,
+  value,
+  onChange,
+  uploadFile,
+  describedBy,
+}: Props) {
+  const [names, setNames] = React.useState<Record<string, string>>({});
+  const [uploading, setUploading] = React.useState(0);
+  const [problems, setProblems] = React.useState<string[]>([]);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  // Uploads finish asynchronously; always append to the latest list.
+  const latest = React.useRef(value);
+  latest.current = value;
+
+  if (!uploadFile) {
+    return (
+      <div>
+        <input id={id} type="file" disabled className="sr-only" aria-describedby={`${id}-na`} />
+        <p
+          id={`${id}-na`}
+          className="rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] p-4 text-sm text-[color:var(--sh-muted)]"
+        >
+          File upload is not available here
+        </p>
+      </div>
+    );
+  }
+
+  const room = maxFiles - value.length - uploading;
+
+  const pick = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const files = Array.from(list);
+    const issues: string[] = [];
+    const accepted: File[] = [];
+    for (const file of files) {
+      if (!matchesType(file, allowedTypes)) {
+        issues.push(
+          `${file.name}: this file type is not allowed. Allowed: ${allowedTypes.join(", ")}.`,
+        );
+      } else if (file.size > maxSizeMb * 1024 * 1024) {
+        issues.push(`${file.name}: file is larger than ${maxSizeMb} MB.`);
+      } else if (accepted.length >= room) {
+        issues.push(
+          `${file.name}: you can upload at most ${maxFiles} file${maxFiles === 1 ? "" : "s"}.`,
+        );
+      } else {
+        accepted.push(file);
+      }
+    }
+    setProblems(issues);
+    if (inputRef.current) inputRef.current.value = "";
+    if (accepted.length === 0) return;
+    setUploading((n) => n + accepted.length);
+    await Promise.all(
+      accepted.map(async (file) => {
+        try {
+          const res = await uploadFile(questionId, file);
+          setNames((prev) => ({ ...prev, [res.fileId]: res.filename }));
+          onChange([...latest.current.filter((f) => f !== res.fileId), res.fileId]);
+        } catch {
+          setProblems((prev) => [...prev, `${file.name}: upload failed. Please try again.`]);
+        } finally {
+          setUploading((n) => n - 1);
+        }
+      }),
+    );
+  };
+
+  const remove = (fileId: string) => {
+    const next = value.filter((f) => f !== fileId);
+    onChange(next.length > 0 ? next : undefined);
+  };
+
+  return (
+    <div className="space-y-3">
+      <input
+        id={id}
+        ref={inputRef}
+        type="file"
+        multiple={maxFiles > 1}
+        accept={allowedTypes.join(",")}
+        className="sr-only"
+        aria-describedby={describedBy}
+        onChange={(e) => void pick(e.target.files)}
+      />
+      <label
+        htmlFor={id}
+        className={`${btn} cursor-pointer has-[:focus-visible]:ring-2 ${room <= 0 ? "pointer-events-none opacity-50" : ""}`}
+      >
+        {uploading > 0 ? "Uploading…" : maxFiles > 1 ? "Choose files" : "Choose file"}
+      </label>
+      <p className="text-sm text-[color:var(--sh-muted)]">
+        {allowedTypes.join(", ")} · up to {maxSizeMb} MB each · up to {maxFiles} file
+        {maxFiles === 1 ? "" : "s"}
+      </p>
+      {value.length > 0 ? (
+        <ul className="space-y-2">
+          {value.map((fileId) => (
+            <li
+              key={fileId}
+              className="flex items-center justify-between gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] pl-3"
+            >
+              <span className="min-w-0 truncate text-sm">{names[fileId] ?? fileId}</span>
+              <button
+                type="button"
+                onClick={() => remove(fileId)}
+                className="min-h-11 shrink-0 px-3 text-sm underline underline-offset-4"
+                aria-label={`Remove ${names[fileId] ?? fileId}`}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {problems.length > 0 ? (
+        <ul role="alert" className="space-y-1 text-sm text-red-600">
+          {problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}

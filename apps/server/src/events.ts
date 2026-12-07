@@ -1,5 +1,14 @@
 /** Minimal in-process bus: one listener set per Form. Single server process only. */
-export type FormEvent = { type: "draft_changed"; revision: number };
+/**
+ * Every change the live preview page reacts to. The page refetches the relevant data on each
+ * event; payloads stay small.
+ */
+export type FormEvent =
+  | { type: "draft_changed"; revision: number }
+  | { type: "tests_changed" }
+  | { type: "comments_changed" }
+  | { type: "publish_changed"; status: "pending" | "confirmed" | "cancelled"; version?: number }
+  | { type: "activity"; message: string };
 
 type Listener = (event: FormEvent) => void;
 

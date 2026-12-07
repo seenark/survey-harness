@@ -1,7 +1,16 @@
-import type { Question } from "@survey-harness/engine";
+import { Button } from "@survey-harness/ui/components/button";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 
+import { ActivityTab } from "@/components/preview/activity-tab";
+import { CommentsTab } from "@/components/preview/comments-tab";
+import { PublishPanel } from "@/components/preview/publish-panel";
+import { RevisionsTab } from "@/components/preview/revisions-tab";
+import { StatusBadges } from "@/components/preview/status-badges";
+import { StructureTab } from "@/components/preview/structure-tab";
+import { TryTab } from "@/components/preview/try-tab";
 import { NotFoundError, fetchForm } from "@/lib/forms";
+import { usePreviewData } from "@/lib/preview";
 
 export const Route = createFileRoute("/_auth/forms/$id/preview")({
   loader: ({ params }) => fetchForm(params.id),
@@ -18,72 +27,86 @@ export const Route = createFileRoute("/_auth/forms/$id/preview")({
   component: PreviewPage,
 });
 
-function ConditionText({ label, source }: { label: string; source: string | undefined }) {
-  if (!source) return null;
-  return (
-    <p className="mt-1 text-xs text-muted-foreground">
-      {label} <code className="rounded bg-muted px-1 py-0.5 font-mono">{source}</code>
-    </p>
-  );
-}
-
-function QuestionView({ question, depth }: { question: Question; depth: number }) {
-  return (
-    <div className={depth > 0 ? "mt-3 ml-6 border-l-2 pl-4" : "mt-4"}>
-      <div className="rounded-lg border p-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="font-medium">
-            {question.title}
-            {question.required ? <span className="text-destructive"> *</span> : null}
-          </p>
-          <span className="font-mono text-xs text-muted-foreground">
-            {question.id} · {question.type}
-          </span>
-        </div>
-        {question.description ? (
-          <p className="mt-1 text-sm text-muted-foreground">{question.description}</p>
-        ) : null}
-        {question.type === "single_choice" ? (
-          <ul className="mt-2 space-y-1 text-sm">
-            {question.options.map((option) => (
-              <li key={option.value}>
-                <span className="mr-2 inline-block size-3 rounded-full border align-middle" />
-                {option.label}
-                <span className="ml-2 font-mono text-xs text-muted-foreground">{option.value}</span>
-                <ConditionText label="shown when" source={option.show_if} />
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <ConditionText label="shown when" source={question.show_if} />
-        <ConditionText label="required when" source={question.required_if} />
-      </div>
-      {question.children?.map((child) => (
-        <QuestionView key={child.id} question={child} depth={depth + 1} />
-      ))}
-    </div>
-  );
-}
+type TabId = "structure" | "activity" | "comments" | "revisions" | "try";
 
 function PreviewPage() {
-  const form = Route.useLoaderData();
+  const initial = Route.useLoaderData();
+  const data = usePreviewData(initial);
+  const [tab, setTab] = useState<TabId>("structure");
+  const [commentTarget, setCommentTarget] = useState<string | null>(null);
+
+  const openComments = data.comments.filter((c) => c.status === "open").length;
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "structure", label: "Structure" },
+    { id: "activity", label: "Activity" },
+    { id: "comments", label: openComments > 0 ? `Comments (${openComments})` : "Comments" },
+    { id: "revisions", label: "Revisions" },
+    { id: "try", label: "Try" },
+  ];
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-6">
-      <Link to="/forms" className="text-sm text-muted-foreground underline">
-        All forms
-      </Link>
-      <h1 className="mt-2 text-2xl font-bold">{form.document.title}</h1>
-      {form.document.sections.map((section) => (
-        <section key={section.id} className="mt-8">
-          <h2 className="text-lg font-semibold">{section.title}</h2>
-          {section.questions.length === 0 ? (
-            <p className="mt-2 text-sm text-muted-foreground">No questions yet.</p>
-          ) : (
-            section.questions.map((q) => <QuestionView key={q.id} question={q} depth={0} />)
-          )}
-        </section>
-      ))}
+    <div className="mx-auto flex h-full max-w-4xl flex-col px-4 py-4">
+      <header className="space-y-3 border-b pb-4">
+        <div className="flex items-baseline justify-between gap-4">
+          <div className="min-w-0">
+            <Link to="/forms" className="text-xs text-muted-foreground underline">
+              All forms
+            </Link>
+            <h1 className="truncate text-xl font-bold">{data.form.document.title}</h1>
+          </div>
+          <span
+            className={`shrink-0 text-xs ${data.connected ? "text-emerald-600" : "text-muted-foreground"}`}
+            title={data.connected ? "Live updates connected" : "Reconnecting…"}
+          >
+            {data.connected ? "● Live" : "○ Reconnecting"}
+          </span>
+        </div>
+        <StatusBadges status={data.status} />
+        <PublishPanel formId={initial.id} />
+      </header>
+
+      <nav className="mt-4 flex gap-1 border-b" role="tablist">
+        {tabs.map((t) => (
+          <Button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            variant={tab === t.id ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </nav>
+
+      <main className="mt-4 flex-1 overflow-y-auto pb-8" role="tabpanel">
+        {tab === "structure" ? (
+          <StructureTab
+            document={data.form.document}
+            status={data.status}
+            highlighted={data.highlighted}
+            onComment={(questionId) => {
+              setCommentTarget(questionId);
+              setTab("comments");
+            }}
+          />
+        ) : null}
+        {tab === "activity" ? <ActivityTab entries={data.activity} /> : null}
+        {tab === "comments" ? (
+          <CommentsTab
+            formId={initial.id}
+            document={data.form.document}
+            comments={data.comments}
+            targetQuestionId={commentTarget}
+            onChanged={data.refresh}
+          />
+        ) : null}
+        {tab === "revisions" ? (
+          <RevisionsTab formId={initial.id} revisions={data.revisions} onChanged={data.refresh} />
+        ) : null}
+        {tab === "try" ? <TryTab /> : null}
+      </main>
     </div>
   );
 }

@@ -6,7 +6,6 @@ import {
   mcpResourceOf,
   type Auth,
 } from "@survey-harness/auth";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
 import type { Database } from "@survey-harness/db";
 import {
   oauthProviderAuthServerMetadata,
@@ -14,8 +13,11 @@ import {
 } from "@better-auth/oauth-provider";
 import { Elysia } from "elysia";
 
-import { getForm, listForms } from "./domain/forms";
+import { previewRoutes } from "./routes/preview";
+import { publicRoutes } from "./routes/public";
+import { publishRoutes } from "./routes/publish";
 import { handleMcpRequest } from "./mcp/server";
+import { createSessionWorkspace } from "./session";
 
 export type AppDeps = {
   db: Database;
@@ -45,12 +47,7 @@ export function createApp({ db, auth, baseUrl: rawBaseUrl }: AppDeps) {
       { headers: PUBLIC_CORS },
     );
 
-  /** Signed-in user and their workspace, or null. */
-  const sessionWorkspace = async (request: Request) => {
-    const session = await auth.api.getSession({ headers: request.headers });
-    if (!session) return null;
-    return { user: session.user, workspace: await getOrCreateWorkspace(db, session.user.id) };
-  };
+  const sessionWorkspace = createSessionWorkspace(db, auth);
 
   return (
     new Elysia()
@@ -81,24 +78,9 @@ export function createApp({ db, auth, baseUrl: rawBaseUrl }: AppDeps) {
           workspace: { id: current.workspace.id, name: current.workspace.name },
         };
       })
-      .get("/api/forms", async ({ request, status }) => {
-        const current = await sessionWorkspace(request);
-        if (!current) return status(401, { error: "Unauthorized" });
-        return { forms: await listForms(db, current.workspace.id) };
-      })
-      .get("/api/forms/:id", async ({ request, params, status }) => {
-        const current = await sessionWorkspace(request);
-        if (!current) return status(401, { error: "Unauthorized" });
-        const form = await getForm(db, current.workspace.id, params.id);
-        if (!form) return status(404, { error: "Form not found" });
-        return {
-          id: form.id,
-          slug: form.slug,
-          title: form.title,
-          document: form.document,
-          updatedAt: form.updatedAt,
-        };
-      })
+      .use(previewRoutes({ db, auth, baseUrl, sessionWorkspace }))
+      .use(publishRoutes({ db, auth, baseUrl, sessionWorkspace }))
+      .use(publicRoutes({ db, auth, baseUrl, sessionWorkspace }))
       .get("/", () => "OK")
   );
 }
