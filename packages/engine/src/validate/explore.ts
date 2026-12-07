@@ -1,7 +1,7 @@
 import type { Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import { compileCondition, evaluateCondition, walkExpr } from "../conditions";
 import { answerKind, type Answers, type AnswerValue, type Form, type Question } from "../schema";
-import { simulate } from "../simulate";
+import { simulate, simulateWithHooks, type ConditionSite } from "../simulate";
 import type { Issue } from "./issue";
 import { optionsOf, type Model, type QInfo } from "./model";
 
@@ -97,8 +97,11 @@ function describeAnswers(answers: Answers, ids: readonly string[]): string {
   return parts.length > 0 ? parts.join(", ") : "any answers";
 }
 
-export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<string>): Issue[] {
-  const issues: Issue[] = [];
+/** Enumerates the explored answer combinations (capped at MAX_COMBINATIONS), calling `visit` for each. */
+export function forEachExploredAnswers(
+  model: Model,
+  visit: (answers: Answers) => void,
+): { vary: QInfo[]; total: number; capped: boolean } {
   const lits = collectLiterals(model);
 
   // Questions to vary: every known question some parseable Condition references.
@@ -116,6 +119,24 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   const capped = total > MAX_COMBINATIONS;
   const count = Math.min(total, MAX_COMBINATIONS);
 
+  for (let n = 0; n < count; n++) {
+    const answers: Record<string, AnswerValue> = {};
+    let rest = n;
+    for (let k = vary.length - 1; k >= 0; k--) {
+      const d = domains[k]!;
+      const v = d[rest % d.length]!.value;
+      rest = Math.floor(rest / d.length);
+      if (v !== undefined) answers[vary[k]!.q.id] = v;
+    }
+    visit(answers);
+  }
+  return { vary, total, capped };
+}
+
+export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<string>): Issue[] {
+  const issues: Issue[] = [];
+  const lits = collectLiterals(model);
+
   const unreliableAll = new Set(unreliable);
   for (const i of model.list) {
     if (i.ancestors.some((a) => unreliable.has(a))) unreliableAll.add(i.q.id);
@@ -130,15 +151,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   let longest = 0;
   let longestAnswers: Answers = {};
 
-  for (let n = 0; n < count; n++) {
-    const answers: Record<string, AnswerValue> = {};
-    let rest = n;
-    for (let k = vary.length - 1; k >= 0; k--) {
-      const d = domains[k]!;
-      const v = d[rest % d.length]!.value;
-      rest = Math.floor(rest / d.length);
-      if (v !== undefined) answers[vary[k]!.q.id] = v;
-    }
+  const { vary, total, capped } = forEachExploredAnswers(model, (answers) => {
     const sim = simulate(form, answers);
     const visible = new Set(sim.visibleQuestions);
     for (const id of visible) visibleEver.add(id);
@@ -161,7 +174,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
         requiredHidden.set(q.id, answers);
       }
     }
-  }
+  });
 
   const never = new Set<string>();
   if (!capped) {
@@ -295,4 +308,29 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
 function conditionRefs(source: string): string[] {
   const r = compileCondition(source);
   return r.ok ? [...r.condition.references] : [];
+}
+
+/**
+ * Which outcomes each Condition site takes over the explored states, counting only actual
+ * evaluations (a `required_if` is only evaluated while its question is visible). When
+ * exploration was capped the result is not exhaustive: callers should stay strict.
+ */
+export function reachableOutcomes(
+  form: Form,
+  model: Model,
+  site: (s: ConditionSite) => string,
+): { outcomes: Map<string, { t: boolean; f: boolean }>; capped: boolean } {
+  const outcomes = new Map<string, { t: boolean; f: boolean }>();
+  const { capped } = forEachExploredAnswers(model, (answers) => {
+    simulateWithHooks(form, answers, {
+      onCondition(s, result) {
+        const k = site(s);
+        const o = outcomes.get(k) ?? { t: false, f: false };
+        if (result) o.t = true;
+        else o.f = true;
+        outcomes.set(k, o);
+      },
+    });
+  });
+  return { outcomes, capped };
 }

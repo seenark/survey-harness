@@ -11,7 +11,9 @@ cd "$(dirname "$0")/.."
 rsync -az --delete \
   --exclude node_modules \
   --exclude .git \
+  --include '.env.schema' \
   --exclude '.env*' \
+  --exclude ssh.md \
   --exclude .output \
   --exclude dist \
   --exclude .beads/embeddeddolt \

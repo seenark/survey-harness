@@ -93,6 +93,7 @@ describe("runTests: coverage", () => {
       questionId: "q_non_ev_tip",
       field: "show_if",
       condition: "!(q_fuel == 'ev')",
+      missing: "true",
     });
   });
 
@@ -106,9 +107,37 @@ describe("runTests: coverage", () => {
       tc("petrol", { q_fuel: "petrol", q_rating: 1, q_problems: ["damaged_part"] }),
       tc("late", { q_fuel: "petrol", q_rating: 1, q_problems: ["late"] }),
     ]).uncoveredConditions;
-    // q_complaint required_if is only reached while q_complaint is visible, where it is always true;
-    // q_comment show_if (has(q_rating)) never sees an unset rating.
-    expect(both.map(label)).toEqual(["q_complaint required_if", "q_comment show_if"]);
+    // q_complaint required_if is only reached while q_complaint is visible, where it is always true,
+    // so its false outcome is unreachable and not required;
+    // q_comment show_if (has(q_rating)) is false when the rating is unset, and no test leaves it unset.
+    expect(both.map((u) => [label(u), u.missing])).toEqual([["q_comment show_if", "false"]]);
+  });
+
+  test("show_if mirrored by required_if is covered by one low and one high test", () => {
+    const form = load({
+      schemaVersion: 1,
+      title: "t",
+      sections: [
+        {
+          id: "s_a",
+          title: "s",
+          questions: [
+            { id: "q_rating", type: "rating", title: "r", required: true },
+            {
+              id: "q_why",
+              type: "text",
+              title: "why",
+              show_if: "q_rating <= 2",
+              required_if: "q_rating <= 2",
+            },
+          ],
+        },
+      ],
+    });
+    const r = runTests(form, [tc("low", { q_rating: 1 }), tc("high", { q_rating: 4 })]);
+    expect(r.uncoveredConditions).toEqual([]);
+    const one = runTests(form, [tc("low", { q_rating: 1 })]).uncoveredConditions;
+    expect(one.map((u) => [label(u), u.missing])).toEqual([["q_why show_if", "false"]]);
   });
 
   test("a Condition behind a hidden parent is not counted as evaluated", () => {
@@ -117,7 +146,44 @@ describe("runTests: coverage", () => {
       tc("low", { q_rating: 1, q_problems: ["late"] }),
     ]);
     // q_photos is reached only in the low test and is false there: never true
-    expect(uncoveredConditions.map(label)).toContain("q_photos show_if");
+    const photos = uncoveredConditions.find((u) => label(u) === "q_photos show_if");
+    expect(photos?.missing).toBe("true");
+  });
+
+  test("capped exploration keeps requiring both outcomes", () => {
+    // 15 questions with 3 candidates each (unset, plus two literals) exceed the combination cap.
+    const qs = Array.from({ length: 15 }, (_, i) => ({
+      id: `q_n${i}`,
+      type: "number",
+      title: "n",
+    }));
+    const form = load({
+      schemaVersion: 1,
+      title: "t",
+      sections: [
+        {
+          id: "s_a",
+          title: "s",
+          questions: [
+            ...qs,
+            {
+              id: "q_x",
+              type: "text",
+              title: "x",
+              show_if: qs.map((q) => `${q.id} > 1`).join(" && "),
+              required_if: "q_n0 > 1",
+            },
+          ],
+        },
+      ],
+    });
+    const all5 = Object.fromEntries(qs.map((q) => [q.id, 5]));
+    const u = runTests(form, [tc("t", all5)]).uncoveredConditions;
+    // q_x is visible here: show_if true, required_if true. Both false outcomes are required under the cap.
+    expect(u.map((x) => [label(x), x.missing])).toEqual([
+      ["q_x show_if", "false"],
+      ["q_x required_if", "false"],
+    ]);
   });
 });
 

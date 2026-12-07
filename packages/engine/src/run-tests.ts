@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Answers, Form } from "./schema";
 import { simulateWithHooks, type ConditionField, type ConditionSite } from "./simulate";
+import { reachableOutcomes } from "./validate/explore";
+import { buildModel } from "./validate/model";
 import { walkQuestions } from "./tree";
 
 export type TestCase = {
@@ -51,6 +53,8 @@ export type UncoveredCondition = {
   optionValue?: string;
   field: ConditionField;
   condition: string;
+  /** The reachable outcome no test exercises (`true` when neither is, since true is checked first). */
+  missing: "true" | "false";
 };
 
 export type RunTestsResult = {
@@ -138,10 +142,17 @@ export function runTests(form: Form, testCases: readonly TestCase[]): RunTestsRe
     results.push({ name: tc.name, passed: diff.length === 0, diff });
   }
 
+  // Every outcome reachable in explored states must be exercised. If exploration was capped
+  // it may have missed outcomes, so both are required.
+  const { outcomes: reachable, capped } = reachableOutcomes(form, buildModel(form), siteKey);
   const uncoveredConditions: UncoveredCondition[] = [];
   const consider = (site: ConditionSite) => {
-    const s = seen.get(siteKey(site));
-    if (!s || !s.t || !s.f) uncoveredConditions.push(site);
+    const k = siteKey(site);
+    const s = seen.get(k);
+    const r = capped ? { t: true, f: true } : (reachable.get(k) ?? { t: false, f: false });
+    const missing: UncoveredCondition["missing"] | undefined =
+      r.t && !s?.t ? "true" : r.f && !s?.f ? "false" : undefined;
+    if (missing) uncoveredConditions.push({ ...site, missing });
   };
   walkQuestions(form, (q) => {
     if (q.show_if !== undefined) {
