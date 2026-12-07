@@ -1,0 +1,76 @@
+/// The lasting identity of a survey; owns the public link (slug) across Versions.
+model Form {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Short random public identifier used in the respondent link.
+  slug        String    @unique
+  title       String
+  createdAt   DateTime  @default(now())
+
+  draft            Draft?
+  revisions        Revision[]
+  versions         Version[]
+  testCases        TestCase[]
+  comments         Comment[]
+  pendingPublishes PendingPublish[]
+  responses        Response[]
+  partialResponses PartialResponse[]
+  testResponses    TestResponse[]
+  activity         ActivityEntry[]
+
+  @@index([workspaceId])
+  @@map("form")
+}
+
+/// The editable copy of a Form. At most one per Form.
+model Draft {
+  id        String   @id @default(cuid())
+  formId    String   @unique
+  form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  /// Engine `Form` document.
+  document  Json
+  updatedAt DateTime @updatedAt
+
+  @@map("draft")
+}
+
+enum AuthorKind {
+  ai
+  admin
+}
+
+/// One recorded change to a Draft; stores the whole Draft document, not a diff.
+model Revision {
+  id             String     @id @default(cuid())
+  formId         String
+  form           Form       @relation(fields: [formId], references: [id], onDelete: Cascade)
+  number         Int
+  document       Json
+  authorKind     AuthorKind
+  /// OAuth client id of the AI client that made the change.
+  authorClientId String?
+  /// Human-readable author, e.g. the OAuth client name or the admin's name.
+  authorLabel    String
+  summary        String
+  createdAt      DateTime   @default(now())
+
+  @@unique([formId, number])
+  @@map("revision")
+}
+
+/// An immutable, published snapshot of a Form.
+model Version {
+  id          String   @id @default(cuid())
+  formId      String
+  form        Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  number      Int
+  document    Json
+  publishedAt DateTime @default(now())
+
+  responses        Response[]
+  partialResponses PartialResponse[]
+
+  @@unique([formId, number])
+  @@map("version")
+}

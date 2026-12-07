@@ -36,7 +36,7 @@ describe("simulate: car service fixture", () => {
   });
 
   test("hidden questions have no visibleOptions entry", () => {
-    expect(simulate(car, {}).visibleOptions.q_damaged_part).toBeUndefined();
+    expect(simulate(car, {}).visibleOptions.q_problems).toBeUndefined();
   });
 
   test("a low rating opens the nested chain; rating of exactly 2 counts as low", () => {
@@ -46,27 +46,28 @@ describe("simulate: car service fixture", () => {
       "q_service",
       "q_rating",
       "q_complaint",
-      "q_damaged_part",
+      "q_problems",
       "q_comment",
     ]);
     expect(low.requiredQuestions).toContain("q_complaint");
+    expect(low.visibleOptions.q_problems).toEqual(["damaged_part", "late", "rude_staff"]);
     const edge = simulate(car, { q_rating: 3 });
     expect(edge.visibleQuestions).not.toContain("q_complaint");
     expect(simulate(car, { q_rating: 2.5 }).visibleQuestions).not.toContain("q_complaint");
   });
 
-  test("a grandchild shows only when its own condition holds", () => {
-    const r = simulate(car, { q_rating: 1, q_damaged_part: "body" });
-    expect(r.visibleQuestions).toContain("q_photo_note");
-    expect(simulate(car, { q_rating: 1, q_damaged_part: "engine" }).visibleQuestions).not.toContain(
-      "q_photo_note",
+  test("a grandchild shows only when a multi choice answer contains its value ('in')", () => {
+    const r = simulate(car, { q_rating: 1, q_problems: ["late", "damaged_part"] });
+    expect(r.visibleQuestions).toContain("q_photos");
+    expect(simulate(car, { q_rating: 1, q_problems: ["late"] }).visibleQuestions).not.toContain(
+      "q_photos",
     );
   });
 
   test("hiding cascades: answers to hidden questions are ignored and children vanish", () => {
-    const r = simulate(car, { q_rating: 5, q_complaint: "x", q_damaged_part: "body" });
+    const r = simulate(car, { q_rating: 5, q_complaint: "x", q_problems: ["damaged_part"] });
     expect(r.visibleQuestions).toEqual(["q_fuel", "q_service", "q_rating", "q_comment"]);
-    expect(r.visibleQuestions).not.toContain("q_photo_note");
+    expect(r.visibleQuestions).not.toContain("q_photos");
   });
 
   test("required_if only applies while visible and true", () => {

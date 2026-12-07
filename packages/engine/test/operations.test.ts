@@ -48,7 +48,7 @@ describe("applyOperation add_question", () => {
   test("adds as a child of a question, at any depth", () => {
     const r = applyOperation(car, {
       type: "add_question",
-      parentId: "q_photo_note",
+      parentId: "q_photos",
       question: q("q_deep"),
     });
     expect(r.ok).toBe(true);

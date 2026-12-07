@@ -1,0 +1,28 @@
+/** Minimal in-process bus: one listener set per Form. Single server process only. */
+export type FormEvent = { type: "draft_changed"; revision: number };
+
+type Listener = (event: FormEvent) => void;
+
+const listeners = new Map<string, Set<Listener>>();
+
+/** Subscribes to a Form's events; returns the unsubscribe function. */
+export function subscribe(formId: string, fn: Listener): () => void {
+  let set = listeners.get(formId);
+  if (!set) listeners.set(formId, (set = new Set()));
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0) listeners.delete(formId);
+  };
+}
+
+export function publish(formId: string, event: FormEvent): void {
+  for (const fn of listeners.get(formId) ?? []) {
+    try {
+      fn(event);
+    } catch (error) {
+      // One broken subscriber must not stop the rest or fail the write that triggered it.
+      console.error("form event listener failed", error);
+    }
+  }
+}

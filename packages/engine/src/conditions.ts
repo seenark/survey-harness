@@ -138,11 +138,12 @@ export function conditionReferences(source: string): readonly string[] {
   return r.ok ? r.compiled.condition.references : [];
 }
 
-/** Unset means: absent, null, empty string or empty list. */
+/** Unset means: absent, null, empty string, empty list or empty map. */
 export function isAnswered(v: Answers[string]): boolean {
   if (v === undefined || v === null) return false;
   if (typeof v === "string") return v !== "";
   if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
   return true;
 }
 
@@ -159,7 +160,10 @@ export function evaluateCondition(source: string, answers: Answers): boolean {
     const bindings: Record<string, CelInput> = {};
     for (const name of condition.references) {
       const v = answers[name];
-      if (isAnswered(v)) bindings[name] = v as CelInput;
+      // Maps (matrix answers) are only visible to has(); reading them is an error, so the Condition is false.
+      if (isAnswered(v) && (typeof v !== "object" || Array.isArray(v))) {
+        bindings[name] = v as CelInput;
+      }
     }
     for (const name of hasRefs) bindings[HAS_PREFIX + name] = isAnswered(answers[name]);
     const out = run(bindings);

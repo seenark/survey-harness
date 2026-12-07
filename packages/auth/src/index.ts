@@ -1,7 +1,24 @@
 import type { Database } from "@survey-harness/db";
 import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { jwt } from "better-auth/plugins";
+
+/** Where Better Auth mounts its routes; also the OAuth issuer path. */
+export const AUTH_BASE_PATH = "/api/auth";
+/** Path of the MCP endpoint, the OAuth protected resource. */
+export const MCP_PATH = "/mcp";
+/** Scopes the provider hands out; the MCP endpoint needs only a valid token for its resource. */
+export const OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+
+const origin = (url: string) => url.replace(/\/+$/, "");
+/** OAuth issuer: the Better Auth base URL. */
+export const issuerOf = (env: Pick<AuthConfig, "BETTER_AUTH_URL">) =>
+  `${origin(env.BETTER_AUTH_URL)}${AUTH_BASE_PATH}`;
+/** The MCP resource identifier: access tokens for MCP carry it as `aud`. */
+export const mcpResourceOf = (env: Pick<AuthConfig, "BETTER_AUTH_URL">) =>
+  `${origin(env.BETTER_AUTH_URL)}${MCP_PATH}`;
 
 export type AuthConfig = {
   BETTER_AUTH_URL: string;
@@ -45,7 +62,26 @@ export function createAuth(
         },
       },
     },
-    plugins: [],
+    // The JWT plugin signs OAuth access tokens. Its session-JWT paths stay closed (see the
+    // OAuth Provider Mode section of the Better Auth JWT docs).
+    disabledPaths: ["/token"],
+    plugins: [
+      jwt({ disableSettingJwtHeader: true }),
+      oauthProvider({
+        loginPage: "/login",
+        consentPage: "/oauth/consent",
+        scopes: [...OAUTH_SCOPES],
+        // MCP clients register themselves (RFC 7591) before any user is signed in.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+        clientRegistrationDefaultScopes: [...OAUTH_SCOPES],
+        resources: [{ identifier: mcpResourceOf(env), allowedScopes: [...OAUTH_SCOPES] }],
+        clientRegistrationDefaultResources: [mcpResourceOf(env)],
+        // Local dev and homelab http origins; production is https.
+        allowInsecureRedirectUri: (url) => url.hostname === "localhost",
+      }),
+    ],
   });
 }
 

@@ -72,12 +72,56 @@ export function duplicateIdErrors(
   });
   return errors;
 }
+/** Cross-field limits that the object schemas cannot express (min <= max and the like). */
+export function constraintErrors(
+  sections: readonly { questions: readonly Question[] }[],
+  basePath: (sectionIndex: number) => string = (i) => `sections[${i}]`,
+): FormError[] {
+  const errors: FormError[] = [];
+  const go = (questions: readonly Question[], path: string) => {
+    questions.forEach((q, i) => {
+      const here = `${path}[${i}]`;
+      const bad = (field: string, message: string) =>
+        errors.push({ path: `${here}.${field}`, message: `${q.id}: ${message}` });
+      if (q.type === "number" && q.min !== undefined && q.max !== undefined && q.min > q.max) {
+        bad("min", `min (${q.min}) is greater than max (${q.max}). Swap them or lower min`);
+      }
+      if (q.type === "multi_choice") {
+        const { minSelections: lo, maxSelections: hi } = q;
+        if (lo !== undefined && hi !== undefined && lo > hi) {
+          bad("minSelections", `minSelections (${lo}) is greater than maxSelections (${hi})`);
+        }
+        if (lo !== undefined && lo > q.options.length) {
+          bad("minSelections", `minSelections (${lo}) exceeds the ${q.options.length} option(s)`);
+        }
+        if (hi !== undefined && hi < 1) bad("maxSelections", "maxSelections must be at least 1");
+      }
+      if (q.type === "matrix") {
+        for (const key of ["rows", "columns"] as const) {
+          const seen = new Set<string>();
+          q[key].forEach((item, j) => {
+            if (seen.has(item.value)) {
+              errors.push({
+                path: `${here}.${key}[${j}].value`,
+                message: `Duplicate ${key.slice(0, -1)} value "${item.value}" in question ${q.id}. Values must be unique within ${key}`,
+              });
+            }
+            seen.add(item.value);
+          });
+        }
+      }
+      if (q.children) go(q.children, `${here}.children`);
+    });
+  };
+  sections.forEach((s, i) => go(s.questions, `${basePath(i)}.questions`));
+  return errors;
+}
 
-/** Checks a document against the schema, then for duplicate ids. Messages are written for an AI client. */
+/** Checks a document against the schema, then for duplicate ids and cross-field limits. Messages are written for an AI client. */
 export function parseForm(json: unknown): ParseResult {
   const r = Form.safeParse(json);
   if (!r.success) return { ok: false, errors: zodIssues(r.error) };
-  const dups = duplicateIdErrors(r.data.sections);
-  if (dups.length > 0) return { ok: false, errors: dups };
+  const errors = [...duplicateIdErrors(r.data.sections), ...constraintErrors(r.data.sections)];
+  if (errors.length > 0) return { ok: false, errors };
   return { ok: true, form: r.data };
 }

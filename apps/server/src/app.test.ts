@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
 
 import { createApp } from "./app";
+import { ENV } from "./env.server";
 import { auth, db } from "./services";
 import { createSignedInUser, resetDb } from "./test-support";
 
@@ -10,7 +11,7 @@ type Me = {
   workspace: { id: string; name: string };
 };
 
-const app = createApp({ db, auth });
+const app = createApp({ db, auth, baseUrl: ENV.BETTER_AUTH_URL });
 const get = (path: string, cookie?: string) =>
   app.handle(new Request(`http://localhost${path}`, { headers: cookie ? { cookie } : {} }));
 const me = async (cookie: string) => (await (await get("/api/me", cookie)).json()) as Me;

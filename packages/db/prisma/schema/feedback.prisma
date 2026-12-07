@@ -1,0 +1,57 @@
+enum CommentKind {
+  comment
+  wrong_path
+}
+
+enum CommentStatus {
+  open
+  resolved
+}
+
+model Comment {
+  id         String        @id @default(cuid())
+  formId     String
+  form       Form          @relation(fields: [formId], references: [id], onDelete: Cascade)
+  questionId String?
+  kind       CommentKind
+  body       String
+  /// The try-mode answers of the path marked wrong (kind = wrong_path).
+  answers    Json?
+  status     CommentStatus @default(open)
+  resolution String?
+  createdAt  DateTime      @default(now())
+  resolvedAt DateTime?
+
+  @@index([formId, status])
+  @@map("comment")
+}
+
+enum PendingPublishStatus {
+  pending
+  confirmed
+  cancelled
+}
+
+model PendingPublish {
+  id               String               @id @default(cuid())
+  formId           String
+  form             Form                 @relation(fields: [formId], references: [id], onDelete: Cascade)
+  requestedByLabel String
+  status           PendingPublishStatus @default(pending)
+  createdAt        DateTime             @default(now())
+
+  @@index([formId, status])
+  @@map("pendingPublish")
+}
+
+model ActivityEntry {
+  id        String   @id @default(cuid())
+  formId    String
+  form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  message   String
+  kind      String
+  createdAt DateTime @default(now())
+
+  @@index([formId, createdAt])
+  @@map("activityEntry")
+}

@@ -1,0 +1,17 @@
+import type { Form } from "../schema";
+import { exploreIssues } from "./explore";
+import type { Issue } from "./issue";
+import { buildModel } from "./model";
+import { staticIssues } from "./static";
+
+export type { Issue, IssueSeverity } from "./issue";
+
+/**
+ * Checks a Form without respondents: layer 1 (static Condition analysis) then layer 2
+ * (exploration of answer combinations). Deterministic order; every issue carries a suggested fix.
+ */
+export function validate(form: Form): Issue[] {
+  const model = buildModel(form);
+  const { issues, unreliable } = staticIssues(model);
+  return [...issues, ...exploreIssues(form, model, unreliable)];
+}

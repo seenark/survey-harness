@@ -9,6 +9,7 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "1.7.29",
     "@survey-harness/db": "workspace:*",
     "better-auth": "catalog:",
     "zod": "catalog:"

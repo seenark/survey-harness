@@ -1,9 +1,8 @@
 /**
  * Car service centre post-repair survey (spec "Testing Decisions").
  *
- * Stand-ins for types the engine does not have yet: the "damaged part"
- * multi choice is a `single_choice` and the photo upload is a `text` question.
- * The rating is a `number` so Conditions compare numerically.
+ * A low rating (1..5) opens a complaint; the complaint lists what went wrong
+ * (multi choice) and asks for photos when a part was damaged.
  */
 export const carServiceForm: unknown = {
   schemaVersion: 1,
@@ -48,31 +47,35 @@ export const carServiceForm: unknown = {
       questions: [
         {
           id: "q_rating",
-          type: "number",
+          type: "rating",
           title: "How satisfied are you (1-5)?",
           required: true,
           children: [
             {
               id: "q_complaint",
               type: "text",
-              title: "What went wrong?",
+              title: "Tell us more",
               show_if: "q_rating <= 2",
               required_if: "q_rating <= 2",
               children: [
                 {
-                  id: "q_damaged_part",
-                  type: "single_choice",
-                  title: "Which part was damaged?",
+                  id: "q_problems",
+                  type: "multi_choice",
+                  title: "What went wrong?",
                   options: [
-                    { value: "engine", label: "Engine" },
-                    { value: "body", label: "Body" },
+                    { value: "damaged_part", label: "A part was damaged" },
+                    { value: "late", label: "Took too long" },
+                    { value: "rude_staff", label: "Staff were rude" },
                   ],
                   children: [
                     {
-                      id: "q_photo_note",
-                      type: "text",
-                      title: "Describe the damage on the body",
-                      show_if: "q_damaged_part == 'body'",
+                      id: "q_photos",
+                      type: "file_upload",
+                      title: "Photos of the damage",
+                      show_if: "'damaged_part' in q_problems",
+                      allowedTypes: ["image/jpeg", "image/png"],
+                      maxSizeMb: 10,
+                      maxFiles: 3,
                     },
                   ],
                 },

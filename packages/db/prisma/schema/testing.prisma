@@ -1,0 +1,27 @@
+/// Belongs to the Draft: answers paired with the expected visibility outcome.
+model TestCase {
+  id        String   @id @default(cuid())
+  formId    String
+  form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  name      String
+  answers   Json
+  expect    Json
+  createdAt DateTime @default(now())
+
+  @@unique([formId, name])
+  @@map("testCase")
+}
+
+/// Answers entered by the admin in try mode against the Draft.
+model TestResponse {
+  id        String   @id @default(cuid())
+  formId    String
+  form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  answers   Json
+  createdAt DateTime @default(now())
+
+  uploadedFiles UploadedFile[]
+
+  @@index([formId])
+  @@map("testResponse")
+}

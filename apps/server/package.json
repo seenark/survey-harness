@@ -13,9 +13,12 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@sinclair/typebox": "^0.34.52",
     "@survey-harness/auth": "workspace:*",
     "@survey-harness/db": "workspace:*",
+    "@survey-harness/engine": "workspace:*",
     "better-auth": "catalog:",
     "elysia": "^1.4.32",
     "varlock": "catalog:",

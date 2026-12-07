@@ -1,0 +1,60 @@
+/// A submitted set of answers to one Version.
+model Response {
+  id          String   @id @default(cuid())
+  formId      String
+  form        Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  versionId   String
+  version     Version  @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  /// Question ids and option values, never labels.
+  answers     Json
+  submittedAt DateTime @default(now())
+
+  uploadedFiles UploadedFile[]
+
+  @@index([formId, submittedAt])
+  @@map("response")
+}
+
+/// Answers started but not submitted; pinned to a Version and expires after 30 days.
+model PartialResponse {
+  id        String   @id @default(cuid())
+  formId    String
+  form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  versionId String
+  version   Version  @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  /// SHA-256 of the resume token; the token itself is never stored.
+  tokenHash String   @unique
+  answers   Json
+  updatedAt DateTime @updatedAt
+  expiresAt DateTime
+
+  uploadedFiles UploadedFile[]
+
+  @@index([expiresAt])
+  @@map("partialResponse")
+}
+
+enum UploadedFileStatus {
+  pending
+  attached
+}
+
+model UploadedFile {
+  id                String             @id @default(cuid())
+  storageKey        String             @unique
+  filename          String
+  contentType       String
+  size              Int
+  questionId        String
+  status            UploadedFileStatus @default(pending)
+  partialResponseId String?
+  partialResponse   PartialResponse?   @relation(fields: [partialResponseId], references: [id], onDelete: Cascade)
+  responseId        String?
+  response          Response?          @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  testResponseId    String?
+  testResponse      TestResponse?      @relation(fields: [testResponseId], references: [id], onDelete: Cascade)
+  createdAt         DateTime           @default(now())
+
+  @@index([status, createdAt])
+  @@map("uploadedFile")
+}
