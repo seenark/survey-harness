@@ -1,0 +1,6 @@
+{
+  "extends": "@survey-harness/config/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  }
+}
