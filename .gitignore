@@ -63,3 +63,6 @@ temp
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Private deployment notes
+ssh.md

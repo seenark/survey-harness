@@ -16,6 +16,10 @@ Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-huma
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
 
+## Deployment
+
+Deployment details (host, paths, ports, domain, manual steps) live in `ssh.md` at the repo root. It is gitignored, so it exists only on the operator's machine. Read it before any deploy.
+
 ## Workflow
 
 Work moves through four stages, in this order:

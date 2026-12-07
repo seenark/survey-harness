@@ -169,7 +169,7 @@ The admin connects their own AI client to our MCP server and builds the form by 
 ### Conditions
 
 - Conditions are CEL strings evaluated with `@bufbuild/cel` (see ADR 0002), restricted to comparisons, `&&`, `||`, `!`, `in`, `has()`, literals and question IDs. Anything else is a validation error.
-- In a Condition, a question ID evaluates to that question's answer value (option `value` for choices, a list of values for multi choice). A hidden or unanswered question is unset. Any comparison that touches an unset question is `false`, so hiding cascades down a chain of dependent questions and respondents never see an evaluation error. `has(q_x)` tests whether a question is answered.
+- In a Condition, a question ID evaluates to that question's answer value (option `value` for choices, a list of values for multi choice). A hidden or unanswered question is unset. Unset behaves like a CEL evaluation error: `&&` and `||` absorb it when the other side decides the result (`true || unset` is `true`), and a Condition whose final result is still an error is `false`. So `!(q_has_car == 'yes')` is `false` while `q_has_car` is unset, hiding cascades down every chain of dependent questions, and respondents never see an evaluation error. `has(q_x)` tests whether a question is answered.
 - Static checks and path exploration walk the standard CEL AST. Path exploration enumerates choice values and boundary values of numeric comparisons (for `< 2` it tries 1, 2 and 3).
 
 ### Domain model and storage
