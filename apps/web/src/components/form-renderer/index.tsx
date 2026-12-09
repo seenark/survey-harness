@@ -68,36 +68,63 @@ function Logo({ form }: { form: Form }) {
   );
 }
 
-export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void }) {
+/** Vertically centred intro/outro screen. */
+function Screen({ form, children }: { form: Form; children: React.ReactNode }) {
   return (
     <Frame form={form}>
-      <Logo form={form} />
-      <h1 className="text-3xl font-semibold tracking-tight">{form.welcome?.title ?? form.title}</h1>
+      <div className="flex min-h-[70svh] flex-col justify-center">
+        <Logo form={form} />
+        {children}
+      </div>
+    </Frame>
+  );
+}
+
+export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void }) {
+  return (
+    <Screen form={form}>
+      <h1 className="text-3xl font-semibold tracking-tight text-balance @md:text-4xl">
+        {form.welcome?.title ?? form.title}
+      </h1>
       {form.welcome?.body ? (
-        <p className="mt-3 whitespace-pre-wrap text-base text-[color:var(--sh-muted)]">
+        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--sh-muted)]">
           {form.welcome.body}
         </p>
       ) : null}
-      <button type="button" onClick={onStart} className={`${primaryButton} mt-8`}>
+      <button type="button" onClick={onStart} className={`${primaryButton} mt-8 self-start`}>
         {form.welcome?.buttonLabel || "Start"}
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="ml-2 size-5 fill-none stroke-current stroke-2"
+        >
+          <path d="M5 12h14m-6-6 6 6-6 6" />
+        </svg>
       </button>
-    </Frame>
+    </Screen>
   );
 }
 
 export function EndingCard({ form }: { form: Form }) {
   return (
-    <Frame form={form}>
-      <Logo form={form} />
-      <h1 className="text-3xl font-semibold tracking-tight" role="status">
+    <Screen form={form}>
+      <span
+        aria-hidden
+        className="mb-6 flex size-14 items-center justify-center rounded-full bg-[var(--sh-brand-soft)] text-[color:var(--sh-brand)]"
+      >
+        <svg viewBox="0 0 24 24" className="size-7 fill-none stroke-current stroke-[2.5]">
+          <path d="m5 12 5 5L20 7" />
+        </svg>
+      </span>
+      <h1 className="text-3xl font-semibold tracking-tight text-balance @md:text-4xl" role="status">
         {form.ending?.title ?? "Thank you"}
       </h1>
       {form.ending?.body ? (
-        <p className="mt-3 whitespace-pre-wrap text-base text-[color:var(--sh-muted)]">
+        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--sh-muted)]">
           {form.ending.body}
         </p>
       ) : null}
-    </Frame>
+    </Screen>
   );
 }
 
@@ -129,7 +156,7 @@ type Ctx = {
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
 };
 
-function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
+function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; nested?: boolean }) {
   const id = `${ctx.uid}-${q.id}`;
   const required = ctx.required.has(q.id);
   const error = ctx.errors[q.id];
@@ -184,7 +211,16 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
 
   return (
     <Reveal show={ctx.visible.has(q.id)}>
-      <div className="pb-8" data-qid={q.id}>
+      <div
+        data-qid={q.id}
+        className={
+          nested
+            ? "pb-6"
+            : `mb-4 scroll-mt-20 rounded-[var(--sh-radius)] border bg-[var(--sh-surface)] p-5 transition-colors @md:p-6 ${
+                error ? "border-[color:var(--sh-error)]" : "border-transparent"
+              }`
+        }
+      >
         {GROUP_TYPES.includes(q.type) ? (
           <fieldset aria-describedby={describedBy} aria-invalid={error !== undefined || undefined}>
             <legend className={`${titleClass} mb-0 w-full`}>{title}</legend>
@@ -205,7 +241,7 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
         {q.children && q.children.length > 0 ? (
           <div className="mt-6 ml-2 border-l-2 border-[color:var(--sh-border)] pl-4 @md:ml-4 @md:pl-6">
             {q.children.map((child) => (
-              <QuestionNode key={child.id} q={child} ctx={ctx} />
+              <QuestionNode key={child.id} q={child} ctx={ctx} nested />
             ))}
           </div>
         ) : null}
@@ -216,6 +252,41 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
 
 function hasVisible(questions: Question[], visible: ReadonlySet<string>): boolean {
   return questions.some((q) => visible.has(q.id));
+}
+
+function isAnswered(v: Answers[string]): boolean {
+  if (v === undefined || v === null || v === "" || v === false) return false;
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return Object.keys(v).length > 0;
+  return true;
+}
+
+/** Sticky "n of m answered" bar; counts only questions the respondent can currently see. */
+function Progress({ answered, total }: { answered: number; total: number }) {
+  const pct = total === 0 ? 0 : Math.round((answered / total) * 100);
+  return (
+    <div className="sticky top-0 z-10 -mx-4 mb-6 bg-[var(--sh-bg)] px-4 pt-3 pb-3 @md:-mx-6 @md:px-6">
+      <div className="mb-1.5 flex justify-between text-xs text-[color:var(--sh-muted)]">
+        <span>
+          {answered} of {total} answered
+        </span>
+        <span>{pct}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Answered questions"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={answered}
+        className="h-1.5 overflow-hidden rounded-full bg-[var(--sh-surface)]"
+      >
+        <div
+          className="h-full rounded-full bg-[var(--sh-brand)] transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
 }
 
 export function FormRenderer({
@@ -298,7 +369,11 @@ export function FormRenderer({
           if (onSubmit && !submitting) onSubmit();
         }}
       >
-        <h1 className="mb-8 text-3xl font-semibold tracking-tight text-balance">{form.title}</h1>
+        <h1 className="mb-6 text-3xl font-semibold tracking-tight text-balance">{form.title}</h1>
+        <Progress
+          answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
+          total={sim.visibleQuestions.length}
+        />
         {summary.length > 0 ? (
           <div
             ref={summaryRef}
@@ -328,10 +403,16 @@ export function FormRenderer({
         ) : null}
         {form.sections.map((section) => (
           <Reveal key={section.id} show={hasVisible(section.questions, visible)}>
-            <section aria-labelledby={`${uid}-${section.id}`} className="pb-2">
-              <h2 id={`${uid}-${section.id}`} className="mb-5 text-xl font-semibold">
-                {section.title}
-              </h2>
+            {/* A lone section's title is noise to respondents; only label sections when there are several. */}
+            <section
+              aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
+              className="pb-4"
+            >
+              {form.sections.length > 1 ? (
+                <h2 id={`${uid}-${section.id}`} className="mt-4 mb-4 text-xl font-semibold">
+                  {section.title}
+                </h2>
+              ) : null}
               {section.questions.map((q) => (
                 <QuestionNode key={q.id} q={q} ctx={ctx} />
               ))}

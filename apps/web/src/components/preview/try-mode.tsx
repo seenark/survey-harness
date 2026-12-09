@@ -65,10 +65,8 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
         });
       } else {
         setErrors(outcome.errors);
-        setNotice({
-          tone: "error",
-          text: outcome.message ?? "Some answers need fixing; see the marked questions.",
-        });
+        // message is null when there are field errors; those show in the form's own summary.
+        setNotice(outcome.message ? { tone: "error", text: outcome.message } : null);
       }
     } catch {
       setNotice({ tone: "error", text: "Could not reach the server." });
