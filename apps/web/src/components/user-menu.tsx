@@ -10,6 +10,7 @@ import {
 } from "@survey-harness/ui/components/dropdown-menu";
 import { Skeleton } from "@survey-harness/ui/components/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { LogOutIcon } from "lucide-react";
 
 import { authClient } from "@/lib/auth-client";
 
@@ -31,14 +32,21 @@ export default function UserMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" />}>
-        {session.user.name}
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" className="max-w-40 gap-2 px-2" />}
+        aria-label="Account menu"
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground uppercase">
+          {session.user.name.charAt(0)}
+        </span>
+        <span className="hidden truncate sm:inline">{session.user.name}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="bg-card">
+      <DropdownMenuContent align="end" className="bg-card">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>My Account</DropdownMenuLabel>
+          <DropdownMenuLabel className="font-normal text-muted-foreground">
+            {session.user.email}
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem>{session.user.email}</DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
             onClick={() => {
@@ -53,7 +61,8 @@ export default function UserMenu() {
               });
             }}
           >
-            Sign Out
+            <LogOutIcon />
+            Sign out
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

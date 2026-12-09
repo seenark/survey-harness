@@ -19,7 +19,7 @@ function AuthLayout() {
   return (
     <div className="flex min-h-svh flex-col">
       <Header />
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 bg-background">
         <Outlet />
       </div>
     </div>

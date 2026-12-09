@@ -1,6 +1,6 @@
-import type { Answers } from "@survey-harness/engine";
+import type { Answers, Form } from "@survey-harness/engine";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
 import type { FileMeta } from "@/components/form-renderer/file-field";
@@ -23,15 +23,26 @@ export const Route = createFileRoute("/f/$slug")({
   // The public API is same-origin; fetch it from the browser rather than during SSR.
   ssr: false,
   loader: ({ params }) => fetchPublicForm(params.slug),
-  errorComponent: ({ error }) => (
-    <div className="mx-auto max-w-xl px-4 py-16 text-center">
-      <p>
-        {error instanceof PublicNotFoundError
-          ? "This form is not available."
-          : "Could not load the form. Please try again later."}
-      </p>
-    </div>
-  ),
+  errorComponent: ({ error }) => {
+    const notFound = error instanceof PublicNotFoundError;
+    return (
+      <Notice
+        title={notFound ? "This form is not available" : "Could not load the form"}
+        body={
+          notFound
+            ? "It may have been closed or unpublished, or the link may be wrong. Check the link or ask the person who sent it."
+            : "Please check your connection and try again in a moment."
+        }
+        action={
+          notFound ? null : (
+            <button type="button" onClick={() => window.location.reload()} className={quietButton}>
+              Reload page
+            </button>
+          )
+        }
+      />
+    );
+  },
   component: PublicFormPage,
 });
 
@@ -40,6 +51,31 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 
 const SAVE_DELAY_MS = 800;
 const tokenKey = (slug: string) => `sh:partial:${slug}`;
+
+const quietButton =
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+
+function PoweredBy() {
+  return (
+    <p className="pb-8 text-center text-xs text-[color:var(--sh-muted)]">
+      Powered by Survey Harness
+    </p>
+  );
+}
+
+/** Standalone message page (not found, load failure, expired) in the default branding. */
+function Notice({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+  return (
+    <div className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-balance">{title}</h1>
+        <p className="mt-3 text-base text-[color:var(--sh-muted)]">{body}</p>
+        {action ? <div className="mt-6">{action}</div> : null}
+      </main>
+      <PoweredBy />
+    </div>
+  );
+}
 
 function PublicFormPage() {
   const { slug } = Route.useParams();
@@ -259,88 +295,91 @@ function PublicFormPage() {
 
   if (expired) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p role="alert">Your saved answers expired after 30 days. Please start again.</p>
-        <button
-          type="button"
-          onClick={startFresh}
-          className="mt-6 inline-flex min-h-12 items-center justify-center rounded-md bg-primary px-6 text-base font-medium text-primary-foreground"
-        >
-          Start
-        </button>
-      </div>
+      <Notice
+        title="Your saved answers expired"
+        body="Saved answers are kept for 30 days. Please start again."
+        action={
+          <button
+            type="button"
+            onClick={startFresh}
+            className="inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-base font-medium text-[color:var(--sh-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2"
+          >
+            Start again
+          </button>
+        }
+      />
     );
   }
 
-  const quietButton =
-    "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-
   return (
-    <div className="min-h-svh" style={themeStyle(form)}>
-      {stage === "welcome" ? (
-        <WelcomeCard form={form} onStart={() => setStage("form")} />
-      ) : stage === "done" ? (
-        <EndingCard form={form} />
-      ) : (
-        <>
-          <FormRenderer
-            form={form}
-            answers={answers}
-            onChange={onChange}
-            errors={errors}
-            onSubmit={submit}
-            submitting={submitting}
-            uploadFile={uploadFile}
-            files={files}
-            removeFile={removeFile}
-          />
-          <div className="mx-auto w-full max-w-2xl px-4 pb-12 @md:px-6">
-            {failure ? (
-              <p role="alert" className="mb-4 text-sm" style={{ color: "#dc2626" }}>
-                {failure}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-4">
-              <button type="button" onClick={() => void showResumeLink()} className={quietButton}>
-                Continue later
-              </button>
-              <span
-                role="status"
-                aria-live="polite"
-                className="text-sm text-[color:var(--sh-muted)]"
-              >
-                {saveState === "saving"
-                  ? "Saving…"
-                  : saveState === "saved"
-                    ? "Saved"
-                    : saveState === "error"
-                      ? "Could not save"
-                      : ""}
-              </span>
-            </div>
-            {resumeLink ? (
-              <div className="mt-4 space-y-2">
-                <p className="text-sm text-[color:var(--sh-muted)]">
-                  Your answers are saved for 30 days. Open this link to pick up where you left off.
-                  Anyone with the link can see your answers, so keep it private.
+    <div className="flex min-h-svh flex-col" style={themeStyle(form)}>
+      <div className="flex-1">
+        {stage === "welcome" ? (
+          <WelcomeCard form={form} onStart={() => setStage("form")} />
+        ) : stage === "done" ? (
+          <EndingCard form={form} />
+        ) : (
+          <>
+            <FormRenderer
+              form={form}
+              answers={answers}
+              onChange={onChange}
+              errors={errors}
+              onSubmit={submit}
+              submitting={submitting}
+              uploadFile={uploadFile}
+              files={files}
+              removeFile={removeFile}
+            />
+            <div className="mx-auto w-full max-w-2xl px-4 pb-12 @md:px-6">
+              {failure ? (
+                <p role="alert" className="mb-4 text-sm text-[color:var(--sh-error)]">
+                  {failure}
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    readOnly
-                    value={resumeLink}
-                    aria-label="Link to continue later"
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="min-h-11 min-w-0 flex-1 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 text-sm"
-                  />
-                  <button type="button" onClick={() => void copyLink()} className={quietButton}>
-                    {copied ? "Copied" : "Copy link"}
-                  </button>
-                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-4">
+                <button type="button" onClick={() => void showResumeLink()} className={quietButton}>
+                  Continue later
+                </button>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="text-sm text-[color:var(--sh-muted)]"
+                >
+                  {saveState === "saving"
+                    ? "Saving…"
+                    : saveState === "saved"
+                      ? "Saved"
+                      : saveState === "error"
+                        ? "Could not save"
+                        : ""}
+                </span>
               </div>
-            ) : null}
-          </div>
-        </>
-      )}
+              {resumeLink ? (
+                <div className="mt-4 space-y-2">
+                  <p className="text-sm text-[color:var(--sh-muted)]">
+                    Your answers are saved for 30 days. Open this link to pick up where you left
+                    off. Anyone with the link can see your answers, so keep it private.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      readOnly
+                      value={resumeLink}
+                      aria-label="Link to continue later"
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="min-h-11 min-w-0 flex-1 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 text-sm"
+                    />
+                    <button type="button" onClick={() => void copyLink()} className={quietButton}>
+                      {copied ? "Copied" : "Copy link"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+      <PoweredBy />
     </div>
   );
 }

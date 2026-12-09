@@ -170,7 +170,7 @@ export function FileField({
         </ul>
       ) : null}
       {problems.length > 0 ? (
-        <ul role="alert" className="space-y-1 text-sm text-red-600">
+        <ul role="alert" className="space-y-1 text-sm text-[color:var(--sh-error)]">
           {problems.map((p) => (
             <li key={p}>{p}</li>
           ))}

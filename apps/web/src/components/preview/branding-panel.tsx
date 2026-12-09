@@ -1,6 +1,8 @@
 import type { Form } from "@survey-harness/engine";
 import { defaultTheme } from "@survey-harness/engine";
 import { Button } from "@survey-harness/ui/components/button";
+import { Skeleton } from "@survey-harness/ui/components/skeleton";
+import { ImageIcon, UploadIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const LOGO_TYPES = "image/png,image/jpeg,image/webp";
@@ -71,7 +73,13 @@ export function BrandingPanel({ formId }: { formId: string }) {
   }
 
   if (!document) {
-    return <p className="text-sm text-muted-foreground">{error ?? "Loading…"}</p>;
+    return error ? (
+      <p role="alert" className="text-sm text-destructive">
+        {error}
+      </p>
+    ) : (
+      <Skeleton className="h-48 w-full" />
+    );
   }
 
   const theme = { ...defaultTheme, ...document.theme };
@@ -82,63 +90,83 @@ export function BrandingPanel({ formId }: { formId: string }) {
   ] as const;
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
-      <h2 className="font-semibold">Branding</h2>
+    <section className="space-y-5 rounded-lg border bg-card p-4">
+      <div>
+        <h2 className="text-sm font-medium">Branding</h2>
+        <p className="text-xs text-muted-foreground">
+          Ask your AI to change colours, corners, the welcome or the ending.
+        </p>
+      </div>
 
-      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-        {swatches.map(([label, color]) => (
-          <span key={label} className="flex items-center gap-1.5">
-            <span
-              className="inline-block size-5 rounded border"
-              style={{ backgroundColor: color }}
-              aria-hidden
+      <div className="space-y-2">
+        <h3 className="text-xs font-medium text-muted-foreground">Theme</h3>
+        <ul className="grid gap-2 sm:grid-cols-3">
+          {swatches.map(([label, color]) => (
+            <li key={label} className="flex items-center gap-2.5 rounded-md border p-2 text-xs">
+              <span
+                className="size-8 shrink-0 rounded-md border"
+                style={{ backgroundColor: color }}
+                aria-hidden
+              />
+              <span className="min-w-0">
+                <span className="block font-medium">{label}</span>
+                <span className="block font-mono text-muted-foreground">{color}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted-foreground">Corners: {theme.roundness}</p>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-xs font-medium text-muted-foreground">Logo</h3>
+        <div className="flex flex-wrap items-center gap-3">
+          {document.logo ? (
+            <img
+              src={`/api/public/logos/${document.logo.fileId}`}
+              alt="Current logo"
+              className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
             />
-            {label} {color}
-          </span>
-        ))}
-        <span>Corners: {theme.roundness}</span>
-      </div>
-
-      <div className="flex items-center gap-3">
-        {document.logo ? (
-          <img
-            src={`/api/public/logos/${document.logo.fileId}`}
-            alt="Current logo"
-            className="h-10 w-auto max-w-32 rounded border object-contain"
+          ) : (
+            <span className="flex h-12 items-center gap-2 rounded-md border border-dashed px-3 text-sm text-muted-foreground">
+              <ImageIcon aria-hidden className="size-4" />
+              No logo
+            </span>
+          )}
+          <input
+            ref={input}
+            type="file"
+            accept={LOGO_TYPES}
+            className="sr-only"
+            aria-label="Upload logo"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void upload(file);
+            }}
           />
-        ) : (
-          <span className="text-sm text-muted-foreground">No logo</span>
-        )}
-        <input
-          ref={input}
-          type="file"
-          accept={LOGO_TYPES}
-          className="sr-only"
-          aria-label="Upload logo"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) void upload(file);
-          }}
-        />
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? "Uploading…" : document.logo ? "Replace logo" : "Upload logo"}
-        </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            <UploadIcon />
+            {busy ? "Uploading…" : document.logo ? "Replace logo" : "Upload logo"}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">PNG, JPEG or WebP, up to 2 MB.</p>
       </div>
-      <p className="text-xs text-muted-foreground">PNG, JPEG or WebP, up to 2 MB.</p>
 
-      <dl className="space-y-1 text-sm">
-        <div>
+      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <div className="rounded-md border p-2.5">
           <dt className="text-xs text-muted-foreground">Welcome screen</dt>
           <dd>{document.welcome ? document.welcome.title : "None"}</dd>
         </div>
-        <div>
+        <div className="rounded-md border p-2.5">
           <dt className="text-xs text-muted-foreground">Ending screen</dt>
           <dd>{document.ending ? document.ending.title : "None"}</dd>
         </div>
       </dl>
-      <p className="text-xs text-muted-foreground">
-        Ask your AI to change colours, corners, the welcome or the ending.
-      </p>
 
       {error ? (
         <p role="alert" className="text-sm text-destructive">

@@ -1,5 +1,6 @@
 import { Toaster } from "@survey-harness/ui/components/sonner";
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
+import { ThemeProvider } from "next-themes";
 import { lazy, Suspense } from "react";
 
 import appCss from "../index.css?url";
@@ -24,6 +25,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         name: "viewport",
         content: "width=device-width, initial-scale=1",
       },
+      { name: "theme-color", content: "#eff1f5", media: "(prefers-color-scheme: light)" },
+      { name: "theme-color", content: "#1e1e2e", media: "(prefers-color-scheme: dark)" },
       {
         title: "Survey Harness",
       },
@@ -46,13 +49,20 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument() {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        <Outlet />
-        <Toaster richColors />
+        <ThemeProvider
+          attribute="class"
+          defaultTheme="system"
+          enableSystem
+          disableTransitionOnChange
+        >
+          <Outlet />
+          <Toaster richColors />
+        </ThemeProvider>
         {Devtools ? (
           <Suspense fallback={null}>
             <Devtools />

@@ -2,6 +2,16 @@ import { walkQuestions, type Answers, type Form } from "@survey-harness/engine";
 import { Button } from "@survey-harness/ui/components/button";
 import { Input } from "@survey-harness/ui/components/input";
 import { Textarea } from "@survey-harness/ui/components/textarea";
+import {
+  AlertTriangleIcon,
+  BookmarkPlusIcon,
+  CheckCircle2Icon,
+  FlaskConicalIcon,
+  MonitorIcon,
+  RotateCcwIcon,
+  SmartphoneIcon,
+  XCircleIcon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { FormRenderer } from "@/components/form-renderer";
@@ -97,7 +107,10 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
     setBusy(true);
     setNotice(null);
     try {
-      const result = await reportWrongPath(formId, { body: wrongNote.trim(), answers });
+      const result = await reportWrongPath(formId, {
+        body: wrongNote.trim(),
+        answers,
+      });
       if (result.ok) {
         setNotice({
           tone: "ok",
@@ -119,9 +132,13 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
     <div className="space-y-4">
       <div
         role="status"
-        className="border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200"
+        className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5 text-sm text-foreground"
       >
-        Test mode: answers are kept apart from real responses
+        <FlaskConicalIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <p>
+          <strong className="font-medium">Test mode.</strong> Submitting creates a Test response. It
+          is kept apart from real Responses and is discarded when you publish.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -134,6 +151,7 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
               aria-pressed={device === d}
               onClick={() => setDevice(d)}
             >
+              {d === "desktop" ? <MonitorIcon /> : <SmartphoneIcon />}
               {d === "desktop" ? "Desktop" : "Mobile"}
             </Button>
           ))}
@@ -144,6 +162,7 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
             variant="outline"
             onClick={() => setPanel(panel === "save" ? "none" : "save")}
           >
+            <BookmarkPlusIcon />
             Save as test
           </Button>
           <Button
@@ -151,9 +170,11 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
             variant="outline"
             onClick={() => setPanel(panel === "wrong" ? "none" : "wrong")}
           >
+            <AlertTriangleIcon />
             This is wrong
           </Button>
           <Button size="sm" variant="ghost" onClick={reset}>
+            <RotateCcwIcon />
             Reset
           </Button>
         </div>
@@ -161,7 +182,7 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
 
       {panel === "save" ? (
         <form
-          className="flex gap-2 border p-3"
+          className="flex gap-2 rounded-lg border bg-card p-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (testName.trim() && !busy) void save();
@@ -182,7 +203,7 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
 
       {panel === "wrong" ? (
         <form
-          className="space-y-2 border p-3"
+          className="space-y-2 rounded-lg border bg-card p-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (wrongNote.trim() && !busy) void reportWrong();
@@ -205,13 +226,22 @@ export function TryMode({ formId, document }: { formId: string; document: Form }
       {notice ? (
         <p
           role={notice.tone === "error" ? "alert" : "status"}
-          className={`text-sm ${notice.tone === "error" ? "text-red-600" : "text-emerald-700"}`}
+          className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm text-foreground ${
+            notice.tone === "error"
+              ? "border-destructive/40 bg-destructive/10"
+              : "border-success/40 bg-success/10"
+          }`}
         >
+          {notice.tone === "error" ? (
+            <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+          ) : (
+            <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+          )}
           {notice.text}
         </p>
       ) : null}
 
-      <div className="border">
+      <div className="overflow-hidden rounded-lg border">
         <FormRenderer
           form={document}
           answers={answers}

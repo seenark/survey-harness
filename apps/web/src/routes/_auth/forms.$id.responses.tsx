@@ -1,5 +1,14 @@
 import { Button, buttonVariants } from "@survey-harness/ui/components/button";
+import { Card } from "@survey-harness/ui/components/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@survey-harness/ui/components/empty";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { ChevronLeft, Download, Inbox } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -58,17 +67,18 @@ function ResponsesPage() {
   const base = `/api/forms/${encodeURIComponent(form.id)}`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-4">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-4">
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <Link
             to="/forms/$id/preview"
             params={{ id: form.id }}
-            className="text-xs text-muted-foreground underline"
+            className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline"
           >
+            <ChevronLeft className="size-4" aria-hidden />
             Back to preview
           </Link>
-          <h1 className="truncate text-xl font-bold">{form.title}</h1>
+          <h1 className="mt-2 truncate text-2xl font-semibold tracking-tight">{form.title}</h1>
           <p className="text-sm text-muted-foreground">
             {total === 1 ? "1 response" : `${total} responses`}
           </p>
@@ -79,6 +89,7 @@ function ResponsesPage() {
             download
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
+            <Download aria-hidden />
             Export CSV
           </a>
           <a
@@ -86,16 +97,27 @@ function ResponsesPage() {
             download
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
+            <Download aria-hidden />
             Export Excel
           </a>
         </div>
       </header>
 
-      <main className="mt-4">
+      <main className="mt-6">
         {rows.length === 0 ? (
-          <p className="py-16 text-center text-muted-foreground">
-            No responses yet. Share the form link once it is published.
-          </p>
+          <Card>
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Inbox />
+                </EmptyMedia>
+                <EmptyTitle>No responses yet</EmptyTitle>
+                <EmptyDescription>
+                  Share the form link once it is published and responses will show up here.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </Card>
         ) : (
           <>
             <ResponsesTable formId={form.id} columns={columns} rows={rows} />

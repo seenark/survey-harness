@@ -26,6 +26,8 @@ export function themeStyle(form: Form): React.CSSProperties {
     "--sh-on-brand": contrastOn(t.brandColor),
     "--sh-text": t.textColor,
     "--sh-bg": t.background,
+    // Catppuccin red, light or dark variant depending on the background.
+    "--sh-error": contrastOn(t.background) === "#000000" ? "#d20f39" : "#f38ba8",
     "--sh-radius": RADIUS[t.roundness],
     "--sh-border": `color-mix(in srgb, ${t.textColor} 30%, transparent)`,
     "--sh-muted": `color-mix(in srgb, ${t.textColor} 65%, transparent)`,

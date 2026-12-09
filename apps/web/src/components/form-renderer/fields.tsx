@@ -26,7 +26,7 @@ export type FieldProps<Q extends Question = Question> = {
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-red-600 ${focusRing}`;
+export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
 const chipClass = `flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 py-2 text-base has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
 const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
 const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 text-sm disabled:opacity-40 ${focusRing}`;

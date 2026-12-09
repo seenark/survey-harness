@@ -7,6 +7,7 @@ import {
   CardTitle,
 } from "@survey-harness/ui/components/card";
 import { createFileRoute } from "@tanstack/react-router";
+import { CheckIcon, ClipboardListIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 
@@ -65,9 +66,12 @@ function ConsentPage() {
   }
 
   return (
-    <div className="mx-auto mt-10 w-full max-w-md p-6">
-      <Card>
+    <main className="flex min-h-svh items-center justify-center bg-background p-6">
+      <Card className="w-full max-w-md">
         <CardHeader>
+          <span className="mb-2 flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <ClipboardListIcon className="size-5" />
+          </span>
           <CardTitle>Connect an AI client</CardTitle>
           <CardDescription>
             <strong>{client?.client_name ?? "An AI client"}</strong> wants to build and edit forms
@@ -75,21 +79,31 @@ function ConsentPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
-            Unverified app: anyone can register an app under any name. Only allow it if you started
-            this connection yourself.
-            {redirect_uri ? (
-              <>
-                {" "}
-                After you decide, you will be sent to <strong>{hostOf(redirect_uri)}</strong>.
-              </>
-            ) : null}
+          <p className="flex gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>
+              Unverified app: anyone can register an app under any name. Only allow it if you
+              started this connection yourself.
+              {redirect_uri ? (
+                <>
+                  {" "}
+                  After you decide, you will be sent to <strong>{hostOf(redirect_uri)}</strong>.
+                </>
+              ) : null}
+            </span>
           </p>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            <li>Create, read and edit the forms in your workspace</li>
-            {(scope?.split(" ") ?? []).map((s) =>
-              SCOPE_LABELS[s] ? <li key={s}>{SCOPE_LABELS[s]}</li> : null,
-            )}
+          <ul className="space-y-1.5 text-sm">
+            {[
+              "Create, read and edit the forms in your workspace",
+              ...(scope?.split(" ") ?? []).flatMap((s) =>
+                SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : [],
+              ),
+            ].map((label) => (
+              <li key={label} className="flex items-start gap-2">
+                <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                {label}
+              </li>
+            ))}
           </ul>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
           <div className="flex gap-2">
@@ -107,6 +121,6 @@ function ConsentPage() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }
