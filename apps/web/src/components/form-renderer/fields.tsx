@@ -26,10 +26,10 @@ export type FieldProps<Q extends Question = Question> = {
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
-const chipClass = `flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 py-2 text-base has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
+export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
+const chipClass = `flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-base transition-colors hover:border-[color:var(--sh-brand)] has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
 const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
-const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-3 text-sm disabled:opacity-40 ${focusRing}`;
+const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--sh-brand)] disabled:opacity-40 ${focusRing}`;
 
 const asString = (v: Answers[string]) => (typeof v === "string" ? v : "");
 const asNumber = (v: Answers[string]) => (typeof v === "number" ? v : undefined);
@@ -200,21 +200,30 @@ function MultiChoice({ q, id, value, onChange, options }: FieldProps<Of<"multi_c
 
 function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldProps) {
   return (
-    <select
-      id={id}
-      value={asString(value)}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      className={inputClass}
-      onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
-    >
-      <option value="">Select…</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className="relative">
+      <select
+        id={id}
+        value={asString(value)}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={`${inputClass} cursor-pointer appearance-none pr-10`}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      >
+        <option value="">Select…</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <svg
+        aria-hidden
+        viewBox="0 0 24 24"
+        className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 fill-none stroke-current stroke-2 text-[color:var(--sh-muted)]"
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </div>
   );
 }
 
@@ -257,7 +266,7 @@ function Scale({
               {stars ? (
                 <span
                   aria-hidden
-                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] text-3xl leading-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)] ${
+                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] text-3xl leading-none transition-transform hover:scale-110 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)] ${
                     value !== undefined && n <= value
                       ? "text-[color:var(--sh-brand)]"
                       : "text-[color:var(--sh-border)]"
@@ -268,7 +277,7 @@ function Scale({
               ) : (
                 <span
                   aria-hidden
-                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] text-base peer-checked:border-[color:var(--sh-brand)] peer-checked:bg-[var(--sh-brand)] peer-checked:text-[color:var(--sh-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)]"
+                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] text-base transition-colors hover:border-[color:var(--sh-brand)] peer-checked:border-[color:var(--sh-brand)] peer-checked:bg-[var(--sh-brand)] peer-checked:text-[color:var(--sh-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)]"
                 >
                   {n}
                 </span>

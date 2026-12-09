@@ -21,13 +21,17 @@ function contrastOn(hex: string): string {
 /** CSS variables (`--sh-*`) the renderer's components read, derived from `form.theme`. */
 export function themeStyle(form: Form): React.CSSProperties {
   const t = { ...defaultTheme, ...form.theme };
+  const lightBg = contrastOn(t.background) === "#000000";
   return {
     "--sh-brand": t.brandColor,
     "--sh-on-brand": contrastOn(t.brandColor),
     "--sh-text": t.textColor,
     "--sh-bg": t.background,
     // Catppuccin red, light or dark variant depending on the background.
-    "--sh-error": contrastOn(t.background) === "#000000" ? "#d20f39" : "#f38ba8",
+    "--sh-error": lightBg ? "#d20f39" : "#f38ba8",
+    "--sh-surface": `color-mix(in srgb, ${t.textColor} ${lightBg ? 4 : 6}%, ${t.background})`,
+    // Native controls (date picker, select, file input) follow the form's background, not the admin theme.
+    colorScheme: lightBg ? "light" : "dark",
     "--sh-radius": RADIUS[t.roundness],
     "--sh-border": `color-mix(in srgb, ${t.textColor} 30%, transparent)`,
     "--sh-muted": `color-mix(in srgb, ${t.textColor} 65%, transparent)`,
