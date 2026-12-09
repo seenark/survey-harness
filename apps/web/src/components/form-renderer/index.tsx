@@ -144,7 +144,7 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
       {q.title}
       {required ? (
         <>
-          <span aria-hidden className="ml-0.5 text-red-600">
+          <span aria-hidden className="ml-0.5 text-[color:var(--sh-error)]">
             *
           </span>
           <span className="sr-only"> (required)</span>
@@ -177,14 +177,14 @@ function QuestionNode({ q, ctx }: { q: Question; ctx: Ctx }) {
     </>
   );
   const errorText = error ? (
-    <p id={errorId} role="alert" className="mt-2 text-sm text-red-600">
+    <p id={errorId} role="alert" className="mt-2 text-sm text-[color:var(--sh-error)]">
       {error}
     </p>
   ) : null;
 
   return (
     <Reveal show={ctx.visible.has(q.id)}>
-      <div className="pb-6">
+      <div className="pb-8" data-qid={q.id}>
         {GROUP_TYPES.includes(q.type) ? (
           <fieldset aria-describedby={describedBy} aria-invalid={error !== undefined || undefined}>
             <legend className={`${titleClass} mb-0 w-full`}>{title}</legend>
@@ -264,6 +264,30 @@ export function FormRenderer({
     setAnswer,
   };
 
+  const summaryRef = React.useRef<HTMLDivElement>(null);
+  const summary = React.useMemo(() => {
+    const out: { id: string; title: string; message: string }[] = [];
+    const walk = (qs: Question[]) => {
+      for (const q of qs) {
+        const message = errors?.[q.id];
+        if (message) out.push({ id: q.id, title: q.title, message });
+        if (q.children) walk(q.children);
+      }
+    };
+    for (const s of form.sections) walk(s.questions);
+    return out;
+  }, [form, errors]);
+  // Errors arrive after a failed submit: bring the summary into view and focus it.
+  React.useEffect(() => {
+    if (summary.length > 0) summaryRef.current?.focus();
+  }, [summary.length > 0]);
+
+  function goTo(id: string) {
+    const el = document.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "center" });
+    el?.querySelector<HTMLElement>("input,textarea,select,button")?.focus({ preventScroll: true });
+  }
+
   return (
     <Frame form={form} device={device}>
       <Logo form={form} />
@@ -274,7 +298,34 @@ export function FormRenderer({
           if (onSubmit && !submitting) onSubmit();
         }}
       >
-        <h1 className="mb-8 text-3xl font-semibold tracking-tight">{form.title}</h1>
+        <h1 className="mb-8 text-3xl font-semibold tracking-tight text-balance">{form.title}</h1>
+        {summary.length > 0 ? (
+          <div
+            ref={summaryRef}
+            tabIndex={-1}
+            role="alert"
+            className="mb-8 rounded-[var(--sh-radius)] border-2 border-[color:var(--sh-error)] p-4 focus-visible:outline-none"
+          >
+            <p className="font-medium text-[color:var(--sh-error)]">
+              {summary.length === 1
+                ? "1 question needs your attention"
+                : `${summary.length} questions need your attention`}
+            </p>
+            <ul className="mt-2 space-y-1">
+              {summary.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onClick={() => goTo(s.id)}
+                    className={`min-h-11 text-left text-sm underline underline-offset-4 ${focusRing}`}
+                  >
+                    {s.title}: {s.message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {form.sections.map((section) => (
           <Reveal key={section.id} show={hasVisible(section.questions, visible)}>
             <section aria-labelledby={`${uid}-${section.id}`} className="pb-2">

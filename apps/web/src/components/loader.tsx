@@ -7,7 +7,7 @@ export default function Loader() {
       role="status"
       aria-label="Loading"
     >
-      <Loader2 className="animate-spin" />
+      <Loader2 className="animate-spin text-muted-foreground" />
     </div>
   );
 }

@@ -1,9 +1,22 @@
 import { Button } from "@survey-harness/ui/components/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@survey-harness/ui/components/empty";
+import { HistoryIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { formatWhen, fullDate } from "@/lib/format";
 import { revertRevision, type RevisionItem } from "@/lib/preview";
 
-type Props = { formId: string; revisions: RevisionItem[]; onChanged: () => void };
+type Props = {
+  formId: string;
+  revisions: RevisionItem[];
+  onChanged: () => void;
+};
 
 export function RevisionsTab({ formId, revisions, onChanged }: Props) {
   const [confirming, setConfirming] = useState<number | null>(null);
@@ -21,29 +34,55 @@ export function RevisionsTab({ formId, revisions, onChanged }: Props) {
   };
 
   if (revisions.length === 0) {
-    return <p className="text-sm text-muted-foreground">No revisions yet.</p>;
+    return (
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <HistoryIcon />
+          </EmptyMedia>
+          <EmptyTitle>No revisions yet</EmptyTitle>
+          <EmptyDescription>
+            Every change to the Draft is saved as a Revision you can restore.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
   }
   const latest = revisions[0]!.number;
   return (
     <div>
-      {error ? <p className="mb-2 text-xs text-destructive">{error}</p> : null}
-      <ol className="divide-y border">
+      {error ? (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <ol className="divide-y rounded-lg border bg-card">
         {revisions.map((r) => (
-          <li key={r.number} className="flex items-center justify-between gap-4 px-3 py-2 text-sm">
+          <li
+            key={r.number}
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+          >
             <div className="min-w-0">
               <p>
-                <span className="font-mono text-xs text-muted-foreground">#{r.number}</span>{" "}
+                <span className="mr-1.5 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                  #{r.number}
+                </span>
                 {r.summary}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {r.authorLabel} · {new Date(r.createdAt).toLocaleString()}
+              <p className="mt-1 text-xs text-muted-foreground">
+                {r.authorLabel} ·{" "}
+                <time dateTime={r.createdAt} title={fullDate(r.createdAt)}>
+                  {formatWhen(r.createdAt)}
+                </time>
               </p>
             </div>
             {r.number === latest ? (
-              <span className="shrink-0 text-xs text-muted-foreground">Current</span>
+              <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                Current
+              </span>
             ) : confirming === r.number ? (
               <span className="flex shrink-0 items-center gap-2">
-                <span className="text-xs">Restore this version?</span>
+                <span className="text-xs">Restore this Revision?</span>
                 <Button variant="destructive" size="xs" onClick={() => void revert(r.number)}>
                   Confirm
                 </Button>
@@ -53,6 +92,7 @@ export function RevisionsTab({ formId, revisions, onChanged }: Props) {
               </span>
             ) : (
               <Button variant="outline" size="xs" onClick={() => setConfirming(r.number)}>
+                <Undo2Icon />
                 Revert
               </Button>
             )}

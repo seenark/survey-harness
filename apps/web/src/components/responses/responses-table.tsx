@@ -1,9 +1,11 @@
+import { Card } from "@survey-harness/ui/components/card";
+
 import { fileUrl, type TableCell, type TableColumn, type TableRow } from "./responses-api";
 
 // The first two columns (Version, Submitted at) stay pinned while the rest scrolls sideways.
 const STICKY = [
-  "sticky left-0 z-10 w-20 min-w-20 bg-background",
-  "sticky left-20 z-10 w-48 min-w-48 border-r bg-background",
+  "sticky left-0 z-10 w-20 min-w-20 bg-card group-hover/row:bg-muted",
+  "sticky left-20 z-10 w-48 min-w-48 border-r bg-card group-hover/row:bg-muted",
 ];
 
 function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
@@ -16,7 +18,7 @@ function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
           href={fileUrl(formId, f.fileId)}
           target="_blank"
           rel="noreferrer"
-          className="underline"
+          className="text-primary underline-offset-4 hover:underline"
         >
           {f.filename}
         </a>
@@ -27,7 +29,9 @@ function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
 
 function formatSubmitted(iso: string) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function ResponsesTable({
@@ -40,39 +44,44 @@ export function ResponsesTable({
   rows: TableRow[];
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-max min-w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b bg-muted">
-            {columns.map((c, i) => (
-              <th
-                key={c.key}
-                className={`px-3 py-2 text-left font-medium whitespace-nowrap ${
-                  STICKY[i]?.replace("bg-background", "bg-muted") ?? "max-w-xs"
-                }`}
-              >
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id} className="border-b last:border-b-0">
-              {row.cells.map((cell, i) => (
-                <td
-                  key={columns[i]?.key ?? i}
-                  className={`px-3 py-2 align-top ${
-                    STICKY[i] ?? "max-w-xs min-w-32 whitespace-pre-wrap break-words"
-                  } ${i === 1 ? "whitespace-nowrap" : ""}`}
+    <Card className="gap-0 overflow-hidden p-0">
+      <div className="max-h-[70vh] overflow-auto">
+        <table className="w-max min-w-full border-collapse text-sm">
+          <thead className="sticky top-0 z-20">
+            <tr className="border-b bg-muted">
+              {columns.map((c, i) => (
+                <th
+                  key={c.key}
+                  className={`px-3 py-2.5 text-left font-medium whitespace-nowrap ${
+                    STICKY[i]?.replace("bg-card group-hover/row:bg-muted", "bg-muted") ?? "max-w-xs"
+                  }`}
                 >
-                  {i === 1 ? formatSubmitted(cell.text) : <Cell formId={formId} cell={cell} />}
-                </td>
+                  {c.label}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                className="group/row border-b transition-colors last:border-b-0 even:bg-muted/30 hover:bg-muted"
+              >
+                {row.cells.map((cell, i) => (
+                  <td
+                    key={columns[i]?.key ?? i}
+                    className={`px-3 py-2.5 align-top ${
+                      STICKY[i] ?? "max-w-xs min-w-32 whitespace-pre-wrap break-words"
+                    } ${i === 1 ? "whitespace-nowrap" : ""}`}
+                  >
+                    {i === 1 ? formatSubmitted(cell.text) : <Cell formId={formId} cell={cell} />}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }

@@ -1,18 +1,65 @@
 import type { Issue, Question } from "@survey-harness/engine";
 import { Button } from "@survey-harness/ui/components/button";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@survey-harness/ui/components/empty";
+import {
+  AlignLeftIcon,
+  CalendarIcon,
+  CheckSquareIcon,
+  ChevronDownIcon,
+  CircleDotIcon,
+  FileUpIcon,
+  GaugeIcon,
+  GridIcon,
+  HashIcon,
+  ListOrderedIcon,
+  ListTreeIcon,
+  MailIcon,
+  MessageSquareIcon,
+  PenLineIcon,
+  PhoneIcon,
+  ShieldCheckIcon,
+  StarIcon,
+  TypeIcon,
+  type LucideIcon,
+} from "lucide-react";
 
 import type { DraftStatus } from "@/lib/preview";
 import type { FormDetail } from "@/lib/forms";
 
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  text: TypeIcon,
+  long_text: AlignLeftIcon,
+  number: HashIcon,
+  email: MailIcon,
+  phone: PhoneIcon,
+  datetime: CalendarIcon,
+  single_choice: CircleDotIcon,
+  multi_choice: CheckSquareIcon,
+  dropdown: ChevronDownIcon,
+  rating: StarIcon,
+  nps: GaugeIcon,
+  matrix: GridIcon,
+  ranking: ListOrderedIcon,
+  consent: ShieldCheckIcon,
+  signature: PenLineIcon,
+  file_upload: FileUpIcon,
+};
+
 const SEVERITY_STYLES: Record<Issue["severity"], string> = {
   error: "border-destructive/40 bg-destructive/10 text-destructive",
-  warning: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  suggestion: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  warning: "border-warning/40 bg-warning/10 text-foreground",
+  suggestion: "border-info/40 bg-info/10 text-foreground",
 };
 
 function IssueLine({ issue }: { issue: Issue }) {
   return (
-    <li className={`border px-2 py-1.5 text-xs ${SEVERITY_STYLES[issue.severity]}`}>
+    <li className={`rounded-md border px-2.5 py-1.5 text-xs ${SEVERITY_STYLES[issue.severity]}`}>
       <span className="font-semibold uppercase">{issue.severity}</span>
       {issue.location.optionValue ? (
         <span className="font-mono"> [{issue.location.optionValue}]</span>
@@ -30,7 +77,8 @@ function Condition({ label, source }: { label: string; source: string | undefine
   if (!source) return null;
   return (
     <p className="mt-1 text-xs text-muted-foreground">
-      {label} <code className="bg-muted px-1 py-0.5 font-mono">{source}</code>
+      {label}{" "}
+      <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{source}</code>
     </p>
   );
 }
@@ -57,30 +105,50 @@ function QuestionNode({
 }) {
   const own = issues.filter((i) => i.location.questionId === question.id);
   const isNew = highlighted.has(question.id);
+  const Icon = TYPE_ICONS[question.type] ?? ListTreeIcon;
   return (
-    <div className={depth > 0 ? "mt-2 ml-5 border-l-2 pl-3" : "mt-3"}>
+    <div className={depth > 0 ? "mt-2 ml-4 border-l-2 pl-3 sm:ml-5" : "mt-3"}>
       <div
         data-question-id={question.id}
-        className={`border p-3 transition-colors duration-1000 ${
-          isNew ? "border-amber-500 bg-amber-500/15" : "border-border bg-transparent"
+        className={`group rounded-lg border p-3 transition-colors duration-1000 ${
+          isNew ? "border-primary bg-primary/10" : "border-border bg-card"
         }`}
       >
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-sm font-medium">
-            {question.title}
-            {question.required ? <span className="text-destructive"> *</span> : null}
-          </p>
-          <span className="flex shrink-0 items-center gap-2">
-            <span className="font-mono text-xs text-muted-foreground">
-              {question.id} · {question.type}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span
+              className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+              title={question.type}
+            >
+              <Icon aria-hidden className="size-3.5" />
             </span>
-            <Button variant="ghost" size="xs" onClick={() => onComment(question.id)}>
-              Comment
-            </Button>
-          </span>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">
+                {question.title}
+                {question.required ? (
+                  <span className="text-destructive" title="Required">
+                    {" "}
+                    *<span className="sr-only"> (required)</span>
+                  </span>
+                ) : null}
+              </p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {question.id} · {question.type}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="shrink-0 transition-opacity focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            onClick={() => onComment(question.id)}
+          >
+            <MessageSquareIcon />
+            Comment
+          </Button>
         </div>
         {question.description ? (
-          <p className="mt-1 text-xs text-muted-foreground">{question.description}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{question.description}</p>
         ) : null}
         {"options" in question && Array.isArray(question.options) ? (
           <ul className="mt-2 space-y-1 text-xs">
@@ -120,6 +188,19 @@ function QuestionNode({
 export function StructureTab({ document, status, highlighted, onComment }: Props) {
   const issues = status?.issues ?? [];
   const formLevel = issues.filter((i) => !i.location.questionId);
+  if (document.sections.length === 0) {
+    return (
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ListTreeIcon />
+          </EmptyMedia>
+          <EmptyTitle>No sections yet</EmptyTitle>
+          <EmptyDescription>Ask your AI to add questions; they appear here live.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
   return (
     <div>
       {formLevel.length > 0 ? (

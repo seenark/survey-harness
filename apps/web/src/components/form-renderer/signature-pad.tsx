@@ -109,7 +109,7 @@ export function SignaturePad({
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={{ height: HEIGHT, touchAction: "none" }}
-        className="block w-full cursor-crosshair rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] bg-white text-black aria-invalid:border-red-600"
+        className="block w-full cursor-crosshair rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] bg-white text-black aria-invalid:border-[color:var(--sh-error)]"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={end}
