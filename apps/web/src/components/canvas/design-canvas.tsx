@@ -1,22 +1,44 @@
-import { walkQuestions, type Answers, type Form, type Issue } from "@survey-harness/engine";
+import {
+  simulate,
+  walkQuestions,
+  type Answers,
+  type Form,
+  type Issue,
+  type Question,
+} from "@survey-harness/engine";
 import { Button } from "@survey-harness/ui/components/button";
 import { Input } from "@survey-harness/ui/components/input";
 import { Textarea } from "@survey-harness/ui/components/textarea";
 import { Sheet } from "@survey-harness/ui/components/sheet";
+import { crossFade, springs } from "@survey-harness/ui/lib/motion";
 import { useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangleIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   BookmarkPlusIcon,
   CheckCircle2Icon,
   FlaskConicalIcon,
+  MessageSquareIcon,
   MessageSquarePlusIcon,
+  MoreHorizontalIcon,
   MonitorIcon,
   RotateCcwIcon,
   SmartphoneIcon,
+  WorkflowIcon,
   XCircleIcon,
 } from "lucide-react";
+import { animate, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@survey-harness/ui/components/dropdown-menu";
+import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
+import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
 import { FormRenderer } from "@/components/form-renderer";
 import {
   buildExpectation,
@@ -26,6 +48,7 @@ import {
 } from "@/components/preview/try-api";
 import { EmptyState } from "@/components/states";
 import { formatIssue, formatSeverity } from "@/lib/messages";
+import type { CommentItem } from "@/lib/preview";
 
 type Device = "mobile" | "desktop";
 type Panel = "none" | "save" | "wrong";
@@ -38,6 +61,7 @@ const SEVERITY_STYLES: Record<Issue["severity"], string> = {
 };
 
 const NETWORK_ERROR = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
+const LOGIC_KEY = "design.logic";
 
 function IssueNote({ issue }: { issue: Issue }) {
   const { title, fix } = formatIssue(issue);
@@ -72,11 +96,15 @@ export function DesignCanvas({
   document,
   issues,
   highlighted,
+  comments,
+  onCommentsChanged,
 }: {
   formId: string;
   document: Form;
   issues: Issue[];
   highlighted: ReadonlySet<string>;
+  comments: CommentItem[];
+  onCommentsChanged: () => void;
 }) {
   const [device, setDevice] = useState<Device>("desktop");
   const [raw, setRaw] = useState<Answers>({});
@@ -115,10 +143,108 @@ export function DesignCanvas({
     flash(hash.slice(2), true);
   }, [hash]);
 
-  // Questions the AI just changed flash too, so the admin sees what moved.
+  // Questions the AI just changed: ease in and glow when in view; never scroll by itself.
+  // Off screen, offer a chip that jumps there on request.
+  const reduced = useReducedMotion();
+  const [offscreen, setOffscreen] = useState<{ id: string; dir: "up" | "down" } | null>(null);
   useEffect(() => {
-    for (const id of highlighted) flash(id, false);
+    let away: { id: string; dir: "up" | "down" } | null = null;
+    for (const id of highlighted) {
+      const el = globalThis.document.getElementById(`q-${id}`);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom > headerBottomRef.current && r.top < window.innerHeight) {
+        void animate(
+          el,
+          reduced ? { opacity: [0, 1] } : { opacity: [0, 1], y: [12, 0] },
+          reduced ? crossFade : springs.default,
+        );
+        flash(id, false);
+      } else if (!away) {
+        away = { id, dir: r.top < headerBottomRef.current ? "up" : "down" };
+      }
+    }
+    if (away) setOffscreen(away);
   }, [highlighted]);
+  // The chip goes away once its question scrolls into view.
+  const offscreenId = offscreen?.id;
+  useEffect(() => {
+    if (!offscreenId) return;
+    const check = () => {
+      const el = globalThis.document.getElementById(`q-${offscreenId}`);
+      const r = el?.getBoundingClientRect();
+      const top = headerBottomRef.current;
+      if (!r || (r.bottom > top && r.top < window.innerHeight)) return setOffscreen(null);
+      const dir = r.top < top ? "up" : "down";
+      setOffscreen((prev) => (prev && prev.dir !== dir ? { ...prev, dir } : prev));
+    };
+    window.addEventListener("scroll", check, { passive: true });
+    return () => window.removeEventListener("scroll", check);
+  }, [offscreenId]);
+
+  // Keep the sticky toolbar under the Form home's sticky header.
+  const [headerBottom, setHeaderBottom] = useState(0);
+  const headerBottomRef = useRef(0);
+  useEffect(() => {
+    const headers = [...globalThis.document.querySelectorAll("header")].filter(
+      (h) => getComputedStyle(h).position === "sticky",
+    );
+    const measure = () => {
+      const bottom = Math.max(
+        0,
+        ...headers.map((h) => parseFloat(getComputedStyle(h).top) + h.offsetHeight),
+      );
+      headerBottomRef.current = bottom;
+      setHeaderBottom(bottom);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    for (const h of headers) ro.observe(h);
+    return () => ro.disconnect();
+  }, []);
+
+  const [logic, setLogic] = useState(() => globalThis.localStorage?.getItem(LOGIC_KEY) === "1");
+  const toggleLogic = (on: boolean) => {
+    setLogic(on);
+    globalThis.localStorage?.setItem(LOGIC_KEY, on ? "1" : "0");
+  };
+  // Hidden questions stay readable in logic mode: the renderer collapses them.
+  const sim = useMemo(
+    () => (logic ? simulate(document, answers) : null),
+    [logic, document, answers],
+  );
+  const hidden = useMemo(() => {
+    if (!sim) return [];
+    const visible = new Set(sim.visibleQuestions);
+    const out: Question[] = [];
+    walkQuestions(document, (q) => {
+      if (!visible.has(q.id)) out.push(q);
+    });
+    return out;
+  }, [sim, document]);
+  // Options their own show_if hides right now; the renderer omits them, so the admin reads them here.
+  const hiddenOptionsOf = (q: Question) => {
+    const shown = sim?.visibleOptions[q.id];
+    if (!shown || !("options" in q)) return [];
+    return q.options.filter((o) => !shown.includes(o.value));
+  };
+
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commenting, setCommenting] = useState<string | null>(null);
+  const titles = useMemo(() => {
+    const map = new Map<string, string>();
+    walkQuestions(document, (q) => map.set(q.id, q.title));
+    return map;
+  }, [document]);
+  const openCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of comments) {
+      if (c.status === "open" && c.questionId)
+        map.set(c.questionId, (map.get(c.questionId) ?? 0) + 1);
+    }
+    return map;
+  }, [comments]);
+  const openTotal = comments.filter((c) => c.status === "open").length;
 
   const reset = () => {
     setRaw({});
@@ -213,8 +339,11 @@ export function DesignCanvas({
 
   return (
     <div className="space-y-4">
-      <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur">
-        <div className="flex gap-1" role="group" aria-label="ความกว้างหน้าจอ">
+      <div
+        className="sticky z-10 -mx-4 flex items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur"
+        style={{ top: headerBottom }}
+      >
+        <div className="hidden gap-1 sm:flex" role="group" aria-label="ความกว้างหน้าจอ">
           {(["desktop", "mobile"] as const).map((d) => (
             <Button
               key={d}
@@ -228,19 +357,64 @@ export function DesignCanvas({
             </Button>
           ))}
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setPanel("save")}>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={logic ? "secondary" : "ghost"}
+            aria-pressed={logic}
+            onClick={() => toggleLogic(!logic)}
+          >
+            <WorkflowIcon />
+            แสดงตรรกะ
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setCommentsOpen(true)}>
+            <MessageSquareIcon />
+            ความคิดเห็น ({openTotal})
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="hidden lg:inline-flex"
+            onClick={() => setPanel("save")}
+          >
             <BookmarkPlusIcon />
             บันทึกเป็นกรณีทดสอบ
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setPanel("wrong")}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="hidden lg:inline-flex"
+            onClick={() => setPanel("wrong")}
+          >
             <AlertTriangleIcon />
             ตรงนี้ผิด
           </Button>
-          <Button size="sm" variant="ghost" onClick={reset}>
+          <Button size="sm" variant="ghost" className="hidden lg:inline-flex" onClick={reset}>
             <RotateCcwIcon />
             เริ่มใหม่
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button size="sm" variant="outline" className="lg:hidden" />}
+            >
+              <MoreHorizontalIcon />
+              เพิ่มเติม
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto bg-card">
+              <DropdownMenuItem onClick={() => setPanel("save")}>
+                <BookmarkPlusIcon />
+                บันทึกเป็นกรณีทดสอบ
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setPanel("wrong")}>
+                <AlertTriangleIcon />
+                ตรงนี้ผิด
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={reset}>
+                <RotateCcwIcon />
+                เริ่มใหม่
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -275,7 +449,7 @@ export function DesignCanvas({
         </ul>
       ) : null}
 
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100">
         <FormRenderer
           form={document}
           answers={answers}
@@ -287,18 +461,125 @@ export function DesignCanvas({
           onSubmit={submit}
           submitting={submitting}
           device={device}
+          renderOptionExtras={
+            logic
+              ? (q, o) => {
+                  const opt =
+                    "options" in q ? q.options.find((x) => x.value === o.value) : undefined;
+                  return opt?.show_if ? (
+                    <span className="ml-auto">
+                      <ConditionChip form={document} label="แสดงเมื่อ" source={opt.show_if} />
+                    </span>
+                  ) : null;
+                }
+              : undefined
+          }
           renderQuestionExtras={(q) => {
             const list = issuesByQuestion.get(q.id);
-            return list ? (
-              <ul className="mt-4 space-y-1.5 font-sans">
-                {list.map((issue, i) => (
-                  <IssueNote key={`${issue.code}-${i}`} issue={issue} />
-                ))}
-              </ul>
-            ) : null;
+            const count = openCounts.get(q.id) ?? 0;
+            return (
+              <>
+                {logic ? (
+                  <div className="mt-4 space-y-2">
+                    <QuestionLogic form={document} q={q} />
+                    {hiddenOptionsOf(q).length > 0 ? (
+                      <ul aria-label="ตัวเลือกที่ซ่อนอยู่" className="space-y-1 font-sans opacity-60">
+                        {hiddenOptionsOf(q).map((o) => (
+                          <li key={o.value} className="flex flex-wrap items-center gap-1.5 text-sm">
+                            <span>{o.label}</span>
+                            {o.show_if ? (
+                              <ConditionChip form={document} label="แสดงเมื่อ" source={o.show_if} />
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+                {list ? (
+                  <ul className="mt-4 space-y-1.5 font-sans">
+                    {list.map((issue, i) => (
+                      <IssueNote key={`${issue.code}-${i}`} issue={issue} />
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="comment-action-row relative h-0 font-sans">
+                  <div className="absolute top-2 left-0 flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="comment-action opacity-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                      onClick={() => setCommenting(q.id)}
+                    >
+                      <MessageSquarePlusIcon />
+                      ความคิดเห็น
+                    </Button>
+                    {count > 0 ? (
+                      <button
+                        type="button"
+                        aria-label={`ความคิดเห็นที่ยังเปิดอยู่ ${count}`}
+                        onClick={() => setCommentsOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+                      >
+                        <MessageSquareIcon className="size-3" />
+                        {count}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </>
+            );
           }}
         />
       </div>
+
+      {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
+
+      <QuestionCommentSheet
+        formId={formId}
+        question={
+          commenting ? { id: commenting, title: titles.get(commenting) ?? commenting } : null
+        }
+        onClose={() => setCommenting(null)}
+        onSaved={onCommentsChanged}
+      />
+
+      <CommentsSheet
+        open={commentsOpen}
+        onClose={() => setCommentsOpen(false)}
+        formId={formId}
+        comments={comments}
+        titles={titles}
+        onGo={(id) => setTimeout(() => flash(id, true), 250)}
+        onReplay={(a) => {
+          setRaw(Object.fromEntries(Object.entries(a).filter(([id]) => titles.has(id))) as Answers);
+          setErrors({});
+          setNotice(null);
+        }}
+        onChanged={onCommentsChanged}
+      />
+
+      {offscreen ? (
+        <motion.button
+          type="button"
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={reduced ? crossFade : springs.default}
+          onClick={() => {
+            flash(offscreen.id, true);
+            setOffscreen(null);
+          }}
+          className="fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:bottom-6"
+        >
+          {offscreen.dir === "up" ? (
+            <ArrowUpIcon className="size-4" />
+          ) : (
+            <ArrowDownIcon className="size-4" />
+          )}
+          มีการแก้ไขใหม่ {offscreen.dir === "up" ? "↑" : "↓"}
+        </motion.button>
+      ) : null}
 
       <Sheet
         open={panel === "save"}

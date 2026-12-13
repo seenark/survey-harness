@@ -22,6 +22,8 @@ export type FieldProps<Q extends Question = Question> = {
   uploadFile: UploadFile | undefined;
   files?: FileMeta;
   removeFile?: RemoveFile;
+  /** Design-time notes beside a choice option; absent for respondents. */
+  optionExtras?: (option: Choice) => React.ReactNode;
 };
 
 const focusRing =
@@ -132,7 +134,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
   );
 }
 
-function SingleChoice({ q, id, value, onChange, options }: FieldProps) {
+function SingleChoice({ q, id, value, onChange, options, optionExtras }: FieldProps) {
   const current = asString(value);
   return (
     <div>
@@ -147,6 +149,7 @@ function SingleChoice({ q, id, value, onChange, options }: FieldProps) {
               onChange={() => onChange(o.value)}
             />
             {o.label}
+            {optionExtras?.(o)}
           </label>
         ))}
       </div>
@@ -155,7 +158,14 @@ function SingleChoice({ q, id, value, onChange, options }: FieldProps) {
   );
 }
 
-function MultiChoice({ q, id, value, onChange, options }: FieldProps<Of<"multi_choice">>) {
+function MultiChoice({
+  q,
+  id,
+  value,
+  onChange,
+  options,
+  optionExtras,
+}: FieldProps<Of<"multi_choice">>) {
   const current = asList(value);
   const toggle = (v: string, on: boolean) => {
     // Keep declared order.
@@ -190,6 +200,7 @@ function MultiChoice({ q, id, value, onChange, options }: FieldProps<Of<"multi_c
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
               {o.label}
+              {optionExtras?.(o)}
             </label>
           );
         })}

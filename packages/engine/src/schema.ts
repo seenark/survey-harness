@@ -227,10 +227,10 @@ export const Theme = z.strictObject({
 export type Theme = z.infer<typeof Theme>;
 
 export const defaultTheme: Theme = {
-  brandColor: "#1e66f5",
-  textColor: "#4c4f69",
+  brandColor: "#0f766e",
+  textColor: "#1c1c1e",
   roundness: "medium",
-  background: "#eff1f5",
+  background: "#ffffff",
 };
 
 /** Id of an uploaded file (logo, upload answers, signature image). */

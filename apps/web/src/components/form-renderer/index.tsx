@@ -28,6 +28,8 @@ export type FormRendererProps = {
   device?: "mobile" | "desktop";
   /** Extra content rendered under each question (e.g. design-time notes); absent for respondents. */
   renderQuestionExtras?: (q: Question) => React.ReactNode;
+  /** Extra content beside each choice option (design-time notes); absent for respondents. */
+  renderOptionExtras?: (q: Question, option: { value: string; label: string }) => React.ReactNode;
 };
 
 const focusRing =
@@ -161,6 +163,7 @@ type Ctx = {
   removeFile: RemoveFile | undefined;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
   extras: ((q: Question) => React.ReactNode) | undefined;
+  optionExtras: FormRendererProps["renderOptionExtras"];
 };
 
 function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; nested?: boolean }) {
@@ -199,6 +202,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       uploadFile={ctx.uploadFile}
       files={ctx.files}
       removeFile={ctx.removeFile}
+      optionExtras={ctx.optionExtras ? (o) => ctx.optionExtras?.(q, o) : undefined}
     />
   );
   const meta = (
@@ -300,6 +304,7 @@ export function FormRenderer({
   removeFile,
   device,
   renderQuestionExtras,
+  renderOptionExtras,
 }: FormRendererProps) {
   const uid = React.useId();
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
@@ -333,6 +338,7 @@ export function FormRenderer({
     removeFile,
     setAnswer,
     extras: renderQuestionExtras,
+    optionExtras: renderOptionExtras,
   };
 
   const summaryRef = React.useRef<HTMLDivElement>(null);

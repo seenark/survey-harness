@@ -8,6 +8,8 @@ import {
   type TableRow,
 } from "./responses-api";
 
+const COLUMN_LABELS: Record<string, string> = { version: "เวอร์ชัน", submittedAt: "ส่งเมื่อ" };
+
 // The first two columns (Version, Submitted at) stay pinned while the rest scrolls sideways.
 const STICKY = [
   "sticky left-0 z-10 w-20 min-w-20 bg-card group-hover/row:bg-muted",
@@ -59,7 +61,7 @@ export function ResponsesTable({
                     STICKY[i]?.replace("bg-card group-hover/row:bg-muted", "bg-muted") ?? "max-w-xs"
                   }`}
                 >
-                  {c.label}
+                  {COLUMN_LABELS[c.key] ?? c.label}
                 </th>
               ))}
             </tr>

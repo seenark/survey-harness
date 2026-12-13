@@ -10,6 +10,7 @@ import {
   formatActivity,
   formatBlocker,
   formatCondition,
+  formatOperation,
   formatIssue,
 } from "./messages";
 
@@ -43,6 +44,21 @@ describe("catalogue coverage", () => {
     for (const kind of [...ACTIVITY_KINDS, ...ISSUE_CODES]) {
       expect(formatActivity({ kind, params: {}, message: "EN" })).toMatch(THAI);
     }
+  });
+});
+
+describe("question titles", () => {
+  const titles = new Map([["q_a", "ให้คะแนนบริการ"]]);
+  const add = { type: "add_question", ids: ["q_a"] };
+  test("uses the title when known, the id otherwise", () => {
+    expect(formatOperation(add, titles)).toBe("เพิ่มคำถาม “ให้คะแนนบริการ”");
+    expect(formatOperation({ type: "add_question", ids: ["q_gone"] }, titles)).toBe("เพิ่มข้อ q_gone");
+    expect(formatOperation(add)).toBe("เพิ่มข้อ q_a");
+  });
+  test("activity falls back the same way", () => {
+    const a = { kind: "comment", params: { questionId: "q_a" } };
+    expect(formatActivity(a, titles)).toBe("เพิ่มความเห็น ที่ ให้คะแนนบริการ");
+    expect(formatActivity(a)).toBe("เพิ่มความเห็น ที่ q_a");
   });
 });
 

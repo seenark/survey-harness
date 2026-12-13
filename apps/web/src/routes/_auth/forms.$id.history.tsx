@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { walkQuestions } from "@survey-harness/engine";
 import { HistoryIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { RevertSheet } from "@/components/history/revert-sheet";
 import { Timeline } from "@/components/history/timeline";
@@ -34,6 +35,13 @@ function HistoryPage() {
     };
   }, [formId, stamp, attempt]);
 
+  const document = data.form.document;
+  const titles = useMemo(() => {
+    const map = new Map<string, string>();
+    walkQuestions(document, (q) => map.set(q.id, q.title));
+    return map;
+  }, [document]);
+
   const { refresh } = data;
   const onReverted = useCallback(() => {
     refresh();
@@ -53,7 +61,7 @@ function HistoryPage() {
           description="ทุกการแก้ไขฉบับร่างจะถูกบันทึกไว้ที่นี่ และย้อนกลับได้"
         />
       ) : (
-        <Timeline items={items} onRevert={setReverting} />
+        <Timeline items={items} titles={titles} onRevert={setReverting} />
       )}
       <RevertSheet
         formId={formId}

@@ -158,31 +158,41 @@ const FIELD_LABELS: Record<string, string> = {
   options: "ตัวเลือก",
 };
 
-const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params) => string> = {
-  add_question: (p) => `เพิ่มข้อ ${s(p.questionId)}`,
-  update_question: (p) => `แก้ข้อ ${s(p.questionId)}`,
-  move: (p) => `ย้ายข้อ ${s(p.questionId)}`,
-  delete_question: (p) => `ลบข้อ ${s(p.questionId)}`,
-  rename_id: (p) => `เปลี่ยนรหัสข้อ ${s(p.from)} เป็น ${s(p.to)}`,
-  rename_option_value: (p) => `เปลี่ยนค่าตัวเลือก ${s(p.questionId)}.${s(p.from)} เป็น ${s(p.to)}`,
-  set_condition: (p) =>
-    `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ ${s(p.path)}`,
-  set_theme: () => "เปลี่ยนธีม",
-  set_logo: (p) => (p.set ? "ตั้งโลโก้" : "ลบโลโก้"),
-  set_welcome: (p) => (p.set ? "ตั้งการ์ดต้อนรับ" : "ลบการ์ดต้อนรับ"),
-  set_ending: (p) => (p.set ? "ตั้งการ์ดตอนจบ" : "ลบการ์ดตอนจบ"),
-  set_title: (p) => `ตั้งชื่อฟอร์มเป็น “${s(p.title)}”`,
+type Titles = Map<string, string>;
+/** Known question: `คำถาม “title”`; deleted or unknown: `ข้อ id`. */
+const q = (id: unknown, titles?: Titles) => {
+  const title = titles?.get(s(id));
+  return title ? `คำถาม “${title}”` : `ข้อ ${s(id)}`;
 };
 
-export function formatOperation(op: {
-  type: string;
-  ids: string[];
-  detail?: Record<string, unknown>;
-}): string {
-  const make = (OPERATIONS as Record<string, ((p: Params) => string) | undefined>)[op.type];
+const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params, titles?: Titles) => string> =
+  {
+    add_question: (p, t) => `เพิ่ม${q(p.questionId, t)}`,
+    update_question: (p, t) => `แก้${q(p.questionId, t)}`,
+    move: (p, t) => `ย้าย${q(p.questionId, t)}`,
+    delete_question: (p, t) => `ลบ${q(p.questionId, t)}`,
+    rename_id: (p, t) => `เปลี่ยนรหัส${q(p.to, t)} จาก ${s(p.from)}`,
+    rename_option_value: (p, t) =>
+      `เปลี่ยนค่าตัวเลือก ${s(p.from)} เป็น ${s(p.to)} ใน${q(p.questionId, t)}`,
+    set_condition: (p, t) =>
+      `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ${q(p.path, t)}`,
+    set_theme: () => "เปลี่ยนธีม",
+    set_logo: (p) => (p.set ? "ตั้งโลโก้" : "ลบโลโก้"),
+    set_welcome: (p) => (p.set ? "ตั้งการ์ดต้อนรับ" : "ลบการ์ดต้อนรับ"),
+    set_ending: (p) => (p.set ? "ตั้งการ์ดตอนจบ" : "ลบการ์ดตอนจบ"),
+    set_title: (p) => `ตั้งชื่อฟอร์มเป็น “${s(p.title)}”`,
+  };
+
+export function formatOperation(
+  op: { type: string; ids: string[]; detail?: Record<string, unknown> },
+  titles?: Titles,
+): string {
+  const make = (OPERATIONS as Record<string, ((p: Params, t?: Titles) => string) | undefined>)[
+    op.type
+  ];
   if (op.type === "revert") return `ย้อนกลับไปการแก้ไขครั้งที่ ${s(op.detail?.toRevision)}`;
   return make
-    ? make({ questionId: op.ids[0], ...op.detail })
+    ? make({ questionId: op.ids[0], ...op.detail }, titles)
     : `${op.type}${op.ids.length ? ` ${op.ids.join(", ")}` : ""}`;
 }
 
@@ -204,9 +214,10 @@ export const ACTIVITY_KINDS = [
   "comment_resolved",
 ] as const;
 
-const on = (p: Params) => (p.questionId ? ` ที่ ${s(p.questionId)}` : "");
+const on = (p: Params, titles?: Titles) =>
+  p.questionId ? ` ที่ ${titles?.get(s(p.questionId)) ?? s(p.questionId)}` : "";
 
-const ACTIVITIES: Record<string, (p: Params) => string> = {
+const ACTIVITIES: Record<string, (p: Params, titles?: Titles) => string> = {
   form_created: (p) => `สร้างฟอร์ม “${s(p.title)}”`,
   test_added: (p) => `เพิ่มกรณีทดสอบ “${s(p.name)}”`,
   test_updated: (p) => `แก้กรณีทดสอบ “${s(p.name)}”`,
@@ -216,20 +227,23 @@ const ACTIVITIES: Record<string, (p: Params) => string> = {
   publish_requested: () => "AI ขอเผยแพร่",
   published: (p) => `เผยแพร่เป็นเวอร์ชัน ${s(p.version)}`,
   publish_cancelled: () => "ยกเลิกคำขอเผยแพร่",
-  comment: (p) => `เพิ่มความเห็น${on(p)}`,
+  comment: (p, t) => `เพิ่มความเห็น${on(p, t)}`,
   wrong_path: () => "ทำเครื่องหมายว่าลำดับคำถามผิด",
-  comment_resolved: (p) => `ปิดความเห็น${on(p)}`,
+  comment_resolved: (p, t) => `ปิดความเห็น${on(p, t)}`,
 };
 
-export function formatActivity(a: {
-  kind: string;
-  params: Record<string, unknown>;
-  message?: string;
-}): string {
+export function formatActivity(
+  a: {
+    kind: string;
+    params: Record<string, unknown>;
+    message?: string;
+  },
+  titles?: Titles,
+): string {
   const make = ACTIVITIES[a.kind];
-  if (make) return make(a.params);
+  if (make) return make(a.params, titles);
   if ((ACTIVITY_KINDS as readonly string[]).includes(a.kind))
-    return formatOperation({ type: a.kind, ids: [], detail: a.params });
+    return formatOperation({ type: a.kind, ids: [], detail: a.params }, titles);
   const label = ISSUE_LABELS[a.kind];
   if (label) return `พบ${label}${a.params.at ? ` ที่ ${s(a.params.at)}` : ""}`;
   return a.message ?? a.kind;
