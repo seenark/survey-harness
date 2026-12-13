@@ -490,9 +490,9 @@ describe("document operations", () => {
     const first = ok(car, { type: "set_theme", theme: { brandColor: "#ff0000" } });
     expect(first.form.theme).toEqual({
       brandColor: "#ff0000",
-      textColor: "#4c4f69",
+      textColor: "#1c1c1e",
       roundness: "medium",
-      background: "#eff1f5",
+      background: "#ffffff",
     });
     const second = ok(first.form, { type: "set_theme", theme: { roundness: "none" } });
     expect(second.form.theme?.brandColor).toBe("#ff0000");

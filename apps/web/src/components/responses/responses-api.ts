@@ -17,3 +17,35 @@ export async function fetchResponsesPage(formId: string, offset: number): Promis
 
 export const fileUrl = (formId: string, fileId: string) =>
   `/api/forms/${encodeURIComponent(formId)}/files/${encodeURIComponent(fileId)}`;
+
+export type ResponseFile = { fileId: string; filename: string; contentType: string; url: string };
+export type ResponseAnswer = {
+  questionId: string;
+  title: string;
+  sectionTitle: string | null;
+  depth: number;
+  text: string;
+  files?: ResponseFile[];
+};
+export type ResponseDetail = {
+  id: string;
+  version: number;
+  submittedAt: string;
+  answers: ResponseAnswer[];
+};
+
+export async function fetchResponse(formId: string, responseId: string): Promise<ResponseDetail> {
+  const res = await fetch(
+    `/api/forms/${encodeURIComponent(formId)}/responses/${encodeURIComponent(responseId)}`,
+    { credentials: "same-origin" },
+  );
+  if (!res.ok) throw new Error(`Could not load response (${res.status})`);
+  return res.json();
+}
+
+export function formatSubmitted(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
+}

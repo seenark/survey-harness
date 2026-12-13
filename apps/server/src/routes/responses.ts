@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
 
-import { getResponsesTable, toCsv, toXlsx } from "../domain/responses-table";
+import { getResponseDetail, getResponsesTable, toCsv, toXlsx } from "../domain/responses-table";
 import type { Storage } from "../storage";
 import type { RouteDeps } from "./publish";
 
@@ -34,6 +34,17 @@ export const responsesRoutes = ({
       });
       if (!table) return status(404, { error: "Form not found" });
       return table;
+    })
+    .get("/api/forms/:id/responses/:responseId", async ({ request, params, status }) => {
+      const current = await sessionWorkspace(request);
+      if (!current) return status(401, { error: "Unauthorized" });
+      const detail = await getResponseDetail(db, {
+        workspaceId: current.workspace.id,
+        formId: params.id,
+        responseId: params.responseId,
+      });
+      if (!detail) return status(404, { error: "Response not found" });
+      return detail;
     })
     .get("/api/forms/:id/responses.csv", async ({ request, params, status }) => {
       const current = await sessionWorkspace(request);

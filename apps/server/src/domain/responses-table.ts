@@ -1,5 +1,5 @@
 import type { Database } from "@survey-harness/db";
-import { parseForm, walkQuestions, type Question } from "@survey-harness/engine";
+import { parseForm, walkQuestions, type Form, type Question } from "@survey-harness/engine";
 import ExcelJS from "exceljs";
 
 export type TableColumn = { key: string; label: string };
@@ -14,14 +14,19 @@ type Labels = {
   matrixRows: Map<string, string>;
   matrixColumns: Map<string, string>;
 };
-type ParsedVersion = { number: number; questions: Map<string, Question>; order: string[] };
+type ParsedVersion = {
+  number: number;
+  form: Form;
+  questions: Map<string, Question>;
+  order: string[];
+};
 
 function parseVersion(number: number, document: unknown): ParsedVersion {
   const parsed = parseForm(document);
   if (!parsed.ok) throw new Error(`Stored Version ${number} is not a valid Form`);
   const questions = new Map<string, Question>();
   walkQuestions(parsed.form, (q) => questions.set(q.id, q));
-  return { number, questions, order: [...questions.keys()] };
+  return { number, form: parsed.form, questions, order: [...questions.keys()] };
 }
 
 /** Columns and display labels merged across every published Version, newest Version winning. */
@@ -150,6 +155,80 @@ export async function getResponsesTable(
   });
 
   return { columns, rows, total };
+}
+
+export type ResponseDetail = {
+  id: string;
+  version: number;
+  submittedAt: Date;
+  answers: {
+    questionId: string;
+    title: string;
+    sectionTitle: string;
+    depth: number;
+    text: string;
+    files?: (CellFile & { contentType: string; url: string })[];
+  }[];
+};
+
+/**
+ * One Response with every question of its Version in Form order, titled with the newest label
+ * across Versions. Null when the Response is not in the Form or the Form not in the Workspace.
+ */
+export async function getResponseDetail(
+  db: Database,
+  input: { workspaceId: string; formId: string; responseId: string },
+): Promise<ResponseDetail | null> {
+  const response = await db.response.findFirst({
+    where: {
+      id: input.responseId,
+      formId: input.formId,
+      form: { workspaceId: input.workspaceId },
+    },
+    include: {
+      version: { select: { number: true } },
+      uploadedFiles: { select: { id: true, filename: true, contentType: true } },
+    },
+  });
+  if (!response) return null;
+  const versions = (await db.version.findMany({ where: { formId: input.formId } })).map((v) =>
+    parseVersion(v.number, v.document),
+  );
+  const { labels } = mergeVersions(versions);
+  const own = versions.find((v) => v.number === response.version.number)!;
+  const values = (response.answers ?? {}) as Record<string, unknown>;
+  const filesById = new Map(response.uploadedFiles.map((f) => [f.id, f]));
+  const filenames = new Map(response.uploadedFiles.map((f) => [f.id, f.filename]));
+
+  const answers: ResponseDetail["answers"] = [];
+  const visit = (questions: readonly Question[], sectionTitle: string, depth: number) => {
+    for (const q of questions) {
+      const entry = labels.get(q.id)!;
+      const cell = formatAnswer(q, values[q.id], entry, filenames);
+      answers.push({
+        questionId: q.id,
+        title: entry.title,
+        sectionTitle,
+        depth,
+        text: cell.text,
+        ...(cell.files && {
+          files: cell.files.map((f) => ({
+            ...f,
+            contentType: filesById.get(f.fileId)?.contentType ?? "",
+            url: `/api/forms/${input.formId}/files/${f.fileId}`,
+          })),
+        }),
+      });
+      if (q.children) visit(q.children, sectionTitle, depth + 1);
+    }
+  };
+  for (const section of own.form.sections) visit(section.questions, section.title, 0);
+  return {
+    id: response.id,
+    version: response.version.number,
+    submittedAt: response.submittedAt,
+    answers,
+  };
 }
 
 /** OWASP CSV-injection guard: spreadsheets run text starting with these characters as formulas. */

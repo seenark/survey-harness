@@ -41,4 +41,10 @@ export {
   type TestResult,
   type UncoveredCondition,
 } from "./run-tests";
-export { validate, type Issue, type IssueSeverity } from "./validate";
+export { ISSUE_CODES, validate, type Issue, type IssueSeverity } from "./validate";
+export {
+  describeCondition,
+  type ConditionDescription,
+  type ConditionNode,
+  type ConditionOp,
+} from "./describe-condition";

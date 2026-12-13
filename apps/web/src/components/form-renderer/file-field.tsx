@@ -66,7 +66,7 @@ export function FileField({
           id={`${id}-na`}
           className="rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] p-4 text-sm text-[color:var(--sh-muted)]"
         >
-          File upload is not available here
+          ไม่สามารถอัปโหลดไฟล์ได้ที่นี่
         </p>
       </div>
     );
@@ -81,15 +81,11 @@ export function FileField({
     const accepted: File[] = [];
     for (const file of files) {
       if (!matchesType(file, allowedTypes)) {
-        issues.push(
-          `${file.name}: this file type is not allowed. Allowed: ${allowedTypes.join(", ")}.`,
-        );
+        issues.push(`${file.name}: ไม่รองรับไฟล์ประเภทนี้ ที่รองรับ: ${allowedTypes.join(", ")}`);
       } else if (file.size > maxSizeMb * 1024 * 1024) {
-        issues.push(`${file.name}: file is larger than ${maxSizeMb} MB.`);
+        issues.push(`${file.name}: ไฟล์ใหญ่เกิน ${maxSizeMb} MB`);
       } else if (accepted.length >= room) {
-        issues.push(
-          `${file.name}: you can upload at most ${maxFiles} file${maxFiles === 1 ? "" : "s"}.`,
-        );
+        issues.push(`${file.name}: อัปโหลดได้สูงสุด ${maxFiles} ไฟล์`);
       } else {
         accepted.push(file);
       }
@@ -105,7 +101,7 @@ export function FileField({
           setNames((prev) => ({ ...prev, [res.fileId]: res.filename }));
           onChange([...latest.current.filter((f) => f !== res.fileId), res.fileId]);
         } catch {
-          setProblems((prev) => [...prev, `${file.name}: upload failed. Please try again.`]);
+          setProblems((prev) => [...prev, `${file.name}: อัปโหลดไม่สำเร็จ โปรดลองอีกครั้ง`]);
         } finally {
           setUploading((n) => n - 1);
         }
@@ -118,7 +114,7 @@ export function FileField({
       try {
         await removeFile(questionId, fileId);
       } catch {
-        setProblems([`${nameOf(fileId)}: could not remove the file. Please try again.`]);
+        setProblems([`${nameOf(fileId)}: ลบไฟล์ไม่สำเร็จ โปรดลองอีกครั้ง`]);
         return;
       }
     }
@@ -143,11 +139,10 @@ export function FileField({
         htmlFor={id}
         className={`${btn} cursor-pointer has-[:focus-visible]:ring-2 ${room <= 0 ? "pointer-events-none opacity-50" : ""}`}
       >
-        {uploading > 0 ? "Uploading…" : maxFiles > 1 ? "Choose files" : "Choose file"}
+        {uploading > 0 ? "กำลังอัปโหลด…" : "เลือกไฟล์"}
       </label>
       <p className="text-sm text-[color:var(--sh-muted)]">
-        {allowedTypes.join(", ")} · up to {maxSizeMb} MB each · up to {maxFiles} file
-        {maxFiles === 1 ? "" : "s"}
+        {allowedTypes.join(", ")} · ไฟล์ละไม่เกิน {maxSizeMb} MB · สูงสุด {maxFiles} ไฟล์
       </p>
       {value.length > 0 ? (
         <ul className="space-y-2">
@@ -161,9 +156,9 @@ export function FileField({
                 type="button"
                 onClick={() => remove(fileId)}
                 className="min-h-11 shrink-0 px-3 text-sm underline underline-offset-4"
-                aria-label={`Remove ${nameOf(fileId)}`}
+                aria-label={`ลบ ${nameOf(fileId)}`}
               >
-                Remove
+                ลบ
               </button>
             </li>
           ))}

@@ -1,45 +1,33 @@
 import { Link } from "@tanstack/react-router";
-import { BotIcon, ClipboardListIcon, FileTextIcon } from "lucide-react";
 
-import { ThemeToggle } from "@/components/theme-toggle";
+import { Wordmark } from "@/components/wordmark";
 
 import UserMenu from "./user-menu";
 
 const linkClass =
-  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 const activeProps = { className: "bg-muted text-foreground" };
 
 export default function Header() {
   return (
-    <header className="sticky top-0 z-40 border-b bg-card/80 backdrop-blur">
+    <header className="bar-translucent sticky top-0 z-40 border-b">
       <div className="flex items-center justify-between gap-2 px-4 py-2">
         <nav className="flex min-w-0 items-center gap-1 sm:gap-2">
           <Link
             to="/forms"
             aria-label="Survey Harness"
-            className="mr-1 flex items-center gap-2 rounded-md font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:mr-3"
+            className="mr-2 rounded-md text-base focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:mr-4"
           >
-            <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <ClipboardListIcon className="size-4" />
-            </span>
-            <span className="hidden sm:inline">Survey Harness</span>
+            <Wordmark />
           </Link>
-          <Link to="/forms" aria-label="Forms" className={linkClass} activeProps={activeProps}>
-            <FileTextIcon className="size-4" />
-            <span className="hidden sm:inline">Forms</span>
+          <Link to="/forms" className={linkClass} activeProps={activeProps}>
+            ฟอร์ม
           </Link>
-          <Link
-            to="/settings/clients"
-            aria-label="AI clients"
-            className={linkClass}
-            activeProps={activeProps}
-          >
-            <BotIcon className="size-4" />
-            <span className="hidden sm:inline">AI clients</span>
+          <Link to="/connections" className={linkClass} activeProps={activeProps}>
+            การเชื่อมต่อ
           </Link>
         </nav>
         <div className="flex shrink-0 items-center gap-1">
-          <ThemeToggle />
           <UserMenu />
         </div>
       </div>

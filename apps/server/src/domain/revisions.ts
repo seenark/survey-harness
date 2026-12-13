@@ -1,8 +1,9 @@
 import { parseForm, type Form } from "@survey-harness/engine";
 import type { Database } from "@survey-harness/db";
 
-import { publish } from "../events";
-import type { Actor } from "./forms";
+import { publish, publishWorkspace } from "../events";
+import { toActivity } from "./activity";
+import type { Actor, RevisionOperation } from "./forms";
 
 function loadDocument(document: unknown): Form {
   const parsed = parseForm(document);
@@ -16,7 +17,7 @@ export type RevisionSummary = {
   number: number;
   authorKind: "ai" | "admin";
   authorLabel: string;
-  summary: string;
+  operations: RevisionOperation[];
   createdAt: Date;
 };
 
@@ -33,9 +34,15 @@ export async function listRevisions(
   const rows = await db.revision.findMany({
     where: { formId },
     orderBy: { number: "desc" },
-    select: { number: true, authorKind: true, authorLabel: true, summary: true, createdAt: true },
+    select: {
+      number: true,
+      authorKind: true,
+      authorLabel: true,
+      operations: true,
+      createdAt: true,
+    },
   });
-  return rows;
+  return rows.map((r) => ({ ...r, operations: r.operations as RevisionOperation[] }));
 }
 
 export async function getRevision(
@@ -52,7 +59,7 @@ export async function getRevision(
     number: row.number,
     authorKind: row.authorKind,
     authorLabel: row.authorLabel,
-    summary: row.summary,
+    operations: row.operations as RevisionOperation[],
     createdAt: row.createdAt,
     document: loadDocument(row.document),
   };
@@ -81,7 +88,7 @@ export async function revertToRevision(
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
     const number = (last._max.number ?? 0) + 1;
     await tx.draft.update({ where: { formId }, data: { document } });
-    await tx.revision.create({
+    const revision = await tx.revision.create({
       data: {
         formId,
         number,
@@ -89,14 +96,71 @@ export async function revertToRevision(
         authorKind: actor.kind,
         authorClientId: actor.kind === "ai" ? actor.clientId : null,
         authorLabel: actor.label,
-        summary: `Reverted to revision ${target}`,
+        operations: [{ type: "revert", ids: [], detail: { toRevision: target } }],
       },
     });
     await tx.activityEntry.create({
-      data: { formId, kind: "revert", message: `reverted to revision ${target}` },
+      data: { formId, kind: "revert", params: { toRevision: target }, revisionId: revision.id },
     });
     return { ok: true, document, revision: number };
   });
-  if (result.ok) publish(formId, { type: "draft_changed", revision: result.revision });
+  if (result.ok) {
+    publish(formId, { type: "draft_changed", revision: result.revision });
+    publishWorkspace(workspaceId, { type: "draft_changed", formId });
+    publish(formId, { type: "activity", kind: "revert", params: { toRevision: target } });
+  }
   return result;
+}
+
+export type HistoryItem =
+  | (RevisionSummary & {
+      kind: "revision";
+      publishedAsVersion: number | null;
+      activity: ReturnType<typeof toActivity>[];
+    })
+  | { kind: "activity"; activity: ReturnType<typeof toActivity> };
+
+/**
+ * Revisions (with the activity they produced and the Version they went live as) merged with
+ * activity that has no Revision, newest first. A Version belongs to the Revision it was
+ * published from.
+ */
+export async function listHistory(db: Database, formId: string): Promise<HistoryItem[]> {
+  const [revisions, entries, versions] = await Promise.all([
+    db.revision.findMany({ where: { formId }, orderBy: { number: "desc" } }),
+    db.activityEntry.findMany({
+      where: { formId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    db.version.findMany({
+      where: { formId },
+      select: { number: true, revisionNumber: true },
+    }),
+  ]);
+  const published = new Map(versions.map((v) => [v.revisionNumber, v.number]));
+  const byRevision = new Map<string, ReturnType<typeof toActivity>[]>();
+  const items: HistoryItem[] = [];
+  for (const e of entries) {
+    if (!e.revisionId) {
+      items.push({ kind: "activity", activity: toActivity(e) });
+      continue;
+    }
+    const list = byRevision.get(e.revisionId) ?? [];
+    list.push(toActivity(e));
+    byRevision.set(e.revisionId, list);
+  }
+  for (const r of revisions) {
+    items.push({
+      kind: "revision",
+      number: r.number,
+      authorKind: r.authorKind,
+      authorLabel: r.authorLabel,
+      operations: r.operations as RevisionOperation[],
+      createdAt: r.createdAt,
+      publishedAsVersion: published.get(r.number) ?? null,
+      activity: byRevision.get(r.id) ?? [],
+    });
+  }
+  const time = (i: HistoryItem) => (i.kind === "revision" ? i.createdAt : i.activity.createdAt);
+  return items.sort((a, b) => time(b).getTime() - time(a).getTime());
 }

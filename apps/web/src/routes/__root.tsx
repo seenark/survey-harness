@@ -25,8 +25,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         name: "viewport",
         content: "width=device-width, initial-scale=1",
       },
-      { name: "theme-color", content: "#eff1f5", media: "(prefers-color-scheme: light)" },
-      { name: "theme-color", content: "#1e1e2e", media: "(prefers-color-scheme: dark)" },
+      { name: "theme-color", content: "#fafafa", media: "(prefers-color-scheme: light)" },
+      { name: "theme-color", content: "#111111", media: "(prefers-color-scheme: dark)" },
       {
         title: "Survey Harness",
       },
@@ -49,7 +49,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument() {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="th" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

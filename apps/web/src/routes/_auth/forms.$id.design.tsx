@@ -1,0 +1,23 @@
+import { createFileRoute } from "@tanstack/react-router";
+
+import { DesignCanvas } from "@/components/canvas/design-canvas";
+import { usePreview } from "@/lib/preview";
+
+export const Route = createFileRoute("/_auth/forms/$id/design")({ component: DesignPage });
+
+function DesignPage() {
+  const data = usePreview();
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 pt-0 pb-6">
+      <DesignCanvas
+        formId={data.form.id}
+        document={data.form.document}
+        issues={data.status?.issues ?? []}
+        highlighted={data.highlighted}
+        comments={data.comments}
+        onCommentsChanged={data.refresh}
+      />
+    </main>
+  );
+}

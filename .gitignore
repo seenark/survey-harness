@@ -69,3 +69,6 @@ ssh.md
 
 # Host-side production env
 .env.prod
+
+# design-taste-frontend gate state
+apps/web/.taste-skill/

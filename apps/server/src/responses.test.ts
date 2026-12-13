@@ -337,6 +337,76 @@ describe("responses table", () => {
     expect((await o.req(`/api/forms/${o.form.id}/files/${s.fileId}`)).status).toBe(404);
   });
 
+  test("single Response: Form order, newest labels, files, workspace-scoped", async () => {
+    const s = await twoVersions();
+    const res = await s.req(`/api/forms/${s.form.id}/responses/${s.r1.responseId}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body).toMatchObject({ id: s.r1.responseId, version: 1 });
+    expect(body.answers.map((a: any) => a.questionId)).toEqual([
+      "q_name",
+      "q_color",
+      "q_old",
+      "q_tags",
+      "q_grid",
+      "q_agree",
+      "q_sig",
+      "q_files",
+    ]);
+    const byId = Object.fromEntries(body.answers.map((a: any) => [a.questionId, a]));
+    expect(byId.q_name).toMatchObject({
+      title: "ชื่อ",
+      sectionTitle: "Main",
+      depth: 0,
+      text: "Somchai",
+    });
+    expect(byId.q_color.text).toBe("Crimson");
+    expect(byId.q_files.files).toEqual([
+      {
+        fileId: s.fileId,
+        filename: "cv.pdf",
+        contentType: "application/pdf",
+        url: `/api/forms/${s.form.id}/files/${s.fileId}`,
+      },
+    ]);
+    expect(byId.q_name.files).toBeUndefined();
+
+    const other = await createSignedInUser(auth, { name: "Eve", email: "e@example.com" });
+    await getOrCreateWorkspace(db, other.user.id);
+    const path = `/api/forms/${s.form.id}/responses/${s.r1.responseId}`;
+    expect((await s.req(path, other.cookie)).status).toBe(404);
+    expect((await s.req(path, null)).status).toBe(401);
+    expect((await s.req(`/api/forms/${s.form.id}/responses/nope`)).status).toBe(404);
+    const o = await setup("o@example.com");
+    expect((await o.req(`/api/forms/${o.form.id}/responses/${s.r1.responseId}`)).status).toBe(404);
+  });
+
+  test("forms list: live Version, draftDiffers, response count, latest activity", async () => {
+    const s = await setup();
+    const list = async () =>
+      ((await (await s.req("/api/forms")).json()) as { forms: any[] }).forms[0];
+    await s.add({ id: "q_name", type: "text", title: "Name" });
+    expect(await list()).toMatchObject({
+      id: s.form.id,
+      liveVersion: null,
+      draftDiffers: true,
+      responseCount: 0,
+      latestActivity: { kind: "add_question", message: "added q_name" },
+    });
+
+    await s.publish();
+    expect(await list()).toMatchObject({
+      liveVersion: 1,
+      draftDiffers: false,
+      latestActivity: { kind: "published" },
+    });
+    await submitResponse(db, { slug: s.form.slug, versionNumber: 1, answers: { q_name: "x" } });
+    expect((await list()).responseCount).toBe(1);
+
+    await s.add({ id: "q_two", type: "text", title: "Two" });
+    expect(await list()).toMatchObject({ liveVersion: 1, draftDiffers: true });
+  });
+
   test("a form with no responses has an empty table", async () => {
     const s = await setup();
     const body = (await (await s.req(`/api/forms/${s.form.id}/responses`)).json()) as any;

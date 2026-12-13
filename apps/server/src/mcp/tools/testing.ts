@@ -48,7 +48,7 @@ const summarize = (status: DraftStatus) => ({
   results: status.tests.results,
   uncovered_conditions: status.tests.uncoveredConditions,
   publishable: status.publishable,
-  blockers: status.blockers,
+  blockers: status.blockers.map((b) => b.message),
 });
 
 export const testingTools: ToolModule = (server, { db }) => {
@@ -159,7 +159,7 @@ export const testingTools: ToolModule = (server, { db }) => {
         suggestions: by("suggestion"),
         tests: testsLine(status),
         publishable: status.publishable,
-        blockers: status.blockers,
+        blockers: status.blockers.map((b) => b.message),
       });
     },
   );

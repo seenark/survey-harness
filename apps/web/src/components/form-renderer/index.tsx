@@ -26,11 +26,15 @@ export type FormRendererProps = {
   files?: FileMeta;
   removeFile?: RemoveFile;
   device?: "mobile" | "desktop";
+  /** Extra content rendered under each question (e.g. design-time notes); absent for respondents. */
+  renderQuestionExtras?: (q: Question) => React.ReactNode;
+  /** Extra content beside each choice option (design-time notes); absent for respondents. */
+  renderOptionExtras?: (q: Question, option: { value: string; label: string }) => React.ReactNode;
 };
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2";
-const primaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-base font-medium text-[color:var(--sh-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`;
+const primaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-lg font-medium text-[color:var(--sh-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`;
 
 function widthClass(device: FormRendererProps["device"]): string {
   if (device === "mobile") return "max-w-[390px]";
@@ -42,15 +46,19 @@ function widthClass(device: FormRendererProps["device"]): string {
 function Frame({
   form,
   device,
+  top,
   children,
 }: {
   form: Form;
   device?: FormRendererProps["device"];
+  /** Full-width strip pinned above the column (the progress bar). */
+  top?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div style={themeStyle(form)} className="min-h-full w-full">
-      <div className={`@container mx-auto w-full px-4 py-8 @md:px-6 ${widthClass(device)}`}>
+      {top}
+      <div className={`@container mx-auto w-full px-5 py-12 @md:px-8 ${widthClass(device)}`}>
         {children}
       </div>
     </div>
@@ -83,7 +91,7 @@ function Screen({ form, children }: { form: Form; children: React.ReactNode }) {
 export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void }) {
   return (
     <Screen form={form}>
-      <h1 className="text-3xl font-semibold tracking-tight text-balance @md:text-4xl">
+      <h1 className="text-4xl font-semibold tracking-tight text-balance @md:text-5xl">
         {form.welcome?.title ?? form.title}
       </h1>
       {form.welcome?.body ? (
@@ -92,7 +100,7 @@ export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void
         </p>
       ) : null}
       <button type="button" onClick={onStart} className={`${primaryButton} mt-8 self-start`}>
-        {form.welcome?.buttonLabel || "Start"}
+        {form.welcome?.buttonLabel || "เริ่มเลย"}
         <svg
           aria-hidden
           viewBox="0 0 24 24"
@@ -116,8 +124,8 @@ export function EndingCard({ form }: { form: Form }) {
           <path d="m5 12 5 5L20 7" />
         </svg>
       </span>
-      <h1 className="text-3xl font-semibold tracking-tight text-balance @md:text-4xl" role="status">
-        {form.ending?.title ?? "Thank you"}
+      <h1 className="text-4xl font-semibold tracking-tight text-balance @md:text-5xl" role="status">
+        {form.ending?.title ?? "ขอบคุณ"}
       </h1>
       {form.ending?.body ? (
         <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--sh-muted)]">
@@ -154,6 +162,8 @@ type Ctx = {
   files: FileMeta | undefined;
   removeFile: RemoveFile | undefined;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
+  extras: ((q: Question) => React.ReactNode) | undefined;
+  optionExtras: FormRendererProps["renderOptionExtras"];
 };
 
 function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; nested?: boolean }) {
@@ -174,12 +184,12 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
           <span aria-hidden className="ml-0.5 text-[color:var(--sh-error)]">
             *
           </span>
-          <span className="sr-only"> (required)</span>
+          <span className="sr-only"> (จำเป็น)</span>
         </>
       ) : null}
     </>
   );
-  const titleClass = "block text-base font-medium";
+  const titleClass = "block text-xl font-medium leading-snug";
   const field = (
     <Field
       q={q}
@@ -192,19 +202,20 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       uploadFile={ctx.uploadFile}
       files={ctx.files}
       removeFile={ctx.removeFile}
+      optionExtras={ctx.optionExtras ? (o) => ctx.optionExtras?.(q, o) : undefined}
     />
   );
   const meta = (
     <>
       {q.description ? (
-        <p id={descId} className="mt-1 text-sm text-[color:var(--sh-muted)]">
+        <p id={descId} className="mt-1.5 text-base text-[color:var(--sh-muted)]">
           {q.description}
         </p>
       ) : null}
     </>
   );
   const errorText = error ? (
-    <p id={errorId} role="alert" className="mt-2 text-sm text-[color:var(--sh-error)]">
+    <p id={errorId} role="alert" className="mt-3 text-base text-[color:var(--sh-error)]">
       {error}
     </p>
   ) : null;
@@ -213,19 +224,16 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
     <Reveal show={ctx.visible.has(q.id)}>
       <div
         data-qid={q.id}
+        id={`q-${q.id}`}
         className={
-          nested
-            ? "pb-6"
-            : `mb-4 scroll-mt-20 rounded-[var(--sh-radius)] border bg-[var(--sh-surface)] p-5 transition-colors @md:p-6 ${
-                error ? "border-[color:var(--sh-error)]" : "border-transparent"
-              }`
+          nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--sh-border)] pb-10"
         }
       >
         {GROUP_TYPES.includes(q.type) ? (
           <fieldset aria-describedby={describedBy} aria-invalid={error !== undefined || undefined}>
             <legend className={`${titleClass} mb-0 w-full`}>{title}</legend>
             {meta}
-            <div className="mt-3">{field}</div>
+            <div className="mt-4">{field}</div>
             {errorText}
           </fieldset>
         ) : (
@@ -234,12 +242,13 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
               {title}
             </label>
             {meta}
-            <div className="mt-3">{field}</div>
+            <div className="mt-4">{field}</div>
             {errorText}
           </div>
         )}
+        {ctx.extras?.(q)}
         {q.children && q.children.length > 0 ? (
-          <div className="mt-6 ml-2 border-l-2 border-[color:var(--sh-border)] pl-4 @md:ml-4 @md:pl-6">
+          <div className="mt-8 ml-1 border-l border-[color:var(--sh-border)] pl-5 @md:ml-3 @md:pl-8">
             {q.children.map((child) => (
               <QuestionNode key={child.id} q={child} ctx={ctx} nested />
             ))}
@@ -261,30 +270,23 @@ function isAnswered(v: Answers[string]): boolean {
   return true;
 }
 
-/** Sticky "n of m answered" bar; counts only questions the respondent can currently see. */
+/** Thin bar pinned to the top; counts only questions the respondent can currently see. */
 function Progress({ answered, total }: { answered: number; total: number }) {
   const pct = total === 0 ? 0 : Math.round((answered / total) * 100);
   return (
-    <div className="sticky top-0 z-10 -mx-4 mb-6 bg-[var(--sh-bg)] px-4 pt-3 pb-3 @md:-mx-6 @md:px-6">
-      <div className="mb-1.5 flex justify-between text-xs text-[color:var(--sh-muted)]">
-        <span>
-          {answered} of {total} answered
-        </span>
-        <span>{pct}%</span>
-      </div>
+    <div
+      role="progressbar"
+      aria-label="คำถามที่ตอบแล้ว"
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={answered}
+      aria-valuetext={`ตอบแล้ว ${answered} จาก ${total} ข้อ`}
+      className="sticky top-0 z-10 h-0.5 w-full bg-[var(--sh-surface)]"
+    >
       <div
-        role="progressbar"
-        aria-label="Answered questions"
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={answered}
-        className="h-1.5 overflow-hidden rounded-full bg-[var(--sh-surface)]"
-      >
-        <div
-          className="h-full rounded-full bg-[var(--sh-brand)] transition-[width] duration-300 ease-out motion-reduce:transition-none"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+        className="h-full bg-[var(--sh-brand)] transition-[width] duration-300 ease-out motion-reduce:transition-none"
+        style={{ width: `${pct}%` }}
+      />
     </div>
   );
 }
@@ -301,6 +303,8 @@ export function FormRenderer({
   files,
   removeFile,
   device,
+  renderQuestionExtras,
+  renderOptionExtras,
 }: FormRendererProps) {
   const uid = React.useId();
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
@@ -333,6 +337,8 @@ export function FormRenderer({
     files,
     removeFile,
     setAnswer,
+    extras: renderQuestionExtras,
+    optionExtras: renderOptionExtras,
   };
 
   const summaryRef = React.useRef<HTMLDivElement>(null);
@@ -360,7 +366,16 @@ export function FormRenderer({
   }
 
   return (
-    <Frame form={form} device={device}>
+    <Frame
+      form={form}
+      device={device}
+      top={
+        <Progress
+          answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
+          total={sim.visibleQuestions.length}
+        />
+      }
+    >
       <Logo form={form} />
       <form
         noValidate
@@ -369,22 +384,16 @@ export function FormRenderer({
           if (onSubmit && !submitting) onSubmit();
         }}
       >
-        <h1 className="mb-6 text-3xl font-semibold tracking-tight text-balance">{form.title}</h1>
-        <Progress
-          answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
-          total={sim.visibleQuestions.length}
-        />
+        <h1 className="mb-12 text-4xl font-semibold tracking-tight text-balance">{form.title}</h1>
         {summary.length > 0 ? (
           <div
             ref={summaryRef}
             tabIndex={-1}
             role="alert"
-            className="mb-8 rounded-[var(--sh-radius)] border-2 border-[color:var(--sh-error)] p-4 focus-visible:outline-none"
+            className="mb-10 border-l-2 border-[color:var(--sh-error)] py-1 pl-4 focus-visible:outline-none"
           >
             <p className="font-medium text-[color:var(--sh-error)]">
-              {summary.length === 1
-                ? "1 question needs your attention"
-                : `${summary.length} questions need your attention`}
+              {`${summary.length} ข้อที่ต้องตรวจสอบ`}
             </p>
             <ul className="mt-2 space-y-1">
               {summary.map((s) => (
@@ -392,7 +401,7 @@ export function FormRenderer({
                   <button
                     type="button"
                     onClick={() => goTo(s.id)}
-                    className={`min-h-11 text-left text-sm underline underline-offset-4 ${focusRing}`}
+                    className={`min-h-11 text-left text-base underline underline-offset-4 ${focusRing}`}
                   >
                     {s.title}: {s.message}
                   </button>
@@ -406,10 +415,10 @@ export function FormRenderer({
             {/* A lone section's title is noise to respondents; only label sections when there are several. */}
             <section
               aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
-              className="pb-4"
+              className="pb-2"
             >
               {form.sections.length > 1 ? (
-                <h2 id={`${uid}-${section.id}`} className="mt-4 mb-4 text-xl font-semibold">
+                <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
                   {section.title}
                 </h2>
               ) : null}
@@ -425,7 +434,7 @@ export function FormRenderer({
             disabled={submitting}
             className={`${primaryButton} mt-2 w-full @md:w-auto`}
           >
-            {submitting ? "Submitting…" : (submitLabel ?? "Submit")}
+            {submitting ? "กำลังส่ง…" : (submitLabel ?? "ส่งคำตอบ")}
           </button>
         ) : null}
       </form>

@@ -8,6 +8,7 @@ import {
   type SubmissionError,
 } from "@survey-harness/engine";
 
+import { publishWorkspace } from "../events";
 import type { Storage } from "../storage";
 import { loadVersionDocument } from "./responses";
 
@@ -261,5 +262,12 @@ export async function submitPartial(
     throw e;
   }
   await Promise.all(files.filter((f) => !used.has(f.id)).map((f) => storage.delete(f.storageKey)));
+  const form = await db.form.findUnique({
+    where: { id: partial.formId },
+    select: { workspaceId: true },
+  });
+  if (form) {
+    publishWorkspace(form.workspaceId, { type: "response_submitted", formId: partial.formId });
+  }
   return { ok: true, responseId };
 }

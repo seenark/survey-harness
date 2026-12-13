@@ -52,8 +52,11 @@ model Revision {
   authorClientId String?
   /// Human-readable author, e.g. the OAuth client name or the admin's name.
   authorLabel    String
-  summary        String
+  /// Array of `{ type, ids, detail? }`: what this Revision changed.
+  operations     Json
   createdAt      DateTime   @default(now())
+
+  activity ActivityEntry[]
 
   @@unique([formId, number])
   @@map("revision")
@@ -61,12 +64,14 @@ model Revision {
 
 /// An immutable, published snapshot of a Form.
 model Version {
-  id          String   @id @default(cuid())
-  formId      String
-  form        Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
-  number      Int
-  document    Json
-  publishedAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  formId         String
+  form           Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
+  number         Int
+  document       Json
+  /// Number of the Revision this Version was published from (0 when the Draft had none).
+  revisionNumber Int
+  publishedAt    DateTime @default(now())
 
   responses        Response[]
   partialResponses PartialResponse[]

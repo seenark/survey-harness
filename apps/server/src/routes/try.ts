@@ -71,7 +71,7 @@ export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
           workspaceId: s.workspaceId,
           formId: params.id,
           testCase: parsed.data,
-          activity: `saved test "${parsed.data.name}" from try mode`,
+          fromTry: true,
         });
         if (!result.ok) {
           return result.kind === "not_found"

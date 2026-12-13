@@ -27,8 +27,8 @@ export function themeStyle(form: Form): React.CSSProperties {
     "--sh-on-brand": contrastOn(t.brandColor),
     "--sh-text": t.textColor,
     "--sh-bg": t.background,
-    // Catppuccin red, light or dark variant depending on the background.
-    "--sh-error": lightBg ? "#d20f39" : "#f38ba8",
+    // Neutral error red, tuned to read on light or dark backgrounds.
+    "--sh-error": lightBg ? "#c0352b" : "#ff8f85",
     "--sh-surface": `color-mix(in srgb, ${t.textColor} ${lightBg ? 4 : 6}%, ${t.background})`,
     // Native controls (date picker, select, file input) follow the form's background, not the admin theme.
     colorScheme: lightBg ? "light" : "dark",

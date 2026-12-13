@@ -9,11 +9,15 @@ import {
 } from "@survey-harness/engine";
 import type { Database } from "@survey-harness/db";
 
-import { publish } from "../events";
+import { publish, publishWorkspace } from "../events";
+import { toActivity, type ActivityParams } from "./activity";
 
 export type Actor =
   | { kind: "ai"; clientId: string; label: string }
   | { kind: "admin"; label: string };
+
+/** One authoring change recorded on a Revision. */
+export type RevisionOperation = { type: string; ids: string[]; detail?: ActivityParams };
 
 export type FormRecord = {
   id: string;
@@ -59,10 +63,11 @@ export async function createForm(
       slug: newSlug(),
       title: input.title,
       draft: { create: { document } },
-      activity: { create: { kind: "form_created", message: `created form "${input.title}"` } },
+      activity: { create: { kind: "form_created", params: { title: input.title } } },
     },
     include: { draft: true },
   });
+  publishWorkspace(input.workspaceId, { type: "form_created", formId: form.id });
   return {
     id: form.id,
     slug: form.slug,
@@ -95,15 +100,32 @@ export async function getForm(
 export async function listForms(db: Database, workspaceId: string) {
   const forms = await db.form.findMany({
     where: { workspaceId },
-    include: { draft: { select: { updatedAt: true } } },
+    include: {
+      draft: { select: { updatedAt: true } },
+      versions: {
+        orderBy: { number: "desc" },
+        take: 1,
+        select: { number: true, revisionNumber: true },
+      },
+      revisions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
+      activity: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
+      _count: { select: { responses: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
-  return forms.map((f) => ({
-    id: f.id,
-    slug: f.slug,
-    title: f.title,
-    updatedAt: f.draft?.updatedAt ?? f.createdAt,
-  }));
+  return forms.map((f) => {
+    const live = f.versions[0] ?? null;
+    return {
+      id: f.id,
+      slug: f.slug,
+      title: f.title,
+      updatedAt: f.draft?.updatedAt ?? f.createdAt,
+      liveVersion: live?.number ?? null,
+      draftDiffers: !live || live.revisionNumber !== (f.revisions[0]?.number ?? 0),
+      responseCount: f._count.responses,
+      latestActivity: f.activity[0] ? toActivity(f.activity[0]) : null,
+    };
+  });
 }
 
 export type ApplyResult =
@@ -122,81 +144,59 @@ export type ApplyResult =
 const optionPath = (op: { questionId: string; optionValue?: string }) =>
   op.optionValue ? `${op.questionId}.options[${op.optionValue}]` : op.questionId;
 
-function describeOperation(op: Operation): { summary: string; activity: string } {
+/** What an Operation touched: stored on the Revision (`ids`, `detail`) and, as `detail`, on its activity entry. */
+function describeOperation(op: Operation): Required<RevisionOperation> {
+  const of = (ids: string[], detail: ActivityParams = {}): Required<RevisionOperation> => ({
+    type: op.type,
+    ids,
+    detail,
+  });
   switch (op.type) {
     case "add_question":
-      return {
-        summary: `Added question ${op.question.id} to ${op.parentId}`,
-        activity: `added ${op.question.id}`,
-      };
+      return of([op.question.id], { questionId: op.question.id, parentId: op.parentId });
     case "update_question":
-      return {
-        summary: `Updated ${op.questionId}: ${Object.keys(op.patch).join(", ") || "nothing"}`,
-        activity: `updated ${op.questionId}`,
-      };
+      return of([op.questionId], { questionId: op.questionId, fields: Object.keys(op.patch) });
     case "move":
-      return {
-        summary: `Moved ${op.questionId} to ${op.newParentId}${op.index === undefined ? "" : ` at position ${op.index}`}`,
-        activity: `moved ${op.questionId}`,
-      };
+      return of([op.questionId], {
+        questionId: op.questionId,
+        newParentId: op.newParentId,
+        ...(op.index === undefined ? {} : { index: op.index }),
+      });
     case "delete_question":
-      return {
-        summary: `Deleted ${op.questionId}${op.force ? " (force: removed Conditions that read it)" : ""}`,
-        activity: `deleted ${op.questionId}`,
-      };
+      return of([op.questionId], { questionId: op.questionId, force: Boolean(op.force) });
     case "rename_id":
-      return {
-        summary: `Renamed id ${op.from} to ${op.to}`,
-        activity: `renamed ${op.from} to ${op.to}`,
-      };
+      return of([op.to], { from: op.from, to: op.to });
     case "rename_option_value":
-      return {
-        summary: `Renamed option value ${op.from} to ${op.to} on ${op.questionId}`,
-        activity: `renamed option ${op.questionId}.${op.from} to ${op.to}`,
-      };
+      return of([op.questionId], { questionId: op.questionId, from: op.from, to: op.to });
     case "set_condition":
-      return {
-        summary: op.condition
-          ? `Set ${op.field} of ${optionPath(op)} to \`${op.condition}\``
-          : `Removed ${op.field} of ${optionPath(op)}`,
-        activity: op.condition
-          ? `set ${op.field} of ${optionPath(op)}`
-          : `removed ${op.field} of ${optionPath(op)}`,
-      };
+      return of([op.questionId], {
+        field: op.field,
+        path: optionPath(op),
+        set: Boolean(op.condition),
+      });
     case "set_theme":
-      return {
-        summary: `Changed theme: ${Object.keys(op.theme).join(", ") || "nothing"}`,
-        activity: "changed theme",
-      };
+      return of([], { fields: Object.keys(op.theme) });
     case "set_logo":
-      return {
-        summary: op.fileId ? `Set logo ${op.fileId}` : "Removed logo",
-        activity: op.fileId ? "set logo" : "removed logo",
-      };
+      return of([], { set: Boolean(op.fileId) });
     case "set_welcome":
-      return {
-        summary: op.welcome ? "Set welcome card" : "Removed welcome card",
-        activity: op.welcome ? "set welcome card" : "removed welcome card",
-      };
+      return of([], { set: Boolean(op.welcome) });
     case "set_ending":
-      return {
-        summary: op.ending ? "Set ending card" : "Removed ending card",
-        activity: op.ending ? "set ending card" : "removed ending card",
-      };
+      return of([], { set: Boolean(op.ending) });
     case "set_title":
-      return { summary: `Set title to "${op.title}"`, activity: `set title to "${op.title}"` };
+      return of([], { title: op.title });
   }
 }
 
 const issueKey = (i: Issue) => `${i.code}\u0000${JSON.stringify(i.location)}\u0000${i.message}`;
 
-/** One short activity line per newly appeared error/warning, e.g. `found condition gap at q_rating = 2`. */
-function describeIssue(issue: Issue): string {
+/** Activity params of a newly appeared issue: the engine's own params plus `at`, where it was found. */
+function issueParams(issue: Issue): ActivityParams {
   const gap = /^When (.+?), none of/.exec(issue.message);
-  if (issue.code === "condition_gap" && gap) return `found condition gap at ${gap[1]}`;
-  const what = issue.code.replaceAll("_", " ");
-  const at = issue.location.questionId ?? issue.location.sectionId;
-  return `found ${what}${at ? ` at ${at}` : ""}`;
+  const at =
+    issue.code === "condition_gap" && gap
+      ? gap[1]
+      : (issue.location.questionId ?? issue.location.sectionId);
+  return { ...issue.params, ...(at ? { at } : {}) };
 }
 
 /**
@@ -211,7 +211,7 @@ export async function applyDraftOperation(
   input: { workspaceId: string; formId: string; op: Operation; actor: Actor },
 ): Promise<ApplyResult> {
   const { workspaceId, formId, op, actor } = input;
-  const lines: string[] = [];
+  const lines: { kind: string; params: ActivityParams }[] = [];
   const result = await db.$transaction(async (tx): Promise<ApplyResult> => {
     const owned = await tx.form.findFirst({
       where: { id: formId, workspaceId },
@@ -236,9 +236,9 @@ export async function applyDraftOperation(
 
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
     const number = (last._max.number ?? 0) + 1;
-    const { summary, activity } = describeOperation(op);
+    const operation = describeOperation(op);
     await tx.draft.update({ where: { formId }, data: { document: applied.form } });
-    await tx.revision.create({
+    const revision = await tx.revision.create({
       data: {
         formId,
         number,
@@ -246,15 +246,16 @@ export async function applyDraftOperation(
         authorKind: actor.kind,
         authorClientId: actor.kind === "ai" ? actor.clientId : null,
         authorLabel: actor.label,
-        summary,
+        operations: [operation],
       },
     });
-    await tx.activityEntry.create({ data: { formId, kind: op.type, message: activity } });
-    lines.push(activity);
-    for (const issue of fresh) {
-      const message = describeIssue(issue);
-      await tx.activityEntry.create({ data: { formId, kind: issue.code, message } });
-      lines.push(message);
+    const entries = [
+      { kind: op.type, params: operation.detail },
+      ...fresh.map((issue) => ({ kind: issue.code, params: issueParams(issue) })),
+    ];
+    for (const entry of entries) {
+      await tx.activityEntry.create({ data: { formId, revisionId: revision.id, ...entry } });
+      lines.push(entry);
     }
     return {
       ok: true,
@@ -266,7 +267,8 @@ export async function applyDraftOperation(
   });
   if (result.ok) {
     publish(formId, { type: "draft_changed", revision: result.revision });
-    for (const message of lines) publish(formId, { type: "activity", message });
+    publishWorkspace(workspaceId, { type: "draft_changed", formId });
+    for (const line of lines) publish(formId, { type: "activity", ...line });
   }
   return result;
 }

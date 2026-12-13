@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
+import { renderActivity } from "./domain/activity";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -111,12 +112,15 @@ describe("MCP authoring tools", () => {
     const deleted = payload(await call("delete_question", { formId, questionId: "q_note" }));
     expect(deleted.tree).not.toContain("q_note");
 
-    const summaries = (
+    const operations = (
       await db.revision.findMany({ where: { formId }, orderBy: { number: "asc" } })
-    ).map((r) => r.summary);
-    expect(summaries.join("\n")).toContain("Moved q_note");
-    expect(summaries.join("\n")).toContain("Renamed id q_has_car to q_owns_car");
-    expect(summaries.join("\n")).not.toContain("Applied");
+    ).flatMap((r) => r.operations as { type: string; ids: string[]; detail: unknown }[]);
+    expect(operations).toContainEqual(expect.objectContaining({ type: "move", ids: ["q_note"] }));
+    expect(operations).toContainEqual({
+      type: "rename_id",
+      ids: ["q_owns_car"],
+      detail: { from: "q_has_car", to: "q_owns_car" },
+    });
   });
 
   test("refusals are tool errors with a suggested fix", async () => {
@@ -162,7 +166,9 @@ describe("MCP authoring tools", () => {
       question: choice("q_a", "A", ["x", "y"]),
     });
     const draft = await db.draft.findUniqueOrThrow({ where: { formId } });
-    await db.version.create({ data: { formId, number: 1, document: draft.document as object } });
+    await db.version.create({
+      data: { formId, number: 1, revisionNumber: 0, document: draft.document as object },
+    });
 
     const id = await call("rename_id", { formId, from: "q_a", to: "q_renamed" });
     expect(isError(id)).toBe(true);
@@ -214,12 +220,16 @@ describe("MCP authoring tools", () => {
     expect(gap.message).toContain("q_rating = 2");
     expect(gap.suggested_fix.description).toBeString();
 
-    const lines = (await db.activityEntry.findMany({ where: { formId } })).map((a) => a.message);
-    expect(lines).toContain("found condition gap at q_rating = 2");
+    const entries = await db.activityEntry.findMany({ where: { formId } });
+    expect(entries.map((a) => renderActivity(a.kind, a.params as any))).toContain(
+      "found condition gap at q_rating = 2",
+    );
+    const found = entries.find((a) => a.kind === "condition_gap");
+    expect(found?.revisionId).toBeString();
 
     // Unrelated later writes do not log the same gap again.
     await call("set_title", { formId, title: "Renamed" });
-    const after = (await db.activityEntry.findMany({ where: { formId } })).map((a) => a.message);
-    expect(after.filter((m) => m.startsWith("found condition gap")).length).toBe(1);
+    const after = await db.activityEntry.findMany({ where: { formId } });
+    expect(after.filter((a) => a.kind === "condition_gap").length).toBe(1);
   });
 });

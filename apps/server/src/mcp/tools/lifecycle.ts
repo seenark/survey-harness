@@ -40,7 +40,7 @@ export const lifecycleTools: ToolModule = (server, { db, baseUrl }) => {
       const previewUrl = `${baseUrl}/forms/${formId}/preview`;
       const blockers = result.publishable
         ? "No blockers: the Form is ready to publish."
-        : `Blockers to resolve first: ${result.blockers.join("; ")}.`;
+        : `Blockers to resolve first: ${result.blockers.map((b) => b.message).join("; ")}.`;
       return text(
         `The Form is NOT published. Publishing needs the admin's confirmation: ask them to open ${previewUrl} and press Publish there. ${blockers}`,
       );

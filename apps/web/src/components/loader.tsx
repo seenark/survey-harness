@@ -5,9 +5,9 @@ export default function Loader() {
     <div
       className="flex h-full items-center justify-center pt-8"
       role="status"
-      aria-label="Loading"
+      aria-label="กำลังโหลด"
     >
-      <Loader2 className="animate-spin text-muted-foreground" />
+      <Loader2 className="animate-spin text-muted-foreground motion-reduce:animate-none" />
     </div>
   );
 }

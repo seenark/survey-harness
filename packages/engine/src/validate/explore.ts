@@ -2,7 +2,7 @@ import type { Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import { compileCondition, evaluateCondition, walkExpr } from "../conditions";
 import { answerKind, type Answers, type AnswerValue, type Form, type Question } from "../schema";
 import { simulate, simulateWithHooks, type ConditionSite } from "../simulate";
-import type { Issue } from "./issue";
+import type { Issue, Params } from "./issue";
 import { optionsOf, type Model, type QInfo } from "./model";
 
 export const MAX_COMBINATIONS = 10_000;
@@ -83,7 +83,10 @@ function candidates(info: QInfo, lits: Literals | undefined): Candidate[] {
     }
     case "string": {
       if (opts) return [...opts.map((value) => ({ value, gap: true })), unset];
-      const strs = [...(lits?.strs ?? [])].map((value) => ({ value, gap: true }));
+      const strs = [...(lits?.strs ?? [])].map((value) => ({
+        value,
+        gap: true,
+      }));
       return [...strs, { value: OTHER_STRING, gap: false }, unset];
     }
   }
@@ -95,6 +98,14 @@ const show = (v: AnswerValue | undefined) =>
 function describeAnswers(answers: Answers, ids: readonly string[]): string {
   const parts = ids.map((id) => `${id} = ${show(answers[id] as AnswerValue | undefined)}`);
   return parts.length > 0 ? parts.join(", ") : "any answers";
+}
+
+/** The explored answers as parallel id/value lists ("unset" for an unanswered question). */
+function answerParams(answers: Answers, ids: readonly string[]): Params {
+  return {
+    answerIds: [...ids],
+    answerValues: ids.map((id) => show(answers[id] as AnswerValue | undefined)),
+  };
 }
 
 /** Enumerates the explored answer combinations (capped at MAX_COMBINATIONS), calling `visit` for each. */
@@ -189,6 +200,10 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       code: "question_never_visible",
       severity: "error",
       message: `${q.id} can never be shown: no combination of answers satisfies its show_if${q.show_if ? ` \`${q.show_if}\`` : ""}.`,
+      params: {
+        questionId: q.id,
+        ...(q.show_if !== undefined && { source: q.show_if }),
+      },
       location: { questionId: q.id, field: "show_if" },
       suggested_fix: {
         description: `Change the show_if of ${q.id} so some answers make it visible, or remove the question.`,
@@ -208,6 +223,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       code: "no_visible_options",
       severity: "error",
       message: `${i.q.id} has no visible option when ${describeAnswers(answers, [...refs])}.`,
+      params: { questionId: i.q.id, ...answerParams(answers, [...refs]) },
       location: { questionId: i.q.id, field: "options" },
       suggested_fix: {
         description: `Add an option to ${i.q.id} without a show_if (or one that covers this case), or loosen the option show_if Conditions.`,
@@ -226,7 +242,16 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       code: "required_but_hidden",
       severity: "warning",
       message: `${q.id} is ${q.required === true ? "required" : "required_if its Condition holds"} but can be hidden (e.g. when ${describeAnswers(answers, via ? conditionRefs(via) : [])}).`,
-      location: { questionId: q.id, field: q.required === true ? "required" : "required_if" },
+      params: {
+        questionId: q.id,
+        required: q.required === true,
+        ...(via !== undefined && { source: via }),
+        ...answerParams(answers, via ? conditionRefs(via) : []),
+      },
+      location: {
+        questionId: q.id,
+        field: q.required === true ? "required" : "required_if",
+      },
       suggested_fix: {
         description: via
           ? `Replace required: true with required_if: \`${via}\` so it is only required while visible.`
@@ -266,6 +291,12 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
           code: "condition_gap",
           severity: "warning",
           message: `When ${id} = ${show(c.value)}, none of ${group.map((q) => q.id).join(", ")} is visible, although they are for other values of ${id}.`,
+          params: {
+            questionId: id,
+            value: show(c.value),
+            questionIds: group.map((q) => q.id),
+            sources: group.map((q) => q.show_if!),
+          },
           location: { questionId: group[0]!.id, field: "show_if" },
           suggested_fix: {
             description: `Cover ${id} = ${show(c.value)}: widen one of the Conditions (${group.map((q) => `\`${q.show_if}\``).join(", ")}) or add a branch for it.`,
@@ -283,6 +314,14 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
         longestAnswers,
         vary.map((i) => i.q.id),
       )}.`,
+      params: {
+        count: longest,
+        limit: MAX_PATH_LENGTH,
+        ...answerParams(
+          longestAnswers,
+          vary.map((i) => i.q.id),
+        ),
+      },
       location: {},
       suggested_fix: {
         description: `Shorten the longest path: remove questions or hide some behind show_if Conditions so no respondent sees more than ${MAX_PATH_LENGTH}.`,
@@ -295,6 +334,11 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       code: "exploration_capped",
       severity: "suggestion",
       message: `Conditions reference ${vary.length} questions with ${total} answer combinations; only the first ${MAX_COMBINATIONS} were explored, so some problems may not be reported.`,
+      params: {
+        questionCount: vary.length,
+        combinations: total,
+        limit: MAX_COMBINATIONS,
+      },
       location: {},
       suggested_fix: {
         description:

@@ -95,7 +95,7 @@ describe("branding tools", () => {
     expect((await draft(formId)).theme).toMatchObject({
       brandColor: "#dc2626",
       roundness: "large",
-      textColor: "#4c4f69",
+      textColor: "#1c1c1e",
     });
 
     const low = payload(
