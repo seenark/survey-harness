@@ -193,6 +193,22 @@ describe("publish", () => {
     expect(pub.publicUrl).toBe(`${baseUrl}/f/${s.form.slug}`);
   });
 
+  test("publication.draftDiffers is true until published, false after, true after a new Revision", async () => {
+    const s = await setup();
+    await s.addTests();
+    const get = async () =>
+      (
+        (await (await s.call(`/api/forms/${s.form.id}/publication`)).json()) as {
+          draftDiffers: boolean;
+        }
+      ).draftDiffers;
+    expect(await get()).toBe(true);
+    expect((await s.publishForm()).status).toBe(200);
+    expect(await get()).toBe(false);
+    await s.add("s_main", { id: "q_extra", type: "text", title: "Extra" });
+    expect(await get()).toBe(true);
+  });
+
   test("cancel marks the pending request cancelled", async () => {
     const s = await setup();
     await db.pendingPublish.create({ data: { formId: s.form.id, requestedByLabel: "AI" } });

@@ -1,22 +1,24 @@
 import { Button, buttonVariants } from "@survey-harness/ui/components/button";
 import { Card } from "@survey-harness/ui/components/card";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@survey-harness/ui/components/empty";
-import { createFileRoute } from "@tanstack/react-router";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@survey-harness/ui/components/dropdown-menu";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Download, Inbox } from "lucide-react";
 import { useState } from "react";
 
+import { ResponseCards } from "@/components/responses/response-cards";
+import { ResponseSheet } from "@/components/responses/response-sheet";
 import {
   fetchResponsesPage,
   type ResponsesPage,
   type TableRow,
 } from "@/components/responses/responses-api";
 import { ResponsesTable } from "@/components/responses/responses-table";
+import { EmptyState, InlineError } from "@/components/states";
 import { NotFoundError } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/responses")({
@@ -39,6 +41,7 @@ function ResponsesPage() {
   const [total, setTotal] = useState(page.total);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   async function loadMore() {
     setLoading(true);
@@ -59,45 +62,51 @@ function ResponsesPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">{total} รายการ</p>
-        <div className="flex gap-2">
-          <a
-            href={`${base}/responses.csv`}
-            download
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
+        <p className="text-sm text-muted-foreground">{total} คำตอบ</p>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
             <Download aria-hidden />
-            ส่งออก CSV
-          </a>
-          <a
-            href={`${base}/responses.xlsx`}
-            download
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            <Download aria-hidden />
-            ส่งออก Excel
-          </a>
-        </div>
+            ส่งออก
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="bg-card">
+            <DropdownMenuItem render={<a href={`${base}/responses.csv`} download />}>
+              ดาวน์โหลด CSV
+            </DropdownMenuItem>
+            <DropdownMenuItem render={<a href={`${base}/responses.xlsx`} download />}>
+              ดาวน์โหลด Excel
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
 
       <main className="mt-6">
         {rows.length === 0 ? (
           <Card>
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Inbox />
-                </EmptyMedia>
-                <EmptyTitle>ยังไม่มีคำตอบ</EmptyTitle>
-                <EmptyDescription>เผยแพร่ฟอร์มแล้วแชร์ลิงก์ คำตอบจะมาแสดงที่นี่</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <EmptyState
+              icon={<Inbox />}
+              title="ยังไม่มีคำตอบ"
+              description="แชร์ลิงก์สาธารณะของฟอร์มเพื่อเริ่มรับคำตอบ"
+              action={
+                <Link
+                  to="/forms/$id/settings"
+                  params={{ id }}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  ไปที่ตั้งค่าเพื่อดูลิงก์
+                </Link>
+              }
+            />
           </Card>
         ) : (
           <>
-            <ResponsesTable formId={id} columns={columns} rows={rows} />
+            <div className="hidden md:block">
+              <ResponsesTable formId={id} columns={columns} rows={rows} onOpen={setOpenId} />
+            </div>
+            <div className="md:hidden">
+              <ResponseCards rows={rows} onOpen={setOpenId} />
+            </div>
             <div className="mt-4 flex flex-col items-center gap-2">
-              {error ? <p className="text-sm text-destructive">{error}</p> : null}
+              {error ? <InlineError message={error} onRetry={loadMore} /> : null}
               {rows.length < total ? (
                 <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
                   {loading ? "กำลังโหลด…" : "โหลดเพิ่ม"}
@@ -107,6 +116,7 @@ function ResponsesPage() {
           </>
         )}
       </main>
+      <ResponseSheet formId={id} responseId={openId} onClose={() => setOpenId(null)} />
     </div>
   );
 }

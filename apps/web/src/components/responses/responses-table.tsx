@@ -1,6 +1,12 @@
 import { Card } from "@survey-harness/ui/components/card";
 
-import { fileUrl, type TableCell, type TableColumn, type TableRow } from "./responses-api";
+import {
+  fileUrl,
+  formatSubmitted,
+  type TableCell,
+  type TableColumn,
+  type TableRow,
+} from "./responses-api";
 
 // The first two columns (Version, Submitted at) stay pinned while the rest scrolls sideways.
 const STICKY = [
@@ -18,6 +24,8 @@ function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
           href={fileUrl(formId, f.fileId)}
           target="_blank"
           rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
           className="text-primary underline-offset-4 hover:underline"
         >
           {f.filename}
@@ -27,21 +35,16 @@ function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
   );
 }
 
-function formatSubmitted(iso: string) {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
 export function ResponsesTable({
   formId,
   columns,
   rows,
+  onOpen,
 }: {
   formId: string;
   columns: TableColumn[];
   rows: TableRow[];
+  onOpen: (id: string) => void;
 }) {
   return (
     <Card className="gap-0 overflow-hidden p-0">
@@ -65,7 +68,12 @@ export function ResponsesTable({
             {rows.map((row) => (
               <tr
                 key={row.id}
-                className="group/row border-b transition-colors last:border-b-0 even:bg-muted/30 hover:bg-muted"
+                tabIndex={0}
+                onClick={() => onOpen(row.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onOpen(row.id);
+                }}
+                className="group/row cursor-pointer border-b transition-colors last:border-b-0 even:bg-muted/30 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
               >
                 {row.cells.map((cell, i) => (
                   <td

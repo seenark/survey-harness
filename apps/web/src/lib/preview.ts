@@ -18,6 +18,7 @@ export type Publication = {
   pending: { id: string; requestedByLabel: string; createdAt: string } | null;
   versions: { number: number; publishedAt: string }[];
   liveVersion: number | null;
+  draftDiffers: boolean;
   publicUrl: string;
 };
 export type ActivityEntry = {
@@ -74,8 +75,6 @@ export const resolveComment = (id: string, commentId: string) =>
     method: "POST",
     body: JSON.stringify({}),
   });
-export const revertRevision = (id: string, number: number) =>
-  request<{ revision: number }>(`${base(id)}/revisions/${number}/revert`, { method: "POST" });
 
 /** Ids of questions that are new or differ (own fields, not children) between two documents. */
 export function changedQuestionIds(prev: Form, next: Form): Set<string> {

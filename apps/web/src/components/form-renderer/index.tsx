@@ -26,6 +26,8 @@ export type FormRendererProps = {
   files?: FileMeta;
   removeFile?: RemoveFile;
   device?: "mobile" | "desktop";
+  /** Extra content rendered under each question (e.g. design-time notes); absent for respondents. */
+  renderQuestionExtras?: (q: Question) => React.ReactNode;
 };
 
 const focusRing =
@@ -158,6 +160,7 @@ type Ctx = {
   files: FileMeta | undefined;
   removeFile: RemoveFile | undefined;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
+  extras: ((q: Question) => React.ReactNode) | undefined;
 };
 
 function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; nested?: boolean }) {
@@ -217,6 +220,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
     <Reveal show={ctx.visible.has(q.id)}>
       <div
         data-qid={q.id}
+        id={`q-${q.id}`}
         className={
           nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--sh-border)] pb-10"
         }
@@ -238,6 +242,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
             {errorText}
           </div>
         )}
+        {ctx.extras?.(q)}
         {q.children && q.children.length > 0 ? (
           <div className="mt-8 ml-1 border-l border-[color:var(--sh-border)] pl-5 @md:ml-3 @md:pl-8">
             {q.children.map((child) => (
@@ -294,6 +299,7 @@ export function FormRenderer({
   files,
   removeFile,
   device,
+  renderQuestionExtras,
 }: FormRendererProps) {
   const uid = React.useId();
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
@@ -326,6 +332,7 @@ export function FormRenderer({
     files,
     removeFile,
     setAnswer,
+    extras: renderQuestionExtras,
   };
 
   const summaryRef = React.useRef<HTMLDivElement>(null);

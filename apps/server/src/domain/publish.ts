@@ -159,7 +159,10 @@ export async function getPublication(
     where: { id: input.formId, workspaceId: input.workspaceId },
     select: {
       slug: true,
-      versions: { orderBy: { number: "desc" }, select: { number: true, publishedAt: true } },
+      versions: {
+        orderBy: { number: "desc" },
+        select: { number: true, publishedAt: true, revisionNumber: true },
+      },
       pendingPublishes: {
         where: { status: "pending" },
         orderBy: { createdAt: "desc" },
@@ -169,10 +172,16 @@ export async function getPublication(
     },
   });
   if (!form) return null;
+  const latest = await db.revision.aggregate({
+    where: { formId: input.formId },
+    _max: { number: true },
+  });
+  const live = form.versions[0] ?? null;
   return {
     pending: form.pendingPublishes[0] ?? null,
     versions: form.versions.map((v) => ({ number: v.number, publishedAt: v.publishedAt })),
-    liveVersion: form.versions[0]?.number ?? null,
+    liveVersion: live?.number ?? null,
+    draftDiffers: live === null || (latest._max.number ?? 0) !== live.revisionNumber,
     publicUrl: `${input.baseUrl}/f/${form.slug}`,
   };
 }

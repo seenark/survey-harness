@@ -245,7 +245,15 @@ export function ReadinessSheet({
           );
         })}
 
-        {status?.publishable && justPublished === null ? (
+        {status?.publishable &&
+        justPublished === null &&
+        live !== null &&
+        !publication?.draftDiffers ? (
+          <p className="flex items-center gap-2">
+            <CheckCircle2Icon aria-hidden className="size-4 text-success" />
+            ฉบับร่างตรงกับ v{live} แล้ว ไม่มีอะไรใหม่ให้เผยแพร่
+          </p>
+        ) : status?.publishable && justPublished === null ? (
           <div className="space-y-2">
             <p className="flex items-center gap-2">
               <CheckCircle2Icon aria-hidden className="size-4 text-success" />
