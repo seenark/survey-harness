@@ -9,15 +9,26 @@ import {
 } from "@survey-harness/engine";
 import type { Database } from "@survey-harness/db";
 
+export type Blocker = {
+  code: "validation_errors" | "no_test_cases" | "failing_tests" | "uncovered_conditions";
+  params: { count: number; questionIds?: string[]; testCaseIds?: string[] };
+  /** English, for MCP clients. */
+  message: string;
+};
+
 export type DraftStatus = {
   document: Form;
   issues: Issue[];
   tests: RunTestsResult;
+  /** Test case id by name, for the results in `tests`. */
+  testCaseIds: Record<string, string>;
   /** No error-severity issue, at least one test, every test passing, every Condition covered. */
   publishable: boolean;
-  /** Human-readable reasons publishing is blocked; empty when publishable. */
-  blockers: string[];
+  /** Reasons publishing is blocked; empty when publishable. */
+  blockers: Blocker[];
 };
+
+const unique = (ids: (string | undefined)[]) => [...new Set(ids.filter((id) => id !== undefined))];
 
 /** Validation and test state of a Form's Draft. Used by the preview page, MCP tools and the publish gate. */
 export async function getDraftStatus(db: Database, formId: string): Promise<DraftStatus | null> {
@@ -34,15 +45,40 @@ export async function getDraftStatus(db: Database, formId: string): Promise<Draf
   );
   const issues = validate(document);
   const tests = runTests(document, testCases);
+  const testCaseIds = Object.fromEntries(rows.map((row) => [row.name, row.id]));
 
-  const blockers: string[] = [];
-  const errors = issues.filter((issue) => issue.severity === "error").length;
-  if (errors > 0) blockers.push(`${errors} validation error(s)`);
-  if (testCases.length === 0) blockers.push("no test cases");
-  const failing = tests.results.filter((result) => !result.passed).length;
-  if (failing > 0) blockers.push(`${failing} failing test(s)`);
-  if (tests.uncoveredConditions.length > 0) {
-    blockers.push(`${tests.uncoveredConditions.length} Condition(s) without a covering test`);
+  const blockers: Blocker[] = [];
+  const errors = issues.filter((issue) => issue.severity === "error");
+  if (errors.length > 0) {
+    blockers.push({
+      code: "validation_errors",
+      params: {
+        count: errors.length,
+        questionIds: unique(errors.map((issue) => issue.location.questionId)),
+      },
+      message: `${errors.length} validation error(s)`,
+    });
   }
-  return { document, issues, tests, publishable: blockers.length === 0, blockers };
+  if (testCases.length === 0) {
+    blockers.push({ code: "no_test_cases", params: { count: 0 }, message: "no test cases" });
+  }
+  const failing = tests.results.filter((result) => !result.passed);
+  if (failing.length > 0) {
+    blockers.push({
+      code: "failing_tests",
+      params: { count: failing.length, testCaseIds: failing.map((r) => testCaseIds[r.name]!) },
+      message: `${failing.length} failing test(s)`,
+    });
+  }
+  if (tests.uncoveredConditions.length > 0) {
+    blockers.push({
+      code: "uncovered_conditions",
+      params: {
+        count: tests.uncoveredConditions.length,
+        questionIds: unique(tests.uncoveredConditions.map((c) => c.questionId)),
+      },
+      message: `${tests.uncoveredConditions.length} Condition(s) without a covering test`,
+    });
+  }
+  return { document, issues, tests, testCaseIds, publishable: blockers.length === 0, blockers };
 }

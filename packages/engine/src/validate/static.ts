@@ -1,7 +1,7 @@
 import type { Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import { compileCondition } from "../conditions";
 import { answerKind } from "../schema";
-import type { Issue } from "./issue";
+import type { Issue, Params } from "./issue";
 import { nearest, optionsOf, type Model, type QInfo } from "./model";
 
 type Kind = "bool" | "string" | "number" | "list" | "map" | "null" | "unknown";
@@ -48,7 +48,12 @@ export function staticIssues(model: Model): StaticResult {
     }
     for (const o of optionsOf(q) ?? []) {
       if (o.show_if !== undefined) {
-        sites.push({ owner, source: o.show_if, field: "show_if", optionValue: o.value });
+        sites.push({
+          owner,
+          source: o.show_if,
+          field: "show_if",
+          optionValue: o.value,
+        });
       }
     }
     for (const site of sites) {
@@ -72,6 +77,7 @@ export function staticIssues(model: Model): StaticResult {
       code: "condition_cycle",
       severity: "error",
       message: `Conditions form a cycle: ${[...ids, ids[0]!].join(" -> ")}. None of these questions can be decided.`,
+      params: { questionIds: ids },
       location: { questionId: first.q.id },
       suggested_fix: {
         description: `Break the cycle by changing one of the Conditions of ${ids.join(", ")} so it only references questions that come earlier in the form.`,
@@ -92,7 +98,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
     field: site.field,
     ...(site.optionValue !== undefined && { optionValue: site.optionValue }),
   };
-  const err = (code: string, message: string, description: string) => {
+  const err = (code: Issue["code"], message: string, description: string, extra: Params) => {
     const key = `${code}|${message}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -100,6 +106,15 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
       code,
       severity: "error",
       message: `${where}, Condition \`${site.source}\`: ${message}`,
+      params: {
+        questionId: site.owner.q.id,
+        field: site.field,
+        source: site.source,
+        ...(site.optionValue !== undefined && {
+          optionValue: site.optionValue,
+        }),
+        ...extra,
+      },
       location,
       suggested_fix: { description },
     });
@@ -113,6 +128,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
       "condition_syntax",
       `syntax error${at}: ${message.trim()}`,
       `Rewrite the Condition so it parses${at}. Allowed: ${ALLOWED}.`,
+      { line, column, detail: message.trim() },
     );
     return out;
   }
@@ -131,6 +147,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
         near
           ? `Replace "${name}" with "${near}" (or add a question with id "${name}").`
           : `Reference an existing question id, or add a question with id "${name}".`,
+        { name, ...(near !== undefined && { nearest: near }) },
       );
       return UNKNOWN;
     }
@@ -140,25 +157,28 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
         "condition_self_reference",
         `"${name}" is the question this Condition belongs to`,
         `Remove the reference to "${name}"; a question cannot depend on its own answer.`,
+        { name, relation: "self" },
       );
     } else if (target.ancestors.includes(site.owner.q.id)) {
       err(
         "condition_self_reference",
         `"${name}" is a descendant of ${site.owner.q.id}, which is only visible after ${site.owner.q.id} is answered`,
         `Reference a question that comes before ${site.owner.q.id} instead of "${name}".`,
+        { name, relation: "descendant" },
       );
     } else if (target.index > site.owner.index) {
       err(
         "condition_forward_reference",
         `"${name}" comes later in the form than ${site.owner.q.id}, so it is not answered yet when this Condition is evaluated`,
         `Move "${name}" before ${site.owner.q.id}, or reference a question that comes earlier.`,
+        { name },
       );
     }
     return { k: answerKind(target.q), q: target };
   };
 
-  const mismatch = (message: string, description: string) =>
-    err("condition_type_mismatch", message, description);
+  const mismatch = (message: string, description: string, params: Params) =>
+    err("condition_type_mismatch", message, description, params);
 
   const checkOption = (idSide: T, litSide: T) => {
     if (!idSide.q || litSide.lit === undefined) return;
@@ -173,16 +193,32 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
       near
         ? `Replace '${litSide.lit}' with '${near}'.`
         : `Use one of the option values of ${idSide.q.q.id}: ${values.join(", ")}.`,
+      {
+        value: litSide.lit,
+        targetQuestionId: idSide.q.q.id,
+        options: values,
+        ...(near !== undefined && { nearest: near }),
+      },
     );
   };
 
   const describe = (t: T) => (t.q ? `${t.q.q.id} (${t.k})` : t.k);
+
+  const tp = (side: "left" | "right", t: T): Params => ({
+    [`${side}Type`]: t.k,
+    ...(t.q && { [`${side}QuestionId`]: t.q.q.id }),
+  });
 
   const expectBool = (t: T, what: string) => {
     if (t.k !== "unknown" && t.k !== "bool") {
       mismatch(
         `${what} needs a true/false value but got ${describe(t)}`,
         `Compare it first, e.g. ${t.q ? `${t.q.q.id} == '...'` : "a comparison"}, or use has(${t.q?.q.id ?? "q_id"}).`,
+        {
+          reason: "needs_bool",
+          operator: what.replaceAll("`", ""),
+          ...tp("left", t),
+        },
       );
     }
   };
@@ -208,6 +244,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
               "condition_unsupported",
               `this kind of literal is not allowed`,
               `Use only string, number or true/false literals. Allowed: ${ALLOWED}.`,
+              { construct: "literal" },
             );
             return UNKNOWN;
         }
@@ -224,6 +261,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
             "condition_unsupported",
             `method call .${fn}() is not allowed`,
             `Remove the call. Allowed: ${ALLOWED}.`,
+            { construct: "method", name: fn },
           );
           args.forEach(check);
           return UNKNOWN;
@@ -248,6 +286,11 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
                 id
                   ? `Use \`'value' in ${id}\` to test whether ${id} contains a value, or has(${id}) to test that it is answered.`
                   : "Use `in` to test list membership.",
+                {
+                  reason: "list_compare",
+                  op,
+                  ...(id !== undefined && { listQuestionId: id }),
+                },
               );
             } else if (
               a.k !== "unknown" &&
@@ -259,6 +302,12 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
               mismatch(
                 `cannot compare ${describe(a)} ${op} ${describe(b)}`,
                 `Compare values of the same kind: ${a.q ? `${a.q.q.id} is a ${a.k}` : `left side is a ${a.k}`}, ${b.q ? `${b.q.q.id} is a ${b.k}` : `right side is a ${b.k}`}.`,
+                {
+                  reason: "kind_mismatch",
+                  op,
+                  ...tp("left", a),
+                  ...tp("right", b),
+                },
               );
             } else {
               checkOption(a, b);
@@ -277,6 +326,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
                 mismatch(
                   `${op} cannot order ${describe(t)}`,
                   `Use ${op} only between two numbers or two strings.`,
+                  { reason: "not_orderable", op, ...tp("left", t) },
                 );
               }
             }
@@ -288,6 +338,12 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
               mismatch(
                 `cannot compare ${describe(a)} ${op} ${describe(b)}`,
                 `Compare numbers with numbers (e.g. ${op === "<" ? "< 3" : `${op} 3`}) and strings with strings.`,
+                {
+                  reason: "kind_mismatch",
+                  op,
+                  ...tp("left", a),
+                  ...tp("right", b),
+                },
               );
             }
             return { k: "bool" };
@@ -300,6 +356,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
                 b.q
                   ? `Use == instead (${b.q.q.id} == '...'), or put the values in a list: ${a.q?.q.id ?? "q_id"} in ['a', 'b'].`
                   : "Write the right side as a list, e.g. ['a', 'b'], or a multi-answer question id.",
+                { reason: "in_not_list", ...tp("right", b) },
               );
             } else if (b.elems) {
               for (const e of b.elems) {
@@ -307,6 +364,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
                   mismatch(
                     `cannot test ${describe(a)} against a ${e.k} in the list`,
                     `Use list entries of the same kind as ${describe(a)}.`,
+                    { reason: "in_list_elem", ...tp("left", a), elemType: e.k },
                   );
                   break;
                 }
@@ -319,6 +377,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
               mismatch(
                 `\`in\` cannot test a list (${describe(a)}) for membership`,
                 "Put a single value on the left side of `in`.",
+                { reason: "in_list_lhs", ...tp("left", a) },
               );
             }
             return { k: "bool" };
@@ -330,6 +389,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
                 "condition_unsupported",
                 "has() only accepts a single question id",
                 "Write has(q_some_id).",
+                { construct: "has_args" },
               );
               args.forEach(check);
             } else {
@@ -343,6 +403,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
               "condition_unsupported",
               `\`${name}\` is not allowed (no function calls, macros, arithmetic or ternaries)`,
               `Rewrite using only ${ALLOWED}.`,
+              { construct: "function", name },
             );
             args.forEach(check);
             return UNKNOWN;
@@ -354,6 +415,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
           "condition_unsupported",
           "field access is not allowed",
           `Reference the question id directly. Allowed: ${ALLOWED}.`,
+          { construct: "field_access" },
         );
         if (kind.value.operand) check(kind.value.operand);
         return UNKNOWN;
@@ -362,6 +424,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
           "condition_unsupported",
           "this construct (comprehension, map or message literal) is not allowed",
           `Rewrite using only ${ALLOWED}.`,
+          { construct: "other" },
         );
         return UNKNOWN;
     }
@@ -372,6 +435,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
     mismatch(
       `the Condition must evaluate to true/false but is ${describe(root)}`,
       "Turn it into a comparison or has() test.",
+      { reason: "root_not_bool", ...tp("left", root) },
     );
   }
   return out;

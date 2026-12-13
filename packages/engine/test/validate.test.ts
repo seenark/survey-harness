@@ -1,9 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { parseForm, validate, type Form, type Issue } from "../src/index";
+import { ISSUE_CODES, parseForm, validate, type Form, type Issue } from "../src/index";
 import { carServiceForm } from "./fixtures/car-service";
 
-const text = (id: string, extra: object = {}) => ({ id, type: "text", title: id, ...extra });
-const num = (id: string, extra: object = {}) => ({ id, type: "number", title: id, ...extra });
+const text = (id: string, extra: object = {}) => ({
+  id,
+  type: "text",
+  title: id,
+  ...extra,
+});
+const num = (id: string, extra: object = {}) => ({
+  id,
+  type: "number",
+  title: id,
+  ...extra,
+});
 const choice = (id: string, values: string[], extra: object = {}) => ({
   id,
   type: "single_choice",
@@ -156,7 +166,11 @@ describe("validate layer 1", () => {
       }),
     );
     const i = find(issues, "condition_unknown_question");
-    expect(i?.location).toEqual({ questionId: "q_svc", optionValue: "a", field: "show_if" });
+    expect(i?.location).toEqual({
+      questionId: "q_svc",
+      optionValue: "a",
+      field: "show_if",
+    });
   });
 });
 
@@ -216,7 +230,10 @@ describe("validate layer 2", () => {
     expect(codes(validate(mirrored))).not.toContain("required_but_hidden");
     const wider = form(
       choice("q_fuel", ["ev", "petrol"]),
-      text("q_t", { required_if: "q_fuel == 'petrol'", show_if: "q_fuel == 'ev'" }),
+      text("q_t", {
+        required_if: "q_fuel == 'petrol'",
+        show_if: "q_fuel == 'ev'",
+      }),
     );
     expect(codes(validate(wider))).toContain("required_but_hidden");
   });
@@ -228,7 +245,12 @@ describe("validate layer 2", () => {
     const kids = broken.sections[1]!.questions[0]!.children!;
     kids[0]!.show_if = "q_rating < 2";
     kids[0]!.required_if = "q_rating < 2";
-    kids.push({ id: "q_praise", type: "text", title: "What went well?", show_if: "q_rating >= 3" });
+    kids.push({
+      id: "q_praise",
+      type: "text",
+      title: "What went well?",
+      show_if: "q_rating >= 3",
+    });
     const r = parseForm(broken);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     const gaps = validate(r.form).filter((i) => i.code === "condition_gap");
@@ -279,5 +301,73 @@ describe("validate layer 2", () => {
       text("q_u", { show_if: "q_x" }),
     );
     expect(validate(f)).toEqual(validate(f));
+  });
+});
+
+describe("validate: params", () => {
+  test("carry the values the message is built from", () => {
+    const syntax = find(
+      validate(form(num("q_a"), text("q_b", { show_if: "q_a ==" }))),
+      "condition_syntax",
+    );
+    expect(syntax?.params).toMatchObject({
+      questionId: "q_b",
+      field: "show_if",
+      source: "q_a ==",
+    });
+    expect(typeof syntax?.params.line).toBe("number");
+
+    const unknownQ = find(
+      validate(form(num("q_rating"), text("q_b", { show_if: "q_ratng < 2" }))),
+      "condition_unknown_question",
+    );
+    expect(unknownQ?.params).toMatchObject({
+      name: "q_ratng",
+      nearest: "q_rating",
+    });
+
+    const unknownOpt = find(
+      validate(form(choice("q_c", ["red", "blue"]), text("q_t", { show_if: "q_c == 'rde'" }))),
+      "condition_unknown_option",
+    );
+    expect(unknownOpt?.params).toMatchObject({
+      value: "rde",
+      targetQuestionId: "q_c",
+      options: ["red", "blue"],
+      nearest: "red",
+    });
+
+    const cycle = find(
+      validate(form(text("q_a", { show_if: "has(q_b)" }), text("q_b", { show_if: "has(q_a)" }))),
+      "condition_cycle",
+    );
+    expect(cycle?.params).toEqual({ questionIds: ["q_a", "q_b"] });
+
+    const never = find(
+      validate(form(num("q_n"), text("q_t", { show_if: "q_n < 2 && q_n > 5" }))),
+      "question_never_visible",
+    );
+    expect(never?.params).toEqual({
+      questionId: "q_t",
+      source: "q_n < 2 && q_n > 5",
+    });
+  });
+
+  test("every produced issue has params and a known code", () => {
+    const issues = validate(
+      form(
+        text("q_a", { show_if: "q_x ==" }),
+        text("q_b", { show_if: "q_zz == 1" }),
+        text("q_c", { show_if: "q_c == 'x'" }),
+        num("q_n"),
+        text("q_t", { show_if: "q_n < 2 && q_n > 5" }),
+        text("q_m", { show_if: "q_n == 'a'" }),
+      ),
+    );
+    expect(issues.length).toBeGreaterThan(3);
+    for (const i of issues) {
+      expect(ISSUE_CODES).toContain(i.code);
+      expect(Object.keys(i.params).length).toBeGreaterThan(0);
+    }
   });
 });

@@ -88,7 +88,6 @@ export async function createComment(
       message: `No question "${input.questionId}" in this Form.`,
     };
   }
-  const where = input.questionId ? ` on ${input.questionId}` : "";
   const row = await db.comment.create({
     data: {
       formId: input.formId,
@@ -101,8 +100,8 @@ export async function createComment(
   await db.activityEntry.create({
     data: {
       formId: input.formId,
-      kind: "comment",
-      message: input.kind === "wrong_path" ? "path marked wrong" : `comment added${where}`,
+      kind: input.kind,
+      params: input.kind === "comment" && input.questionId ? { questionId: input.questionId } : {},
     },
   });
   publish(input.formId, { type: "comments_changed" });
@@ -129,7 +128,7 @@ export async function resolveComment(
     data: {
       formId: input.formId,
       kind: "comment_resolved",
-      message: `resolved comment${existing.questionId ? ` on ${existing.questionId}` : ""}`,
+      params: existing.questionId ? { questionId: existing.questionId } : {},
     },
   });
   publish(input.formId, { type: "comments_changed" });

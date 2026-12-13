@@ -8,7 +8,7 @@ export type FormEvent =
   | { type: "tests_changed" }
   | { type: "comments_changed" }
   | { type: "publish_changed"; status: "pending" | "confirmed" | "cancelled"; version?: number }
-  | { type: "activity"; message: string };
+  | { type: "activity"; kind: string; params: Record<string, unknown> };
 
 type Listener = (event: FormEvent) => void;
 

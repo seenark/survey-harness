@@ -5,12 +5,12 @@ import { useEffect, useState } from "react";
 
 const NEXT = { system: "light", light: "dark", dark: "system" } as const;
 const LABEL = {
-  system: "Theme: system",
-  light: "Theme: Latte (light)",
-  dark: "Theme: Mocha (dark)",
+  system: "ธีม: ตามระบบ",
+  light: "ธีม: สว่าง",
+  dark: "ธีม: มืด",
 };
 
-/** Cycles system → Latte → Mocha. */
+/** Cycles system → light → dark. */
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -23,7 +23,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      aria-label={`${LABEL[current]}. Switch theme`}
+      aria-label={`${LABEL[current]}. เปลี่ยนธีม`}
       title={LABEL[current]}
       onClick={() => setTheme(NEXT[current])}
     >

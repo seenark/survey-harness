@@ -26,8 +26,8 @@ export type FieldProps<Q extends Question = Question> = {
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-export const inputClass = `block min-h-11 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-base placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
-const chipClass = `flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-base transition-colors hover:border-[color:var(--sh-brand)] has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
+export const inputClass = `block min-h-12 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
+const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--sh-brand)] has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
 const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
 const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--sh-brand)] disabled:opacity-40 ${focusRing}`;
 
@@ -127,7 +127,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
       onClick={onClick}
       className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--sh-muted)] underline underline-offset-4"
     >
-      Clear selection
+      ล้างตัวเลือก
     </button>
   );
 }
@@ -166,12 +166,12 @@ function MultiChoice({ q, id, value, onChange, options }: FieldProps<Of<"multi_c
   const hint =
     lo !== undefined && hi !== undefined
       ? lo === hi
-        ? `Select ${lo}`
-        : `Select ${lo} to ${hi}`
+        ? `เลือก ${lo} ข้อ`
+        : `เลือก ${lo} ถึง ${hi} ข้อ`
       : lo !== undefined
-        ? `Select at least ${lo}`
+        ? `เลือกอย่างน้อย ${lo} ข้อ`
         : hi !== undefined
-          ? `Select up to ${hi}`
+          ? `เลือกได้สูงสุด ${hi} ข้อ`
           : null;
   return (
     <div>
@@ -209,7 +209,7 @@ function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldP
         className={`${inputClass} cursor-pointer appearance-none pr-10`}
         onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
       >
-        <option value="">Select…</option>
+        <option value="">เลือก…</option>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -260,7 +260,7 @@ function Scale({
                 name={name}
                 className="peer sr-only"
                 checked={selected}
-                aria-label={stars ? `${n} of ${to}` : String(n)}
+                aria-label={stars ? `${n} จาก ${to}` : String(n)}
                 onChange={() => onChange(n)}
               />
               {stars ? (
@@ -320,7 +320,7 @@ function Nps({ q, id, value, onChange }: FieldProps) {
       value={asNumber(value)}
       onChange={onChange}
       required={q.required === true}
-      labels={["Not at all likely", "Extremely likely"]}
+      labels={["ไม่แนะนำเลย", "แนะนำอย่างยิ่ง"]}
     />
   );
 }
@@ -413,7 +413,7 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
   return (
     <div>
       <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--sh-muted)]">
-        Use the arrows to put the options in your order, most preferred first.
+        ใช้ปุ่มลูกศรเรียงตัวเลือกตามลำดับของคุณ โดยให้ข้อที่ชอบที่สุดอยู่บนสุด
       </p>
       <ol className="space-y-2" aria-describedby={`${id}-hint`}>
         {order.map((v, i) => (
@@ -424,13 +424,13 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
             <span aria-hidden className="w-5 text-sm text-[color:var(--sh-muted)]">
               {i + 1}.
             </span>
-            <span className="min-w-0 flex-1 text-base">{labelOf.get(v)}</span>
+            <span className="min-w-0 flex-1 text-lg">{labelOf.get(v)}</span>
             <button
               type="button"
               className={smallButton}
               disabled={i === 0}
               onClick={() => move(i, -1)}
-              aria-label={`Move ${labelOf.get(v)} up`}
+              aria-label={`เลื่อน ${labelOf.get(v)} ขึ้น`}
             >
               ↑
             </button>
@@ -439,7 +439,7 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
               className={smallButton}
               disabled={i === order.length - 1}
               onClick={() => move(i, 1)}
-              aria-label={`Move ${labelOf.get(v)} down`}
+              aria-label={`เลื่อน ${labelOf.get(v)} ลง`}
             >
               ↓
             </button>
@@ -448,7 +448,7 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
       </ol>
       {answered ? null : (
         <button type="button" className={`${smallButton} mt-2`} onClick={() => onChange(order)}>
-          Keep this order
+          ใช้ลำดับนี้
         </button>
       )}
     </div>

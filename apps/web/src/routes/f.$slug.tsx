@@ -1,5 +1,6 @@
 import type { Answers, Form } from "@survey-harness/engine";
 import { createFileRoute } from "@tanstack/react-router";
+import { AnimatePresence, motion, useDragControls, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
@@ -27,16 +28,16 @@ export const Route = createFileRoute("/f/$slug")({
     const notFound = error instanceof PublicNotFoundError;
     return (
       <Notice
-        title={notFound ? "This form is not available" : "Could not load the form"}
+        title={notFound ? "ไม่พบแบบฟอร์มนี้" : "โหลดแบบฟอร์มไม่สำเร็จ"}
         body={
           notFound
-            ? "It may have been closed or unpublished, or the link may be wrong. Check the link or ask the person who sent it."
-            : "Please check your connection and try again in a moment."
+            ? "แบบฟอร์มอาจถูกปิดรับคำตอบหรือยกเลิกการเผยแพร่ หรือลิงก์อาจไม่ถูกต้อง โปรดตรวจสอบลิงก์หรือสอบถามผู้ที่ส่งให้คุณ"
+            : "โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง"
         }
         action={
           notFound ? null : (
             <button type="button" onClick={() => window.location.reload()} className={quietButton}>
-              Reload page
+              โหลดหน้านี้ใหม่
             </button>
           )
         }
@@ -53,13 +54,88 @@ const SAVE_DELAY_MS = 800;
 const tokenKey = (slug: string) => `sh:partial:${slug}`;
 
 const quietButton =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
 
 function PoweredBy() {
   return (
     <p className="pb-8 text-center text-xs text-[color:var(--sh-muted)]">
-      Powered by Survey Harness
+      ขับเคลื่อนโดย Survey Harness
     </p>
+  );
+}
+
+/** Bottom sheet: backdrop tap, Escape, or dragging the handle down dismisses it. */
+function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+}) {
+  const reduce = useReducedMotion();
+  const controls = useDragControls();
+  const panel = useRef<HTMLDivElement>(null);
+  const transition = reduce
+    ? { duration: 0 }
+    : { type: "spring" as const, duration: 0.4, bounce: 0 };
+
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  return (
+    <AnimatePresence>
+      {open ? (
+        <div className="fixed inset-0 z-30 flex items-end justify-center">
+          <motion.div
+            aria-hidden
+            className="absolute inset-0 bg-black/40"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduce ? { duration: 0 } : { duration: 0.2 }}
+            onClick={onClose}
+          />
+          <motion.div
+            ref={panel}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            tabIndex={-1}
+            className="relative w-full max-w-xl rounded-t-3xl bg-[var(--sh-bg)] px-5 pb-8 shadow-2xl focus-visible:outline-none"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={transition}
+            drag="y"
+            dragListener={false}
+            dragControls={controls}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.6 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 100 || info.velocity.y > 500) onClose();
+            }}
+          >
+            <div
+              className="flex h-11 cursor-grab touch-none items-center justify-center"
+              onPointerDown={(e) => controls.start(e)}
+            >
+              <span aria-hidden className="h-1 w-10 rounded-full bg-[var(--sh-border)]" />
+            </div>
+            <h2 className="text-2xl font-semibold">{title}</h2>
+            {children}
+          </motion.div>
+        </div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
@@ -68,9 +144,9 @@ function Notice({ title, body, action }: { title: string; body: string; action?:
   return (
     <div className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight text-balance">{title}</h1>
-        <p className="mt-3 text-base text-[color:var(--sh-muted)]">{body}</p>
-        {action ? <div className="mt-6">{action}</div> : null}
+        <h1 className="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
+        <p className="mt-4 max-w-prose text-lg text-[color:var(--sh-muted)]">{body}</p>
+        {action ? <div className="mt-8">{action}</div> : null}
       </main>
       <PoweredBy />
     </div>
@@ -91,6 +167,9 @@ function PublicFormPage() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [resumeLink, setResumeLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const laterButton = useRef<HTMLButtonElement>(null);
   const [files, setFiles] = useState<FileMeta>({});
 
   const token = useRef<string | null>(null);
@@ -246,13 +325,21 @@ function PublicFormPage() {
     });
   }
 
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    laterButton.current?.focus();
+  }, []);
+
   async function showResumeLink() {
+    setSheetOpen(true);
+    setSheetError(null);
+    setResumeLink(null);
     try {
       await flush();
       setResumeLink(`${window.location.origin}/f/${slug}?resume=${await ensureToken()}`);
       setCopied(false);
     } catch {
-      setFailure("Could not save your answers. Please check your connection and try again.");
+      setSheetError("บันทึกคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง");
     }
   }
 
@@ -282,7 +369,7 @@ function PublicFormPage() {
         forget();
         setExpired(true);
       } else {
-        setFailure("Could not submit. Please check your connection and try again.");
+        setFailure("ส่งคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง");
       }
     } finally {
       setSubmitting(false);
@@ -296,15 +383,15 @@ function PublicFormPage() {
   if (expired) {
     return (
       <Notice
-        title="Your saved answers expired"
-        body="Saved answers are kept for 30 days. Please start again."
+        title="คำตอบที่บันทึกไว้หมดอายุแล้ว"
+        body="คำตอบที่บันทึกไว้จะเก็บไว้ 30 วัน โปรดเริ่มกรอกใหม่อีกครั้ง"
         action={
           <button
             type="button"
             onClick={startFresh}
-            className="inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-base font-medium text-[color:var(--sh-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2"
+            className="inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-lg font-medium text-[color:var(--sh-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2"
           >
-            Start again
+            เริ่มใหม่
           </button>
         }
       />
@@ -331,15 +418,20 @@ function PublicFormPage() {
               files={files}
               removeFile={removeFile}
             />
-            <div className="mx-auto w-full max-w-2xl px-4 pb-12 @md:px-6">
+            <div className="mx-auto w-full max-w-2xl px-5 pb-16 @md:px-8">
               {failure ? (
-                <p role="alert" className="mb-4 text-sm text-[color:var(--sh-error)]">
+                <p role="alert" className="mb-4 text-base text-[color:var(--sh-error)]">
                   {failure}
                 </p>
               ) : null}
               <div className="flex flex-wrap items-center gap-4">
-                <button type="button" onClick={() => void showResumeLink()} className={quietButton}>
-                  Continue later
+                <button
+                  ref={laterButton}
+                  type="button"
+                  onClick={() => void showResumeLink()}
+                  className={quietButton}
+                >
+                  ทำต่อภายหลัง
                 </button>
                 <span
                   role="status"
@@ -347,35 +439,45 @@ function PublicFormPage() {
                   className="text-sm text-[color:var(--sh-muted)]"
                 >
                   {saveState === "saving"
-                    ? "Saving…"
+                    ? "กำลังบันทึก…"
                     : saveState === "saved"
-                      ? "Saved"
+                      ? "บันทึกแล้ว"
                       : saveState === "error"
-                        ? "Could not save"
+                        ? "บันทึกไม่สำเร็จ"
                         : ""}
                 </span>
               </div>
-              {resumeLink ? (
-                <div className="mt-4 space-y-2">
-                  <p className="text-sm text-[color:var(--sh-muted)]">
-                    Your answers are saved for 30 days. Open this link to pick up where you left
-                    off. Anyone with the link can see your answers, so keep it private.
+            </div>
+            <Sheet open={sheetOpen} onClose={closeSheet} title="ทำต่อภายหลัง">
+              {sheetError ? (
+                <p role="alert" className="mt-3 text-base text-[color:var(--sh-error)]">
+                  {sheetError}
+                </p>
+              ) : resumeLink ? (
+                <div className="mt-3 space-y-4">
+                  <p className="text-base text-[color:var(--sh-muted)]">
+                    คำตอบของคุณถูกบันทึกไว้ 30 วัน เปิดลิงก์นี้เพื่อทำต่อจากเดิม ทุกคนที่มีลิงก์จะเห็นคำตอบของคุณได้
+                    โปรดเก็บลิงก์ไว้เป็นความลับ
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <input
                       readOnly
                       value={resumeLink}
-                      aria-label="Link to continue later"
+                      aria-label="ลิงก์สำหรับทำต่อภายหลัง"
                       onFocus={(e) => e.currentTarget.select()}
-                      className="min-h-11 min-w-0 flex-1 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 text-sm"
+                      className="min-h-12 min-w-0 flex-1 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 text-base"
                     />
                     <button type="button" onClick={() => void copyLink()} className={quietButton}>
-                      {copied ? "Copied" : "Copy link"}
+                      {copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์"}
                     </button>
                   </div>
                 </div>
-              ) : null}
-            </div>
+              ) : (
+                <p role="status" className="mt-3 text-base text-[color:var(--sh-muted)]">
+                  กำลังบันทึก…
+                </p>
+              )}
+            </Sheet>
           </>
         )}
       </div>

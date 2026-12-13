@@ -4,7 +4,8 @@ import { Elysia, t } from "elysia";
 
 import { createComment, listComments, resolveComment } from "../domain/comments";
 import { getForm, listForms } from "../domain/forms";
-import { getRevision, listRevisions, revertToRevision } from "../domain/revisions";
+import { toActivity } from "../domain/activity";
+import { getRevision, listHistory, listRevisions, revertToRevision } from "../domain/revisions";
 import { getDraftStatus } from "../domain/status";
 import { subscribe, type FormEvent } from "../events";
 import type { SessionWorkspace } from "../session";
@@ -110,8 +111,20 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       if ("error" in s) return s.error;
       const status = await getDraftStatus(db, params.id);
       if (!status) return notFound();
-      const { document: _document, ...rest } = status;
-      return rest;
+      return {
+        publishable: status.publishable,
+        blockers: status.blockers,
+        issues: status.issues,
+        tests: {
+          results: status.tests.results.map((r) => ({
+            id: status.testCaseIds[r.name],
+            name: r.name,
+            passed: r.passed,
+            diff: r.diff,
+          })),
+          uncoveredConditions: status.tests.uncoveredConditions,
+        },
+      };
     })
     .get(
       "/api/forms/:id/activity",
@@ -123,14 +136,7 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: query.limit,
         });
-        return {
-          entries: entries.map((e) => ({
-            id: e.id,
-            kind: e.kind,
-            message: e.message,
-            createdAt: e.createdAt,
-          })),
-        };
+        return { entries: entries.map(toActivity) };
       },
       {
         query: t.Object({
@@ -187,6 +193,11 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       },
       { body: t.Optional(t.Object({ resolution: t.Optional(t.String({ maxLength: 4000 })) })) },
     )
+    .get("/api/forms/:id/history", async ({ request, params }) => {
+      const s = await scoped(request, params.id);
+      if ("error" in s) return s.error;
+      return { items: await listHistory(db, params.id) };
+    })
     .get("/api/forms/:id/revisions", async ({ request, params }) => {
       const s = await scoped(request, params.id);
       if ("error" in s) return s.error;

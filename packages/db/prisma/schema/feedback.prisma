@@ -48,9 +48,13 @@ model ActivityEntry {
   id        String   @id @default(cuid())
   formId    String
   form      Form     @relation(fields: [formId], references: [id], onDelete: Cascade)
-  message   String
-  kind      String
-  createdAt DateTime @default(now())
+  /// Machine code; the English line is rendered from kind + params.
+  kind       String
+  params     Json     @default("{}")
+  /// The Revision this entry produced, when it came from a Draft write.
+  revisionId String?
+  revision   Revision? @relation(fields: [revisionId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
 
   @@index([formId, createdAt])
   @@map("activityEntry")

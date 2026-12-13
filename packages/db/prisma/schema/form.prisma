@@ -52,8 +52,11 @@ model Revision {
   authorClientId String?
   /// Human-readable author, e.g. the OAuth client name or the admin's name.
   authorLabel    String
-  summary        String
+  /// Array of `{ type, ids, detail? }`: what this Revision changed.
+  operations     Json
   createdAt      DateTime   @default(now())
+
+  activity ActivityEntry[]
 
   @@unique([formId, number])
   @@map("revision")

@@ -16,7 +16,7 @@ type Publication = {
   liveVersion: number | null;
   publicUrl: string;
 };
-type Status = { publishable: boolean; blockers: string[] };
+type Status = { publishable: boolean; blockers: { code: string; message: string }[] };
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: "same-origin" });
@@ -63,8 +63,8 @@ export function PublishPanel({ formId }: { formId: string }) {
         credentials: "same-origin",
       });
       if (res.status === 409) {
-        const body: { blockers: string[] } = await res.json();
-        setError(`Cannot publish: ${body.blockers.join("; ")}`);
+        const body: { blockers: { message: string }[] } = await res.json();
+        setError(`Cannot publish: ${body.blockers.map((b) => b.message).join("; ")}`);
       } else if (!res.ok) {
         setError("Request failed. Please try again.");
       }
@@ -139,7 +139,7 @@ export function PublishPanel({ formId }: { formId: string }) {
           </p>
           <ul className="mt-1 list-disc pl-5">
             {status.blockers.map((blocker) => (
-              <li key={blocker}>{blocker}</li>
+              <li key={blocker.code}>{blocker.message}</li>
             ))}
           </ul>
         </div>

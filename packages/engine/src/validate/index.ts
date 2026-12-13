@@ -4,7 +4,7 @@ import type { Issue } from "./issue";
 import { buildModel } from "./model";
 import { staticIssues } from "./static";
 
-export type { Issue, IssueSeverity } from "./issue";
+export { ISSUE_CODES, type Issue, type IssueSeverity, type Params } from "./issue";
 
 /**
  * Checks a Form without respondents: layer 1 (static Condition analysis) then layer 2

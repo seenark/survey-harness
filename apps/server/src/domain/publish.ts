@@ -4,10 +4,11 @@ import type { Storage } from "../storage";
 
 import { publish } from "../events";
 import type { Actor } from "./forms";
-import { getDraftStatus } from "./status";
+import { recordActivity } from "./activity";
+import { getDraftStatus, type Blocker } from "./status";
 
 /** JSON with sorted object keys, so documents round-tripped through jsonb compare equal. */
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
@@ -20,7 +21,7 @@ function stableStringify(value: unknown): string {
 }
 
 export type RequestPublishResult =
-  | { ok: true; pendingId: string; blockers: string[]; publishable: boolean }
+  | { ok: true; pendingId: string; blockers: Blocker[]; publishable: boolean }
   | { ok: false; kind: "not_found" };
 
 /** Records that the AI asked to publish. Never publishes; the admin confirms on the preview page. */
@@ -43,11 +44,8 @@ export async function requestPublish(
     existing ??
     (await db.pendingPublish.create({ data: { formId, requestedByLabel: actor.label } }));
   if (!existing) {
-    await db.activityEntry.create({
-      data: { formId, kind: "publish_requested", message: "publish requested" },
-    });
+    await recordActivity(db, formId, "publish_requested");
     publish(formId, { type: "publish_changed", status: "pending" });
-    publish(formId, { type: "activity", message: "publish requested" });
   }
   const status = await getDraftStatus(db, formId);
   return {
@@ -61,7 +59,7 @@ export async function requestPublish(
 export type ConfirmPublishResult =
   | { ok: true; version: number; created: boolean }
   | { ok: false; kind: "not_found" }
-  | { ok: false; kind: "blocked"; blockers: string[] };
+  | { ok: false; kind: "blocked"; blockers: Blocker[] };
 
 /**
  * Admin confirmation: re-checks the publish gate, then in one transaction snapshots the Draft as
@@ -108,7 +106,7 @@ export async function confirmPublish(
     await tx.uploadedFile.deleteMany({ where: { testResponse: { formId } } });
     await tx.testResponse.deleteMany({ where: { formId } });
     await tx.activityEntry.create({
-      data: { formId, kind: "published", message: `published v${number}` },
+      data: { formId, kind: "published", params: { version: number } },
     });
     return { version: number, created: true, storageKeys: files.map((f) => f.storageKey) };
   });
@@ -117,7 +115,7 @@ export async function confirmPublish(
     // Objects go after the commit; a failed delete leaves nothing referencing them.
     await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
     publish(formId, { type: "publish_changed", status: "confirmed", version: result.version });
-    publish(formId, { type: "activity", message: `published v${result.version}` });
+    publish(formId, { type: "activity", kind: "published", params: { version: result.version } });
   }
   return { ok: true, version: result.version, created: result.created };
 }
@@ -138,11 +136,8 @@ export async function cancelPublish(
     data: { status: "cancelled" },
   });
   if (count > 0) {
-    await db.activityEntry.create({
-      data: { formId, kind: "publish_cancelled", message: "publish request cancelled" },
-    });
+    await recordActivity(db, formId, "publish_cancelled");
     publish(formId, { type: "publish_changed", status: "cancelled" });
-    publish(formId, { type: "activity", message: "publish request cancelled" });
   }
   return { ok: true };
 }

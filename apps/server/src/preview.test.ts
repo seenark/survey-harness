@@ -107,9 +107,26 @@ describe("status and activity", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, any>;
     expect(body.publishable).toBe(false);
-    expect(body.blockers).toContain("no test cases");
+    expect(body.blockers).toEqual([
+      { code: "no_test_cases", params: { count: 0 }, message: "no test cases" },
+    ]);
     expect(body.tests.results).toEqual([]);
     expect(Array.isArray(body.issues)).toBe(true);
+  });
+
+  test("status blockers carry the ids behind them; results carry TestCase ids", async () => {
+    const a = await user("Ada", "ada@example.com");
+    await addQuestion(a, "q_one");
+    const failing = await db.testCase.create({
+      data: { formId: a.formId, name: "bad", answers: {}, expect: { hidden: ["q_one"] } },
+    });
+    const body = (await (await api(`/api/forms/${a.formId}/status`, a.cookie)).json()) as any;
+    const blocker = body.blockers.find((b: any) => b.code === "failing_tests");
+    expect(blocker.params).toEqual({ count: 1, testCaseIds: [failing.id] });
+    expect(blocker.message).toBe("1 failing test(s)");
+    expect(body.tests.results).toEqual([
+      expect.objectContaining({ id: failing.id, name: "bad", passed: false }),
+    ]);
   });
 
   test("activity is newest first and honours limit", async () => {
@@ -117,9 +134,11 @@ describe("status and activity", () => {
     await addQuestion(a, "q_one");
     await addQuestion(a, "q_two");
     const all = (await (await api(`/api/forms/${a.formId}/activity`, a.cookie)).json()) as {
-      entries: { message: string }[];
+      entries: { kind: string; params: unknown; message: string; revisionId: string | null }[];
     };
     expect(all.entries.map((e) => e.message).slice(0, 2)).toEqual(["added q_two", "added q_one"]);
+    expect(all.entries[0]).toMatchObject({ kind: "add_question", params: { questionId: "q_two" } });
+    expect(all.entries[0]!.revisionId).toBeString();
     const one = (await (await api(`/api/forms/${a.formId}/activity?limit=1`, a.cookie)).json()) as {
       entries: unknown[];
     };
@@ -199,6 +218,70 @@ describe("comments and feedback", () => {
   });
 });
 
+describe("history", () => {
+  test("activity links to the revision it produced; operations are structured", async () => {
+    const a = await user("Ada", "ada@example.com");
+    await addQuestion(a, "q_one");
+    const rev = await db.revision.findFirstOrThrow({ where: { formId: a.formId } });
+    expect(rev.operations).toEqual([
+      { type: "add_question", ids: ["q_one"], detail: { questionId: "q_one", parentId: "s_main" } },
+    ]);
+    const entry = await db.activityEntry.findFirstOrThrow({
+      where: { formId: a.formId, kind: "add_question" },
+    });
+    expect(entry.revisionId).toBe(rev.id);
+    const created = await db.activityEntry.findFirstOrThrow({
+      where: { formId: a.formId, kind: "form_created" },
+    });
+    expect(created.revisionId).toBeNull();
+    expect(created.params).toEqual({ title: "Ada's form" });
+  });
+
+  test("history merges revisions with unlinked activity, newest first, and marks published ones", async () => {
+    const a = await user("Ada", "ada@example.com");
+    await addQuestion(a, "q_one");
+    await addQuestion(a, "q_two");
+    const first = await db.revision.findFirstOrThrow({ where: { formId: a.formId, number: 1 } });
+    // Version 1 is the document of revision 1, published between the two revisions' lifetimes.
+    await db.version.create({
+      data: {
+        formId: a.formId,
+        number: 1,
+        document: first.document as object,
+        publishedAt: new Date(),
+      },
+    });
+    await db.activityEntry.create({
+      data: { formId: a.formId, kind: "published", params: { version: 1 } },
+    });
+
+    const body = (await (await api(`/api/forms/${a.formId}/history`, a.cookie)).json()) as {
+      items: any[];
+    };
+    const times = body.items.map((i) =>
+      Date.parse(i.kind === "revision" ? i.createdAt : i.activity.createdAt),
+    );
+    expect(times).toEqual([...times].sort((x, y) => y - x));
+    const revisions = body.items.filter((i) => i.kind === "revision");
+    expect(revisions.map((r) => [r.number, r.publishedAsVersion])).toEqual([
+      [2, null],
+      [1, 1],
+    ]);
+    expect(revisions[0].operations[0]).toMatchObject({ type: "add_question", ids: ["q_two"] });
+    expect(revisions[0].activity.map((x: any) => x.message)).toEqual(["added q_two"]);
+    const loose = body.items.filter((i) => i.kind === "activity").map((i) => i.activity.message);
+    expect(loose).toEqual(expect.arrayContaining(["published v1", 'created form "Ada\'s form"']));
+    expect(loose).not.toContain("added q_one");
+  });
+
+  test("auth: history needs a session and is workspace-scoped", async () => {
+    const a = await user("Ada", "ada@example.com");
+    const b = await user("Bob", "bob@example.com");
+    expect((await api(`/api/forms/${a.formId}/history`)).status).toBe(401);
+    expect((await api(`/api/forms/${a.formId}/history`, b.cookie)).status).toBe(404);
+  });
+});
+
 describe("revisions", () => {
   test("revert copies the old document into the Draft as a new Revision", async () => {
     const a = await user("Ada", "ada@example.com");
@@ -206,7 +289,7 @@ describe("revisions", () => {
     await addQuestion(a, "q_two"); // revision 2
 
     const list = (await (await api(`/api/forms/${a.formId}/revisions`, a.cookie)).json()) as {
-      revisions: { number: number; authorLabel: string; summary: string }[];
+      revisions: { number: number; authorLabel: string }[];
     };
     expect(list.revisions.map((r) => r.number)).toEqual([2, 1]);
     expect(list.revisions[0]!.authorLabel).toBe("Ada's AI");
@@ -226,7 +309,16 @@ describe("revisions", () => {
     const after = (await (await api(`/api/forms/${a.formId}/revisions`, a.cookie)).json()) as {
       revisions: { number: number; authorLabel: string }[];
     };
-    expect(after.revisions[0]).toMatchObject({ number: 3, authorLabel: "Ada" });
+    expect(after.revisions[0]).toMatchObject({
+      number: 3,
+      authorLabel: "Ada",
+      operations: [{ type: "revert", ids: [], detail: { toRevision: 1 } }],
+    });
+    const reverted = await db.activityEntry.findFirstOrThrow({
+      where: { formId: a.formId, kind: "revert" },
+    });
+    expect(reverted.params).toEqual({ toRevision: 1 });
+    expect(reverted.revisionId).toBeString();
     // the older revision is untouched
     const two = (await (await api(`/api/forms/${a.formId}/revisions/2`, a.cookie)).json()) as {
       document: { sections: { questions: unknown[] }[] };

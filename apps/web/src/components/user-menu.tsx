@@ -5,18 +5,25 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@survey-harness/ui/components/dropdown-menu";
 import { Skeleton } from "@survey-harness/ui/components/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
+import { useTheme } from "next-themes";
+import { useEffect, useState } from "react";
 
 import { authClient } from "@/lib/auth-client";
 
 export default function UserMenu() {
   const navigate = useNavigate();
   const { data: session, isPending } = authClient.useSession();
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   if (isPending) {
     return <Skeleton className="h-9 w-24" />;
@@ -25,7 +32,7 @@ export default function UserMenu() {
   if (!session) {
     return (
       <Link to="/login">
-        <Button variant="outline">Sign in</Button>
+        <Button variant="outline">เข้าสู่ระบบ</Button>
       </Link>
     );
   }
@@ -34,7 +41,7 @@ export default function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<Button variant="ghost" className="max-w-40 gap-2 px-2" />}
-        aria-label="Account menu"
+        aria-label="เมนูบัญชี"
       >
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground uppercase">
           {session.user.name.charAt(0)}
@@ -46,6 +53,16 @@ export default function UserMenu() {
           <DropdownMenuLabel className="font-normal text-muted-foreground">
             {session.user.email}
           </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel className="text-xs text-muted-foreground">ธีม</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={mounted && theme ? theme : "system"}
+            onValueChange={setTheme}
+          >
+            <DropdownMenuRadioItem value="light">สว่าง</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark">มืด</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="system">ตามระบบ</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
@@ -62,7 +79,7 @@ export default function UserMenu() {
             }}
           >
             <LogOutIcon />
-            Sign out
+            ออกจากระบบ
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

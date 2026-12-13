@@ -2,6 +2,7 @@ import { walkQuestions, type Form, type TestCase } from "@survey-harness/engine"
 import type { Database } from "@survey-harness/db";
 
 import { publish } from "../events";
+import { recordActivity } from "./activity";
 import { getDraftStatus, type DraftStatus } from "./status";
 
 export type TestCaseResult =
@@ -57,11 +58,6 @@ function referenceCheck(
   );
 }
 
-async function log(db: Database, formId: string, kind: string, message: string) {
-  await db.activityEntry.create({ data: { formId, kind, message } });
-  publish(formId, { type: "activity", message });
-}
-
 export const testsLine = (status: DraftStatus) => {
   const passing = status.tests.results.filter((r) => r.passed).length;
   const uncovered = status.tests.uncoveredConditions.length;
@@ -71,7 +67,7 @@ export const testsLine = (status: DraftStatus) => {
 /** Creates or replaces (by name) a test case of the Draft. */
 export async function upsertTestCase(
   db: Database,
-  input: { workspaceId: string; formId: string; testCase: TestCase; activity?: string },
+  input: { workspaceId: string; formId: string; testCase: TestCase; fromTry?: boolean },
 ): Promise<TestCaseResult> {
   const { workspaceId, formId, testCase } = input;
   const owned = await db.form.findFirst({
@@ -91,11 +87,11 @@ export async function upsertTestCase(
   if (existing) await db.testCase.update({ where: { id: existing.id }, data });
   else await db.testCase.create({ data: { formId, name: testCase.name, ...data } });
   publish(formId, { type: "tests_changed" });
-  await log(
+  await recordActivity(
     db,
     formId,
-    "test_case",
-    input.activity ?? `${existing ? "updated" : "added"} test "${testCase.name}"`,
+    input.fromTry ? "test_saved_from_try" : existing ? "test_updated" : "test_added",
+    { name: testCase.name },
   );
   return { ok: true, created: !existing, status: (await getDraftStatus(db, formId))! };
 }
@@ -121,7 +117,7 @@ export async function deleteTestCase(
     return { ok: false, kind: "unknown_test", names: all.map((t) => t.name) };
   }
   publish(formId, { type: "tests_changed" });
-  await log(db, formId, "test_case", `deleted test "${name}"`);
+  await recordActivity(db, formId, "test_deleted", { name });
   const status = await getDraftStatus(db, formId);
   return { ok: true, status: status! };
 }
@@ -139,12 +135,10 @@ export async function runDraftTests(
   const status = await getDraftStatus(db, input.formId);
   if (!status) return null;
   const passing = status.tests.results.filter((r) => r.passed).length;
-  await log(
-    db,
-    input.formId,
-    "tests_run",
-    `tests ${passing}/${status.tests.results.length} passing`,
-  );
+  await recordActivity(db, input.formId, "tests_run", {
+    passing,
+    total: status.tests.results.length,
+  });
   publish(input.formId, { type: "tests_changed" });
   return status;
 }

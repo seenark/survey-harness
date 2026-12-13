@@ -67,7 +67,7 @@ export function RevisionsTab({ formId, revisions, onChanged }: Props) {
                 <span className="mr-1.5 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                   #{r.number}
                 </span>
-                {r.summary}
+                {r.operations.map((o) => o.type).join(", ")}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {r.authorLabel} ·{" "}

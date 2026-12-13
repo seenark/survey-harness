@@ -8,7 +8,7 @@ export type DraftStatus = {
   issues: Issue[];
   tests: RunTestsResult;
   publishable: boolean;
-  blockers: string[];
+  blockers: { code: string; message: string }[];
 };
 export type ActivityEntry = { id: string; kind: string; message: string; createdAt: string };
 export type CommentItem = {
@@ -26,7 +26,7 @@ export type RevisionItem = {
   number: number;
   authorKind: "ai" | "admin";
   authorLabel: string;
-  summary: string;
+  operations: { type: string; ids: string[] }[];
   createdAt: string;
 };
 

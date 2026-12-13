@@ -27,7 +27,7 @@ type ConnectedClient = {
   lastUsedAt: string | null;
 };
 
-export const Route = createFileRoute("/_auth/settings/clients")({
+export const Route = createFileRoute("/_auth/connections")({
   component: ClientsPage,
 });
 

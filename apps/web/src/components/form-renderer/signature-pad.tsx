@@ -105,7 +105,7 @@ export function SignaturePad({
         id={id}
         ref={canvasRef}
         role="img"
-        aria-label="Signature area: draw your signature with a finger, stylus or mouse"
+        aria-label="พื้นที่ลงลายเซ็น: วาดลายเซ็นด้วยนิ้ว ปากกา หรือเมาส์"
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={{ height: HEIGHT, touchAction: "none" }}
@@ -116,14 +116,14 @@ export function SignaturePad({
         onPointerCancel={end}
       />
       <div className="mt-2 flex items-center justify-between text-sm text-[color:var(--sh-muted)]">
-        <span>{hasFileRef ? "Signature saved." : value ? "Signed." : "Sign above."}</span>
+        <span>{hasFileRef ? "บันทึกลายเซ็นแล้ว" : value ? "ลงชื่อแล้ว" : "ลงชื่อด้านบน"}</span>
         <button
           type="button"
           onClick={clear}
           disabled={value === undefined}
           className="inline-flex min-h-11 items-center rounded-[var(--sh-radius)] px-3 underline underline-offset-4 disabled:opacity-40"
         >
-          Clear
+          ล้าง
         </button>
       </div>
     </div>

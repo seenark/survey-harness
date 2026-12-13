@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
+import { renderActivity } from "./domain/activity";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -187,8 +188,13 @@ describe("MCP testing tools", () => {
     expect(run.publishable).toBe(false);
     expect(run.blockers.length).toBeGreaterThan(0);
 
-    const lines = (await db.activityEntry.findMany({ where: { formId } })).map((a) => a.message);
-    expect(lines).toContain("tests 1/2 passing");
+    const lines = (await db.activityEntry.findMany({ where: { formId } })).filter(
+      (a) => a.kind === "tests_run",
+    );
+    expect(lines.map((a) => a.params)).toContainEqual({ passing: 1, total: 2 });
+    expect(lines.map((a) => renderActivity(a.kind, a.params as any))).toContain(
+      "tests 1/2 passing",
+    );
   });
 
   test("passing tests that cover every Condition make the Draft publishable; delete_test_case", async () => {

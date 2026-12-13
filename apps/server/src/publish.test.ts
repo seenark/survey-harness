@@ -120,7 +120,11 @@ describe("publish", () => {
     const s = await setup();
     const blocked = await s.publishForm();
     expect(blocked.status).toBe(409);
-    expect(((await blocked.json()) as any).blockers).toContain("no test cases");
+    expect(((await blocked.json()) as any).blockers).toContainEqual({
+      code: "no_test_cases",
+      params: { count: 0 },
+      message: "no test cases",
+    });
 
     // Only one side of the Condition covered, plus a failing test.
     await db.testCase.create({
@@ -132,7 +136,8 @@ describe("publish", () => {
       },
     });
     let body = (await (await s.publishForm()).json()) as any;
-    expect(body.blockers.some((b: string) => b.includes("without a covering test"))).toBe(true);
+    const uncovered = body.blockers.find((b: any) => b.code === "uncovered_conditions");
+    expect(uncovered.params.questionIds).toEqual(["q_car"]);
     await db.testCase.create({
       data: {
         formId: s.form.id,
@@ -142,7 +147,7 @@ describe("publish", () => {
       },
     });
     body = (await (await s.publishForm()).json()) as any;
-    expect(body.blockers.some((b: string) => b.includes("failing"))).toBe(true);
+    expect(body.blockers.find((b: any) => b.code === "failing_tests").params.count).toBe(1);
     expect(await db.version.count({ where: { formId: s.form.id } })).toBe(0);
   });
 
@@ -177,7 +182,9 @@ describe("publish", () => {
       await db.pendingPublish.count({ where: { formId: s.form.id, status: "confirmed" } }),
     ).toBe(1);
     expect(
-      await db.activityEntry.count({ where: { formId: s.form.id, message: "published v1" } }),
+      await db.activityEntry.count({
+        where: { formId: s.form.id, kind: "published", params: { equals: { version: 1 } } },
+      }),
     ).toBe(1);
 
     const pub = (await (await s.call(`/api/forms/${s.form.id}/publication`)).json()) as any;
