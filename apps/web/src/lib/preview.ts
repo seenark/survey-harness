@@ -1,16 +1,32 @@
-import type { Form, Issue, Question, RunTestsResult } from "@survey-harness/engine";
+import type { Form, Issue, Question, TestDiff, UncoveredCondition } from "@survey-harness/engine";
 import { walkQuestions } from "@survey-harness/engine";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { fetchForm, type FormDetail } from "@/lib/forms";
+import type { Blocker } from "@/lib/messages";
 
 export type DraftStatus = {
   issues: Issue[];
-  tests: RunTestsResult;
+  tests: {
+    results: { id: string; name: string; passed: boolean; diff: TestDiff[] }[];
+    uncoveredConditions: UncoveredCondition[];
+  };
   publishable: boolean;
-  blockers: { code: string; message: string }[];
+  blockers: Blocker[];
 };
-export type ActivityEntry = { id: string; kind: string; message: string; createdAt: string };
+export type Publication = {
+  pending: { id: string; requestedByLabel: string; createdAt: string } | null;
+  versions: { number: number; publishedAt: string }[];
+  liveVersion: number | null;
+  publicUrl: string;
+};
+export type ActivityEntry = {
+  id: string;
+  kind: string;
+  params: Record<string, unknown>;
+  message: string;
+  createdAt: string;
+};
 export type CommentItem = {
   id: string;
   questionId: string | null;
@@ -43,6 +59,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const base = (id: string) => `/api/forms/${encodeURIComponent(id)}`;
 
 export const fetchStatus = (id: string) => request<DraftStatus>(`${base(id)}/status`);
+export const fetchPublication = (id: string) => request<Publication>(`${base(id)}/publication`);
 export const fetchActivity = async (id: string) =>
   (await request<{ entries: ActivityEntry[] }>(`${base(id)}/activity?limit=50`)).entries;
 export const fetchComments = async (id: string) =>
@@ -83,6 +100,7 @@ const REFRESH_DEBOUNCE_MS = 80;
 export type PreviewData = {
   form: FormDetail;
   status: DraftStatus | null;
+  publication: Publication | null;
   activity: ActivityEntry[];
   comments: CommentItem[];
   revisions: RevisionItem[];
@@ -100,6 +118,7 @@ export function usePreviewData(initial: FormDetail): PreviewData {
   const formId = initial.id;
   const [form, setForm] = useState(initial);
   const [status, setStatus] = useState<DraftStatus | null>(null);
+  const [publication, setPublication] = useState<Publication | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [revisions, setRevisions] = useState<RevisionItem[]>([]);
@@ -109,17 +128,20 @@ export function usePreviewData(initial: FormDetail): PreviewData {
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const load = useCallback(async () => {
-    const [nextForm, nextStatus, nextActivity, nextComments, nextRevisions] = await Promise.all([
-      fetchForm(formId),
-      fetchStatus(formId),
-      fetchActivity(formId),
-      fetchComments(formId),
-      fetchRevisions(formId),
-    ]);
+    const [nextForm, nextStatus, nextPublication, nextActivity, nextComments, nextRevisions] =
+      await Promise.all([
+        fetchForm(formId),
+        fetchStatus(formId),
+        fetchPublication(formId),
+        fetchActivity(formId),
+        fetchComments(formId),
+        fetchRevisions(formId),
+      ]);
     const changed = changedQuestionIds(documentRef.current, nextForm.document);
     documentRef.current = nextForm.document;
     setForm(nextForm);
     setStatus(nextStatus);
+    setPublication(nextPublication);
     setActivity(nextActivity);
     setComments(nextComments);
     setRevisions(nextRevisions);
@@ -159,5 +181,24 @@ export function usePreviewData(initial: FormDetail): PreviewData {
     };
   }, [formId, refresh]);
 
-  return { form, status, activity, comments, revisions, highlighted, connected, refresh };
+  return {
+    form,
+    status,
+    publication,
+    activity,
+    comments,
+    revisions,
+    highlighted,
+    connected,
+    refresh,
+  };
+}
+
+/** The layout calls usePreviewData once and shares it with the sub-pages through this context. */
+export const PreviewContext = createContext<PreviewData | null>(null);
+
+export function usePreview(): PreviewData {
+  const data = useContext(PreviewContext);
+  if (!data) throw new Error("usePreview must be used inside the Form layout");
+  return data;
 }

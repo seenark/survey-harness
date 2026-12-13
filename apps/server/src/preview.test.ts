@@ -247,6 +247,7 @@ describe("history", () => {
       data: {
         formId: a.formId,
         number: 1,
+        revisionNumber: first.number,
         document: first.document as object,
         publishedAt: new Date(),
       },
@@ -272,6 +273,29 @@ describe("history", () => {
     const loose = body.items.filter((i) => i.kind === "activity").map((i) => i.activity.message);
     expect(loose).toEqual(expect.arrayContaining(["published v1", 'created form "Ada\'s form"']));
     expect(loose).not.toContain("added q_one");
+  });
+
+  test("publishedAsVersion comes from the Revision stored on the Version", async () => {
+    const a = await user("Ada", "ada@example.com");
+    await addQuestion(a, "q_one");
+    await addQuestion(a, "q_two");
+    // Document deliberately differs from every Revision: only the stored number can link them.
+    await db.version.create({
+      data: {
+        formId: a.formId,
+        number: 1,
+        revisionNumber: 2,
+        document: { schemaVersion: 1, title: "x", sections: [] },
+      },
+    });
+    const body = (await (await api(`/api/forms/${a.formId}/history`, a.cookie)).json()) as {
+      items: any[];
+    };
+    const revisions = body.items.filter((i) => i.kind === "revision");
+    expect(revisions.map((r) => [r.number, r.publishedAsVersion])).toEqual([
+      [2, 1],
+      [1, null],
+    ]);
   });
 
   test("auth: history needs a session and is workspace-scoped", async () => {

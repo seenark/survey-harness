@@ -1,9 +1,8 @@
 import { parseForm, type Form } from "@survey-harness/engine";
 import type { Database } from "@survey-harness/db";
 
-import { publish } from "../events";
+import { publish, publishWorkspace } from "../events";
 import { toActivity } from "./activity";
-import { stableStringify } from "./publish";
 import type { Actor, RevisionOperation } from "./forms";
 
 function loadDocument(document: unknown): Form {
@@ -107,6 +106,7 @@ export async function revertToRevision(
   });
   if (result.ok) {
     publish(formId, { type: "draft_changed", revision: result.revision });
+    publishWorkspace(workspaceId, { type: "draft_changed", formId });
     publish(formId, { type: "activity", kind: "revert", params: { toRevision: target } });
   }
   return result;
@@ -122,8 +122,8 @@ export type HistoryItem =
 
 /**
  * Revisions (with the activity they produced and the Version they went live as) merged with
- * activity that has no Revision, newest first. A Version belongs to the newest Revision whose
- * document equals it and that existed when it was published.
+ * activity that has no Revision, newest first. A Version belongs to the Revision it was
+ * published from.
  */
 export async function listHistory(db: Database, formId: string): Promise<HistoryItem[]> {
   const [revisions, entries, versions] = await Promise.all([
@@ -134,17 +134,10 @@ export async function listHistory(db: Database, formId: string): Promise<History
     }),
     db.version.findMany({
       where: { formId },
-      select: { number: true, document: true, publishedAt: true },
+      select: { number: true, revisionNumber: true },
     }),
   ]);
-  const published = new Map<string, number>();
-  for (const v of versions) {
-    const doc = stableStringify(v.document);
-    const match = revisions.find(
-      (r) => r.createdAt <= v.publishedAt && stableStringify(r.document) === doc,
-    );
-    if (match) published.set(match.id, v.number);
-  }
+  const published = new Map(versions.map((v) => [v.revisionNumber, v.number]));
   const byRevision = new Map<string, ReturnType<typeof toActivity>[]>();
   const items: HistoryItem[] = [];
   for (const e of entries) {
@@ -164,7 +157,7 @@ export async function listHistory(db: Database, formId: string): Promise<History
       authorLabel: r.authorLabel,
       operations: r.operations as RevisionOperation[],
       createdAt: r.createdAt,
-      publishedAsVersion: published.get(r.id) ?? null,
+      publishedAsVersion: published.get(r.number) ?? null,
       activity: byRevision.get(r.id) ?? [],
     });
   }

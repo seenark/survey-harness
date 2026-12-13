@@ -310,6 +310,7 @@ CREATE TABLE "version" (
     "formId" TEXT NOT NULL,
     "number" INTEGER NOT NULL,
     "document" JSONB NOT NULL,
+    "revisionNumber" INTEGER NOT NULL,
     "publishedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "version_pkey" PRIMARY KEY ("id")

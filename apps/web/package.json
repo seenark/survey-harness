@@ -6,6 +6,7 @@
     "build": "vp build",
     "serve": "vp preview",
     "dev": "vp dev",
+    "test": "bun test",
     "check-types": "vp build && tsc --noEmit",
     "env:generate": "varlock codegen"
   },

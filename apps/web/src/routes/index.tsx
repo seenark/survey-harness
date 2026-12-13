@@ -5,7 +5,6 @@ import { ClipboardListIcon, MessageSquareIcon, PlugIcon, SendIcon } from "lucide
 import { useEffect, useState } from "react";
 
 import { CopyField } from "@/components/copy-field";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { authClient } from "@/lib/auth-client";
 import { fetchMe } from "@/lib/me";
 
@@ -50,9 +49,6 @@ function HomeComponent() {
 
   return (
     <div className="min-h-svh bg-background">
-      <div className="absolute top-3 right-4">
-        <ThemeToggle />
-      </div>
       <main className="mx-auto flex min-h-svh max-w-3xl flex-col justify-center gap-10 px-6 py-16">
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-semibold">

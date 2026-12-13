@@ -5,6 +5,7 @@ import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { APIError, isAPIError } from "better-auth/api";
 import { requestToResourceInput, verifyAccessTokenRequest } from "better-auth/oauth2";
 
+import { publishClientUsed } from "../events";
 import type { Principal } from "./context";
 
 export type McpAuthResult =
@@ -71,6 +72,7 @@ export async function authenticateMcpRequest(
         error_description: "access for this client was revoked",
       });
     }
+    publishClientUsed(workspace.id, clientId);
     return {
       ok: true,
       token: request.headers.get("authorization")!.replace(/^Bearer\s+/i, ""),

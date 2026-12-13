@@ -9,8 +9,8 @@ import {
 } from "@survey-harness/engine";
 import type { Database } from "@survey-harness/db";
 
-import { publish } from "../events";
-import type { ActivityParams } from "./activity";
+import { publish, publishWorkspace } from "../events";
+import { toActivity, type ActivityParams } from "./activity";
 
 export type Actor =
   | { kind: "ai"; clientId: string; label: string }
@@ -67,6 +67,7 @@ export async function createForm(
     },
     include: { draft: true },
   });
+  publishWorkspace(input.workspaceId, { type: "form_created", formId: form.id });
   return {
     id: form.id,
     slug: form.slug,
@@ -99,15 +100,32 @@ export async function getForm(
 export async function listForms(db: Database, workspaceId: string) {
   const forms = await db.form.findMany({
     where: { workspaceId },
-    include: { draft: { select: { updatedAt: true } } },
+    include: {
+      draft: { select: { updatedAt: true } },
+      versions: {
+        orderBy: { number: "desc" },
+        take: 1,
+        select: { number: true, revisionNumber: true },
+      },
+      revisions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
+      activity: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
+      _count: { select: { responses: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
-  return forms.map((f) => ({
-    id: f.id,
-    slug: f.slug,
-    title: f.title,
-    updatedAt: f.draft?.updatedAt ?? f.createdAt,
-  }));
+  return forms.map((f) => {
+    const live = f.versions[0] ?? null;
+    return {
+      id: f.id,
+      slug: f.slug,
+      title: f.title,
+      updatedAt: f.draft?.updatedAt ?? f.createdAt,
+      liveVersion: live?.number ?? null,
+      draftDiffers: !live || live.revisionNumber !== (f.revisions[0]?.number ?? 0),
+      responseCount: f._count.responses,
+      latestActivity: f.activity[0] ? toActivity(f.activity[0]) : null,
+    };
+  });
 }
 
 export type ApplyResult =
@@ -249,6 +267,7 @@ export async function applyDraftOperation(
   });
   if (result.ok) {
     publish(formId, { type: "draft_changed", revision: result.revision });
+    publishWorkspace(workspaceId, { type: "draft_changed", formId });
     for (const line of lines) publish(formId, { type: "activity", ...line });
   }
   return result;

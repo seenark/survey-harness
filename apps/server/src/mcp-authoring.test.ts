@@ -166,7 +166,9 @@ describe("MCP authoring tools", () => {
       question: choice("q_a", "A", ["x", "y"]),
     });
     const draft = await db.draft.findUniqueOrThrow({ where: { formId } });
-    await db.version.create({ data: { formId, number: 1, document: draft.document as object } });
+    await db.version.create({
+      data: { formId, number: 1, revisionNumber: 0, document: draft.document as object },
+    });
 
     const id = await call("rename_id", { formId, from: "q_a", to: "q_renamed" });
     expect(isError(id)).toBe(true);

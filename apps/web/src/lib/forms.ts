@@ -1,6 +1,23 @@
 import type { Form } from "@survey-harness/engine";
 
-export type FormSummary = { id: string; slug: string; title: string; updatedAt: string };
+export type FormActivity = {
+  id: string;
+  kind: string;
+  params: Record<string, unknown>;
+  message: string;
+  revisionId: string | null;
+  createdAt: string;
+};
+export type FormSummary = {
+  id: string;
+  slug: string;
+  title: string;
+  updatedAt: string;
+  liveVersion: number | null;
+  draftDiffers: boolean;
+  responseCount: number;
+  latestActivity: FormActivity | null;
+};
 export type FormDetail = {
   id: string;
   slug: string;

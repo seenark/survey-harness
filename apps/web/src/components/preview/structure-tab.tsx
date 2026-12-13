@@ -31,6 +31,7 @@ import {
 
 import type { DraftStatus } from "@/lib/preview";
 import type { FormDetail } from "@/lib/forms";
+import { formatIssue, formatSeverity } from "@/lib/messages";
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   text: TypeIcon,
@@ -58,17 +59,16 @@ const SEVERITY_STYLES: Record<Issue["severity"], string> = {
 };
 
 function IssueLine({ issue }: { issue: Issue }) {
+  const { title, fix } = formatIssue(issue);
   return (
     <li className={`rounded-md border px-2.5 py-1.5 text-xs ${SEVERITY_STYLES[issue.severity]}`}>
-      <span className="font-semibold uppercase">{issue.severity}</span>
+      <span className="font-semibold">{formatSeverity(issue.severity)}</span>
       {issue.location.optionValue ? (
         <span className="font-mono"> [{issue.location.optionValue}]</span>
       ) : null}
       {": "}
-      {issue.message}
-      {issue.suggested_fix.description ? (
-        <span className="mt-0.5 block opacity-80">Fix: {issue.suggested_fix.description}</span>
-      ) : null}
+      {title}
+      {fix ? <span className="mt-0.5 block opacity-80">วิธีแก้: {fix}</span> : null}
     </li>
   );
 }
@@ -109,8 +109,9 @@ function QuestionNode({
   return (
     <div className={depth > 0 ? "mt-2 ml-4 border-l-2 pl-3 sm:ml-5" : "mt-3"}>
       <div
+        id={`q-${question.id}`}
         data-question-id={question.id}
-        className={`group rounded-lg border p-3 transition-colors duration-1000 ${
+        className={`group scroll-mt-32 rounded-lg border p-3 transition-colors duration-1000 ${
           isNew ? "border-primary bg-primary/10" : "border-border bg-card"
         }`}
       >

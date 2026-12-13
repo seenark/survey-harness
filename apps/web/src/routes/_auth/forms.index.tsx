@@ -1,80 +1,138 @@
 import { Button } from "@survey-harness/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@survey-harness/ui/components/empty";
-import { Link, createFileRoute } from "@tanstack/react-router";
-import { FileTextIcon, MessagesSquareIcon } from "lucide-react";
+import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
+import { SparklesIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 
-import { fetchForms } from "@/lib/forms";
+import { ConnectSteps } from "@/components/connect-steps";
+import { InlineError, SkeletonRows } from "@/components/states";
 import { formatWhen } from "@/lib/format";
+import { fetchForms } from "@/lib/forms";
+import type { FormSummary } from "@/lib/forms";
+import { formatActivity } from "@/lib/messages";
+import { useWorkspaceEvents } from "@/lib/workspace-events";
 
 export const Route = createFileRoute("/_auth/forms/")({
   loader: fetchForms,
+  pendingComponent: () => (
+    <div className="container mx-auto max-w-3xl px-4 py-8">
+      <h1 className="text-2xl font-semibold tracking-tight">ฟอร์ม</h1>
+      <SkeletonRows rows={4} className="mt-6" />
+    </div>
+  ),
+  errorComponent: ({ reset }) => {
+    const router = useRouter();
+    return (
+      <div className="container mx-auto max-w-3xl px-4 py-8">
+        <InlineError
+          message="โหลดรายการฟอร์มไม่สำเร็จ"
+          onRetry={() => {
+            reset();
+            void router.invalidate();
+          }}
+        />
+      </div>
+    );
+  },
   component: FormsPage,
 });
 
+function FormState({ form }: { form: FormSummary }) {
+  if (form.liveVersion === null) {
+    return <span className="text-muted-foreground">ฉบับร่าง</span>;
+  }
+  return (
+    <span>
+      เผยแพร่แล้ว v{form.liveVersion}
+      {form.draftDiffers ? (
+        <span className="ml-2 inline-flex items-center gap-1 text-primary">
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+          มีการแก้ไขที่ยังไม่เผยแพร่
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function FormsPage() {
-  const { me } = Route.useRouteContext();
   const forms = Route.useLoaderData();
+  const router = useRouter();
+  const [created, setCreated] = useState<string[]>([]);
+
+  useWorkspaceEvents(
+    (e) => {
+      if (e.type === "client_used" || e.type === "client_revoked") return;
+      if (e.type === "form_created" && e.formId) {
+        const id = e.formId;
+        setCreated((c) => (c.includes(id) ? c : [...c, id]));
+      }
+      void router.invalidate();
+    },
+    () => void router.invalidate(),
+  );
+
+  const cards = created
+    .map((id) => forms.find((f) => f.id === id))
+    .filter((f): f is FormSummary => f !== undefined);
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8">
-      <h1 className="text-2xl font-semibold tracking-tight">{me.workspace.name}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Forms your AI client has built in this workspace.
-      </p>
+    <div className="container mx-auto max-w-3xl space-y-4 px-4 py-8">
+      <h1 className="text-2xl font-semibold tracking-tight">ฟอร์ม</h1>
+
+      {cards.map((form) => (
+        <div
+          key={form.id}
+          role="status"
+          className="flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 pl-4"
+        >
+          <SparklesIcon className="size-4 shrink-0 text-primary" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-muted-foreground">ผู้ช่วย AI สร้างฟอร์มใหม่</p>
+            <p className="truncate font-medium">{form.title}</p>
+          </div>
+          <Button
+            size="sm"
+            className="h-11 active:scale-[0.97] sm:h-8"
+            render={<Link to="/forms/$id" params={{ id: form.id }} />}
+          >
+            เปิด
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 active:scale-[0.97] sm:size-8"
+            aria-label="ปิด"
+            onClick={() => setCreated((c) => c.filter((id) => id !== form.id))}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      ))}
+
       {forms.length === 0 ? (
-        <Empty className="mt-8 border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FileTextIcon />
-            </EmptyMedia>
-            <EmptyTitle>No forms yet</EmptyTitle>
-            <EmptyDescription>
-              Ask your AI client to create one. Not connected yet? Copy the MCP URL from the welcome
-              page.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" render={<Link to="/" />}>
-              Show MCP URL
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <ConnectSteps />
       ) : (
-        <ul className="mt-6 divide-y overflow-hidden rounded-lg border bg-card">
+        <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {forms.map((form) => (
-            <li
-              key={form.id}
-              className="flex items-center gap-2 transition-colors hover:bg-muted/60"
-            >
+            <li key={form.id}>
               <Link
-                to="/forms/$id/preview"
+                to="/forms/$id"
                 params={{ id: form.id }}
-                className="flex min-w-0 flex-1 flex-col gap-0.5 px-4 py-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                className="flex min-h-11 flex-col gap-1 px-4 py-3 transition-[background-color,transform] hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset active:scale-[0.99] active:bg-muted"
               >
                 <span className="truncate font-medium">{form.title}</span>
-                <span className="text-sm text-muted-foreground">
-                  Updated{" "}
-                  <time dateTime={form.updatedAt} title={new Date(form.updatedAt).toLocaleString()}>
-                    {formatWhen(form.updatedAt)}
-                  </time>
+                <span className="text-sm">
+                  <FormState form={form} />
+                  <span className="text-muted-foreground"> · {form.responseCount} คำตอบ</span>
                 </span>
+                {form.latestActivity ? (
+                  <span className="truncate text-sm text-muted-foreground">
+                    {formatActivity(form.latestActivity)} ·{" "}
+                    <time dateTime={form.latestActivity.createdAt}>
+                      {formatWhen(form.latestActivity.createdAt)}
+                    </time>
+                  </span>
+                ) : null}
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mr-4 shrink-0"
-                render={<Link to="/forms/$id/responses" params={{ id: form.id }} />}
-              >
-                <MessagesSquareIcon />
-                Responses
-              </Button>
             </li>
           ))}
         </ul>

@@ -2,13 +2,13 @@ import type { Database } from "@survey-harness/db";
 
 import type { Storage } from "../storage";
 
-import { publish } from "../events";
+import { publish, publishWorkspace } from "../events";
 import type { Actor } from "./forms";
 import { recordActivity } from "./activity";
 import { getDraftStatus, type Blocker } from "./status";
 
 /** JSON with sorted object keys, so documents round-tripped through jsonb compare equal. */
-export function stableStringify(value: unknown): string {
+function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (value && typeof value === "object") {
     return `{${Object.keys(value)
@@ -94,7 +94,15 @@ export async function confirmPublish(
       return { version: latest.number, created: false, storageKeys: [] as string[] };
     }
     const number = (latest?.number ?? 0) + 1;
-    await tx.version.create({ data: { formId, number, document: draftDocument as object } });
+    const lastRevision = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
+    await tx.version.create({
+      data: {
+        formId,
+        number,
+        document: draftDocument as object,
+        revisionNumber: lastRevision._max.number ?? 0,
+      },
+    });
     await tx.pendingPublish.updateMany({
       where: { formId, status: "pending" },
       data: { status: "confirmed" },
@@ -115,6 +123,7 @@ export async function confirmPublish(
     // Objects go after the commit; a failed delete leaves nothing referencing them.
     await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
     publish(formId, { type: "publish_changed", status: "confirmed", version: result.version });
+    publishWorkspace(workspaceId, { type: "published", formId });
     publish(formId, { type: "activity", kind: "published", params: { version: result.version } });
   }
   return { ok: true, version: result.version, created: result.created };

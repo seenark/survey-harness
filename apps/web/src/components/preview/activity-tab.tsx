@@ -7,6 +7,7 @@ import {
 } from "@survey-harness/ui/components/empty";
 import { ActivityIcon } from "lucide-react";
 
+import { formatActivity } from "@/lib/messages";
 import { formatWhen, fullDate } from "@/lib/format";
 import type { ActivityEntry } from "@/lib/preview";
 
@@ -18,10 +19,8 @@ export function ActivityTab({ entries }: { entries: ActivityEntry[] }) {
           <EmptyMedia variant="icon">
             <ActivityIcon />
           </EmptyMedia>
-          <EmptyTitle>Nothing has happened yet</EmptyTitle>
-          <EmptyDescription>
-            Edits your AI makes to this Draft show up here as they happen.
-          </EmptyDescription>
+          <EmptyTitle>ยังไม่มีกิจกรรม</EmptyTitle>
+          <EmptyDescription>การแก้ไขที่ AI ทำกับฉบับร่างนี้จะแสดงที่นี่ทันที</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -34,7 +33,7 @@ export function ActivityTab({ entries }: { entries: ActivityEntry[] }) {
             aria-hidden
             className="absolute top-1.5 -left-[25px] size-2 rounded-full bg-primary ring-4 ring-background"
           />
-          <p>{entry.message}</p>
+          <p>{formatActivity(entry)}</p>
           <time
             className="text-xs text-muted-foreground"
             dateTime={entry.createdAt}

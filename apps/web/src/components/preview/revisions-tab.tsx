@@ -9,6 +9,7 @@ import {
 import { HistoryIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { formatOperation } from "@/lib/messages";
 import { formatWhen, fullDate } from "@/lib/format";
 import { revertRevision, type RevisionItem } from "@/lib/preview";
 
@@ -67,7 +68,7 @@ export function RevisionsTab({ formId, revisions, onChanged }: Props) {
                 <span className="mr-1.5 rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                   #{r.number}
                 </span>
-                {r.operations.map((o) => o.type).join(", ")}
+                {r.operations.map(formatOperation).join(" · ")}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {r.authorLabel} ·{" "}

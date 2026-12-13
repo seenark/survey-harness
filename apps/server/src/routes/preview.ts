@@ -7,7 +7,7 @@ import { getForm, listForms } from "../domain/forms";
 import { toActivity } from "../domain/activity";
 import { getRevision, listHistory, listRevisions, revertToRevision } from "../domain/revisions";
 import { getDraftStatus } from "../domain/status";
-import { subscribe, type FormEvent } from "../events";
+import { subscribe, subscribeWorkspace } from "../events";
 import type { SessionWorkspace } from "../session";
 
 export type PreviewRouteDeps = {
@@ -22,8 +22,11 @@ const HEARTBEAT_MS = 15_000;
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
 const notFound = (what = "Form") => Response.json({ error: `${what} not found` }, { status: 404 });
 
-/** Server-sent events for one Form: every FormEvent as a `data:` line, a comment line as heartbeat. */
-function eventStream(formId: string, signal: AbortSignal): Response {
+/** Server-sent events: every event as a `data:` line, a comment line as heartbeat. */
+function eventStream<E extends { type: string }>(
+  subscribeTo: (fn: (event: E) => void) => () => void,
+  signal: AbortSignal,
+): Response {
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream<Uint8Array>({
@@ -35,7 +38,7 @@ function eventStream(formId: string, signal: AbortSignal): Response {
           cleanup();
         }
       };
-      const unsubscribe = subscribe(formId, (event: FormEvent) =>
+      const unsubscribe = subscribeTo((event) =>
         write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`),
       );
       const heartbeat = setInterval(() => write(": heartbeat\n\n"), HEARTBEAT_MS);
@@ -88,6 +91,11 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       if (!current) return unauthorized();
       return { forms: await listForms(db, current.workspace.id) };
     })
+    .get("/api/events", async ({ request }) => {
+      const current = await sessionWorkspace(request);
+      if (!current) return unauthorized();
+      return eventStream((fn) => subscribeWorkspace(current.workspace.id, fn), request.signal);
+    })
     .get("/api/forms/:id", async ({ request, params }) => {
       const current = await sessionWorkspace(request);
       if (!current) return unauthorized();
@@ -104,7 +112,7 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
     .get("/api/forms/:id/events", async ({ request, params }) => {
       const s = await scoped(request, params.id);
       if ("error" in s) return s.error;
-      return eventStream(params.id, request.signal);
+      return eventStream((fn) => subscribe(params.id, fn), request.signal);
     })
     .get("/api/forms/:id/status", async ({ request, params }) => {
       const s = await scoped(request, params.id);

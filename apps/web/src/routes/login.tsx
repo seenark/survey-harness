@@ -1,16 +1,8 @@
 import { Button } from "@survey-harness/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@survey-harness/ui/components/card";
 import { createFileRoute } from "@tanstack/react-router";
-import { ClipboardListIcon } from "lucide-react";
 import { z } from "zod";
 
-import { ThemeToggle } from "@/components/theme-toggle";
+import { Wordmark } from "@/components/wordmark";
 import { authClient } from "@/lib/auth-client";
 
 export const Route = createFileRoute("/login")({
@@ -24,29 +16,18 @@ function LoginPage() {
   const callbackURL = redirect?.startsWith("/") && !redirect.startsWith("//") ? redirect : "/forms";
 
   return (
-    <main className="relative flex min-h-svh items-center justify-center bg-background p-6">
-      <div className="absolute top-3 right-4">
-        <ThemeToggle />
+    <main className="flex min-h-svh items-center justify-center bg-background p-6">
+      <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
+        <Wordmark className="text-2xl" />
+        <p className="text-muted-foreground">สร้างและแก้ไขฟอร์มร่วมกับ AI ของคุณ</p>
+        <Button
+          size="lg"
+          className="w-full"
+          onClick={() => authClient.signIn.social({ provider: "google", callbackURL })}
+        >
+          เข้าสู่ระบบด้วย Google
+        </Button>
       </div>
-      <Card className="w-full max-w-sm text-center">
-        <CardHeader className="items-center">
-          <span className="mb-2 flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <ClipboardListIcon className="size-5" />
-          </span>
-          <CardTitle className="text-xl">Sign in to Survey Harness</CardTitle>
-          <CardDescription>
-            Use your Google account to build forms with your AI client.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button
-            className="w-full"
-            onClick={() => authClient.signIn.social({ provider: "google", callbackURL })}
-          >
-            Continue with Google
-          </Button>
-        </CardContent>
-      </Card>
     </main>
   );
 }

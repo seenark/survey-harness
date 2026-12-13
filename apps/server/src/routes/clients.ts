@@ -1,5 +1,6 @@
 import { Elysia } from "elysia";
 
+import { publishWorkspace } from "../events";
 import type { RouteDeps } from "./publish";
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -84,5 +85,6 @@ export const clientsRoutes = ({ db, sessionWorkspace }: RouteDeps) =>
       if (consents.count + refresh.count + access.count === 0) {
         return status(404, { error: "Client not found" });
       }
+      publishWorkspace(current.workspace.id, { type: "client_revoked", clientId: params.clientId });
       return { ok: true };
     });

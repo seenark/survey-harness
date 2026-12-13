@@ -1,61 +1,44 @@
-import { AlertTriangleIcon, CheckCircle2Icon, CircleDashedIcon, XCircleIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckCircle2Icon, CircleDashedIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { DraftStatus } from "@/lib/preview";
 
-type Tone = "ok" | "error" | "warn" | "muted";
+const base =
+  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
-const TONES: Record<Tone, { box: string; icon: string; Icon: typeof XCircleIcon }> = {
-  ok: {
-    box: "border-success/40 bg-success/10",
-    icon: "text-success",
-    Icon: CheckCircle2Icon,
-  },
-  error: {
-    box: "border-destructive/40 bg-destructive/10",
-    icon: "text-destructive",
-    Icon: XCircleIcon,
-  },
-  warn: {
-    box: "border-warning/40 bg-warning/10",
-    icon: "text-warning",
-    Icon: AlertTriangleIcon,
-  },
-  muted: {
-    box: "border-border bg-muted",
-    icon: "text-muted-foreground",
-    Icon: CircleDashedIcon,
-  },
-};
-
-function Badge({ tone, children }: { tone: Tone; children: string }) {
-  const { box, icon, Icon } = TONES[tone];
+/** The single readiness label of a Form: one press opens the readiness sheet. */
+export function ReadinessLabel({
+  status,
+  liveVersion,
+  onClick,
+}: {
+  status: DraftStatus | null;
+  liveVersion: number | null;
+  onClick: () => void;
+}) {
+  let tone = "border-border bg-muted";
+  let icon: ReactNode = <CircleDashedIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+  let text = "กำลังตรวจ…";
+  if (status && !status.publishable) {
+    tone = "border-warning/40 bg-warning/10";
+    icon = <AlertTriangleIcon aria-hidden className="size-3.5 text-warning" />;
+    text = `ติดอยู่ ${status.blockers.length} เรื่อง`;
+  } else if (status) {
+    tone = "border-success/40 bg-success/10";
+    icon = <CheckCircle2Icon aria-hidden className="size-3.5 text-success" />;
+    text = "พร้อมเผยแพร่";
+  }
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium text-foreground ${box}`}
-    >
-      <Icon aria-hidden className={`size-3.5 ${icon}`} />
-      {children}
+    <span className="inline-flex items-center gap-1.5">
+      <button type="button" onClick={onClick} className={`${base} ${tone}`}>
+        {icon}
+        {text}
+      </button>
+      {liveVersion !== null ? (
+        <button type="button" onClick={onClick} className={`${base} border-border bg-card`}>
+          <span aria-hidden className="size-1.5 rounded-full bg-success" />v{liveVersion}
+        </button>
+      ) : null}
     </span>
-  );
-}
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-export function StatusBadges({ status }: { status: DraftStatus | null }) {
-  if (!status) return <Badge tone="muted">Checking…</Badge>;
-  const errors = status.issues.filter((i) => i.severity === "error").length;
-  const warnings = status.issues.filter((i) => i.severity === "warning").length;
-  const total = status.tests.results.length;
-  const passing = status.tests.results.filter((r) => r.passed).length;
-  const uncovered = status.tests.uncoveredConditions.length;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge tone={errors > 0 ? "error" : "ok"}>{plural(errors, "error")}</Badge>
-      <Badge tone={warnings > 0 ? "warn" : "muted"}>{plural(warnings, "warning")}</Badge>
-      <Badge tone={total === 0 ? "muted" : passing === total ? "ok" : "error"}>
-        {`tests ${passing}/${total} passing`}
-      </Badge>
-      <Badge tone={uncovered > 0 ? "warn" : "ok"}>{`${uncovered} uncovered`}</Badge>
-    </div>
   );
 }
