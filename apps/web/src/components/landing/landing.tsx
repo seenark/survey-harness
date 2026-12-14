@@ -210,18 +210,7 @@ export function Landing() {
                   </a>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-                  <Koala
-                    pose="waving"
-                    size={88}
-                    style={{
-                      flex: "none",
-                      ["--koala-fur" as string]: "#9ca3af",
-                      ["--koala-muzzle" as string]: "#f3f4f6",
-                      ["--koala-ink" as string]: "#171717",
-                      ["--koala-eye" as string]: "#171717",
-                      ["--koala-accent" as string]: "#0f766e",
-                    }}
-                  />
+                  <Koala pose="waving" size={88} style={{ flex: "none" }} />
                   <p className="hero__proof">
                     ตรวจ 3 แบบ: ช่องว่างของเงื่อนไข เงื่อนไขที่วนกลับ และข้อที่ไม่มีวันแสดง
                   </p>
