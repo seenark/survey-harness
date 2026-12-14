@@ -392,7 +392,7 @@ export function OutlineBar({
             switcherButton
           ) : (
             <Popover open={pagesOpen} onOpenChange={setPagesOpen}>
-              <PopoverTrigger render={switcherButton} />
+              <PopoverTrigger render={switcherButton!} />
               <PopoverContent aria-label="หน้าของแบบสอบถาม" className="p-2">
                 <PageList pages={pages} current={current} onSelect={select} />
               </PopoverContent>
