@@ -1,6 +1,14 @@
 import { branding } from "./fixtures/branding";
 import { describe, expect, test } from "bun:test";
-import { ISSUE_CODES, parseForm, validate, type Form, type Issue } from "../src/index";
+import {
+  ISSUE_CODES,
+  cleanSubmission,
+  parseForm,
+  simulate,
+  validate,
+  type Form,
+  type Issue,
+} from "../src/index";
 import { carServiceForm } from "./fixtures/car-service";
 
 const text = (id: string, extra: object = {}) => ({
@@ -217,27 +225,15 @@ describe("validate layer 2", () => {
     expect(codes(validate(clean))).not.toContain("no_visible_options");
   });
 
-  test("required question that can be hidden", () => {
+  test("required on a question that can be hidden means required while shown, with no Issue", () => {
     const f = form(
       choice("q_fuel", ["ev", "petrol"]),
       text("q_t", { required: true, show_if: "q_fuel == 'ev'" }),
     );
-    const i = find(validate(f), "required_but_hidden");
-    expect(i?.severity).toBe("warning");
-    expect(i?.suggested_fix.description).toContain("q_fuel == 'ev'");
-    const mirrored = form(
-      choice("q_fuel", ["ev", "petrol"]),
-      text("q_t", { required_if: "q_fuel == 'ev'", show_if: "q_fuel == 'ev'" }),
-    );
-    expect(codes(validate(mirrored))).not.toContain("required_but_hidden");
-    const wider = form(
-      choice("q_fuel", ["ev", "petrol"]),
-      text("q_t", {
-        required_if: "q_fuel == 'petrol'",
-        show_if: "q_fuel == 'ev'",
-      }),
-    );
-    expect(codes(validate(wider))).toContain("required_but_hidden");
+    expect(validate(f).filter((i) => i.location.questionId === "q_t")).toEqual([]);
+    expect(simulate(f, { q_fuel: "petrol" }).requiredQuestions).not.toContain("q_t");
+    expect(cleanSubmission(f, { q_fuel: "petrol" }).ok).toBe(true);
+    expect(cleanSubmission(f, { q_fuel: "ev" })).toMatchObject({ ok: false, missing: ["q_t"] });
   });
 
   test("car service variant with < 2 and >= 3 reports the gap at 2", () => {

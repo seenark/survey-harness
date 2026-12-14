@@ -148,13 +148,8 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     if (i.ancestors.some((a) => unreliable.has(a))) unreliableAll.add(i.q.id);
   }
 
-  const showIfOf = new Map<string, string>();
-  for (const i of model.list) if (i.q.show_if !== undefined) showIfOf.set(i.q.id, i.q.show_if);
-  for (const g of model.gates) showIfOf.set(g.id, g.show_if);
-
   const visibleEver = new Set<string>();
   const emptyOptions = new Map<string, Answers>();
-  const requiredHidden = new Map<string, Answers>();
   const never = new Set<string>();
   const sectionOf = (id: string) => model.byId.get(id)!.ancestors.at(-1)!;
 
@@ -170,9 +165,6 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   let capped: { comp: Component; total: number } | undefined;
 
   for (const comp of comps) {
-    const requirable = comp.questions.filter(
-      (i) => i.q.required === true || i.q.required_if !== undefined,
-    );
     let top: Best = { n: -1, answers: {} };
     const pages = new Map<string, Best>();
     const { total, capped: isCapped } = forEachCombination(comp, lits, (answers) => {
@@ -189,18 +181,6 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       for (const [s, n] of perPage) if (n > (pages.get(s)?.n ?? 0)) pages.set(s, { n, answers });
       for (const [id, opts] of Object.entries(sim.visibleOptions)) {
         if (opts.length === 0 && !emptyOptions.has(id)) emptyOptions.set(id, answers);
-      }
-      const effective: Record<string, AnswerValue> = {};
-      for (const id of visible) if (id in answers) effective[id] = answers[id]!;
-      for (const info of requirable) {
-        const q = info.q;
-        if (visible.has(q.id) || requiredHidden.has(q.id)) continue;
-        if (
-          q.required === true ||
-          (q.required_if !== undefined && evaluateCondition(q.required_if, effective))
-        ) {
-          requiredHidden.set(q.id, answers);
-        }
       }
     });
     bestTotal.push(top);
@@ -268,33 +248,6 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
       location: { questionId: i.q.id, field: "options" },
       suggested_fix: {
         description: `Add an option to ${i.q.id} without a show_if (or one that covers this case), or loosen the option show_if Conditions.`,
-      },
-    });
-  }
-
-  for (const i of model.list) {
-    const answers = requiredHidden.get(i.q.id);
-    if (!answers || never.has(i.q.id) || unreliableAll.has(i.q.id)) continue;
-    const q = i.q;
-    const via = q.show_if ?? i.ancestors.map((a) => showIfOf.get(a)).find((c) => c !== undefined);
-    issues.push({
-      code: "required_but_hidden",
-      severity: "warning",
-      message: `${q.id} is ${q.required === true ? "required" : "required_if its Condition holds"} but can be hidden (e.g. when ${describeAnswers(answers, via ? conditionRefs(via) : [])}).`,
-      params: {
-        questionId: q.id,
-        required: q.required === true,
-        ...(via !== undefined && { source: via }),
-        ...answerParams(answers, via ? conditionRefs(via) : []),
-      },
-      location: {
-        questionId: q.id,
-        field: q.required === true ? "required" : "required_if",
-      },
-      suggested_fix: {
-        description: via
-          ? `Replace required: true with required_if: \`${via}\` so it is only required while visible.`
-          : `Make ${q.id} required only while it is visible: set required_if to the Condition that shows it.`,
       },
     });
   }
@@ -403,11 +356,6 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     });
   }
   return issues;
-}
-
-function conditionRefs(source: string): string[] {
-  const r = compileCondition(source);
-  return r.ok ? [...r.condition.references] : [];
 }
 
 /**

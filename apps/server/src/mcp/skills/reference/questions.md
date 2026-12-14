@@ -31,7 +31,7 @@ summary: Which question type fits, answer shapes for tests and conditions, and t
 - file_upload needs allowedTypes, maxSizeMb (at most 25) and maxFiles (1-10).
 - Test answers and simulate answers use the shapes above: numbers as numbers, lists as arrays, matrix as object, consent as boolean.
 - Changing a question type: update_item with `patch:{type:"dropdown"}`; null out fields the new type lacks (e.g. `minSelections: null`).
-- required means the respondent must answer it. Use `required_if` when the question can be hidden (see reference/conditions).
+- `required: true` means the respondent must answer it whenever it is shown; hidden questions are never required (see reference/conditions).
 - Set `prefill_from_url: true` to fill a question from `?q_id=value` on the public link.
 - Set `prefill_from_member: "email"` on an email question, or `"name"` on a text question, to fill it from the signed-in member's profile.
 - Titles and option labels are inline Markdown; description is block Markdown (reference/rich_text).

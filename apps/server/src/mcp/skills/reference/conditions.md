@@ -37,7 +37,7 @@ Remove: `condition: null`. `required_if` works on questions only.
 
 ## Required and hidden
 
-`required: true` on a question that can be hidden raises `required_but_hidden`. Put the same Condition in `required_if` instead.
+`required: true` means "required while shown": a question hidden by its own show_if or by a hidden parent, Group or Section is never required. A follow-up that must be answered whenever it appears is simply `required: true`. Use `required_if` only when requiredness depends on other answers than the ones that show it.
 
 ## Issue codes
 

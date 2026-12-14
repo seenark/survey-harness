@@ -16,7 +16,6 @@ export const ISSUE_CODES = [
   "condition_cycle",
   "question_never_visible",
   "no_visible_options",
-  "required_but_hidden",
   "condition_gap",
   "path_too_long",
   "exploration_capped",

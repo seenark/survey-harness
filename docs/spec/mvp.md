@@ -59,7 +59,7 @@ The admin connects their own AI client to our MCP server and builds the form by 
 31. As an admin, I want Condition cycles reported, so that the Form can never deadlock.
 32. As an admin, I want type mismatches reported (for example comparing a rating with text), so that Conditions do what they say.
 33. As an admin, I want a choice filter that can leave zero choices reported, so that respondents never face an empty question.
-34. As an admin, I want a question that is required but can be hidden reported, so that I decide deliberately whether that is correct.
+34. As an admin, I want a question that is required but can be hidden reported, so that I decide deliberately whether that is correct. (Later removed: `required` means required while shown, so a hidden question is never required and needs no report.)
 35. As an admin, I want file upload questions without type or size limits reported, so that I do not accept anything by accident.
 36. As an admin, I want questions that can never be shown reported, so that I can remove dead questions.
 37. As an admin, I want gaps between Conditions reported (for example `< 2` and `>= 3` leave 2 unhandled), so that no respondent falls through the logic.

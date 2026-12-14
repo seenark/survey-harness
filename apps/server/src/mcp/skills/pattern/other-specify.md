@@ -24,11 +24,11 @@ summary: A choice with an Other option that reveals a required text box.
     "id": "q_source_other",
     "title": "Please specify",
     "show_if": "q_source == 'other'",
-    "required_if": "q_source == 'other'"
+    "required": true
   }
 ]
 ```
 
 - multi_choice: `show_if: "'other' in q_source"`.
 - Put the text box right after the choice. Keep the value `other` stable; tests read it.
-- Use required_if, not required, since the box can be hidden.
+- `required: true` on the box is fine: it is only required while it is shown.

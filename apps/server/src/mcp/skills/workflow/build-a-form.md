@@ -12,7 +12,7 @@ summary: Build a Form step by step: pin down vague words, write tests from the a
 4. Build with edit_form. Sections first, then items inside them. Use reference/items for shapes, reference/questions to pick types.
    - Name ids by meaning: q_has_car, s_vehicle, not q_1.
    - Put each question the Condition reads BEFORE the question it controls.
-   - Use required_if, not required, for conditional questions.
+   - A follow-up that must be answered when it appears is `required: true`; it is never required while hidden.
 5. Read the response: Issue delta and readiness. Fix every error at once with one edit_form batch.
 6. Run tests (manage_tests with run). A failure means the Form or the test is wrong; decide from the admin's words, not from convenience.
 7. Cover optional polish with workflow/before-publish.
