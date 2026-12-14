@@ -1,6 +1,17 @@
 # coforms
 
-This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines React, TanStack Start, Elysia, and more.
+coforms is an MCP-native form builder. You describe a Form to your own AI client; coforms stores, checks, simulates and serves it. The project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack).
+
+## Connect your AI client
+
+The MCP endpoint is `https://coforms.codesook.dev/mcp` (remote, Streamable HTTP, OAuth). Clients register with a Client ID Metadata Document (ADR 0006), so only clients that support CIMD can connect.
+
+- **Claude** (claude.ai, Desktop, Claude Code): Settings → Connectors → Add custom connector, paste the URL, sign in with Google and allow. Claude Code: `claude mcp add --transport http coforms https://coforms.codesook.dev/mcp`.
+- **ChatGPT**: Settings → Apps & Connectors → Create (developer mode), paste the URL, choose OAuth, sign in and allow.
+- **VS Code / GitHub Copilot** (1.106+): Command Palette → "MCP: Add Server" → HTTP, paste the URL, then sign in when prompted.
+- **Not supported**: Cursor, Windsurf and Gemini CLI, which do not support CIMD client registration yet.
+
+Access is `forms:read` (read Forms, Issues, Test cases) or `forms:write` (also create, edit and delete). No client can publish: the admin confirms every publish on the Form's page. The tool table and its measured token cost (12 tools, 1,578 o200k tokens) are in `apps/server/src/mcp/TOOL-TABLE.md`; rerun `bun apps/server/src/mcp/measure-tools.ts` after changing a tool.
 
 ## Features
 
