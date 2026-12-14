@@ -539,6 +539,9 @@ function Progress({ answered, total, t }: { answered: number; total: number; t: 
   );
 }
 
+/** Keeps the focused field focused on press: its blur would reveal a rule message, shift the layout and make the click miss the button. */
+const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
 /** The visible Section to show: `wanted` when visible, else the nearest visible one (later wins a tie). */
 function pickPage(form: Form, visible: readonly string[], wanted: string | undefined) {
   if (visible.length === 0) return undefined;
@@ -826,11 +829,23 @@ export function FormRenderer({
                 </button>
               ) : null}
               {!lastPage ? (
-                <button key="next" type="button" onClick={() => move(1)} className={primaryButton}>
+                <button
+                  key="next"
+                  type="button"
+                  onMouseDown={keepFocus}
+                  onClick={() => move(1)}
+                  className={primaryButton}
+                >
                   {t.next}
                 </button>
               ) : onSubmit ? (
-                <button key="submit" type="submit" disabled={submitting} className={primaryButton}>
+                <button
+                  key="submit"
+                  type="submit"
+                  disabled={submitting}
+                  onMouseDown={keepFocus}
+                  className={primaryButton}
+                >
                   {submitting ? t.submitting : (submitLabel ?? t.submit)}
                 </button>
               ) : null}
@@ -839,6 +854,7 @@ export function FormRenderer({
             <button
               type="submit"
               disabled={submitting}
+              onMouseDown={keepFocus}
               className={`${primaryButton} mt-2 w-full @md:w-auto`}
             >
               {submitting ? t.submitting : (submitLabel ?? t.submit)}
