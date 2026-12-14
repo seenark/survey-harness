@@ -9,7 +9,7 @@ function DesignPage() {
   const data = usePreview();
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pt-0 pb-6">
+    <main className="mx-auto max-w-6xl px-4 pt-0 pb-6 xl:max-w-[88rem]">
       <DesignCanvas
         formId={data.form.id}
         document={data.form.document}

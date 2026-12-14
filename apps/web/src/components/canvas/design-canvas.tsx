@@ -43,7 +43,7 @@ import {
 } from "@coforms/ui/components/dropdown-menu";
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
-import { PageNav, type PagePill } from "@/components/canvas/page-nav";
+import { OutlineBar, OutlinePanel, buildOutline } from "@/components/canvas/canvas-outline";
 import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing";
 import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
@@ -378,25 +378,17 @@ export function DesignCanvas({
   }, [comments]);
   const openTotal = comments.filter((c) => c.status === "open").length;
 
-  const pagePills = useMemo<PagePill[]>(() => {
-    const visible = new Set(sim.visibleSections);
-    const flagged = new Set<string>();
-    for (const i of issues) {
-      const at = i.location.questionId ?? i.location.itemId ?? i.location.sectionId;
-      const section = at && sectionOf.get(at);
-      if (section) flagged.add(section);
-    }
-    for (const c of comments) {
-      const section = c.status === "open" && c.questionId && sectionOf.get(c.questionId);
-      if (section) flagged.add(section);
-    }
-    return document.sections.map((s) => ({
-      id: s.id,
-      title: stripRichText(s.title),
-      hidden: !visible.has(s.id),
-      flagged: flagged.has(s.id),
-    }));
-  }, [document, sim, issues, comments, sectionOf]);
+  const outline = useMemo(
+    () =>
+      buildOutline({
+        form: document,
+        issues,
+        openComments: comments.filter((c) => c.status === "open"),
+        sectionOf,
+        visibleSections: sim.visibleSections,
+      }),
+    [document, sim, issues, comments, sectionOf],
+  );
 
   const reset = () => {
     setRaw({});
@@ -521,7 +513,8 @@ export function DesignCanvas({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-6">
+      <div className="min-w-0 space-y-4">
       <div
         className="sticky z-10 -mx-4 flex items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur"
         style={{ top: headerBottom }}
@@ -624,17 +617,7 @@ export function DesignCanvas({
         </p>
       ) : null}
 
-      {formLevel.length > 0 ? (
-        <ul className="space-y-1.5">
-          {formLevel.map((issue, i) => (
-            <IssueNote key={`${issue.code}-${i}`} issue={issue} />
-          ))}
-        </ul>
-      ) : null}
-
-      {paged && current ? (
-        <PageNav pages={pagePills} current={current} onSelect={setPageId} />
-      ) : null}
+      <OutlineBar outline={outline} paged={paged} current={current} onSelect={setPageId} />
 
       <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
         <FormRenderer
@@ -847,6 +830,14 @@ export function DesignCanvas({
           </Button>
         </form>
       </Sheet>
+      </div>
+      <OutlinePanel
+        outline={outline}
+        paged={paged}
+        current={current}
+        onSelect={setPageId}
+        top={headerBottom}
+      />
     </div>
   );
 }
