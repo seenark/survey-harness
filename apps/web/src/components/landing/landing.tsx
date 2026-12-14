@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { Koala } from "@/components/koala";
 import { authClient } from "@/lib/auth-client";
 import { fetchMe } from "@/lib/me";
 
@@ -208,9 +209,23 @@ export function Landing() {
                     ดูวิธีเชื่อมต่อ
                   </a>
                 </div>
-                <p className="hero__proof">
-                  ตรวจ 3 แบบ: ช่องว่างของเงื่อนไข เงื่อนไขที่วนกลับ และข้อที่ไม่มีวันแสดง
-                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                  <Koala
+                    pose="waving"
+                    size={88}
+                    style={{
+                      flex: "none",
+                      ["--koala-fur" as string]: "#9ca3af",
+                      ["--koala-muzzle" as string]: "#f3f4f6",
+                      ["--koala-ink" as string]: "#171717",
+                      ["--koala-eye" as string]: "#171717",
+                      ["--koala-accent" as string]: "#0f766e",
+                    }}
+                  />
+                  <p className="hero__proof">
+                    ตรวจ 3 แบบ: ช่องว่างของเงื่อนไข เงื่อนไขที่วนกลับ และข้อที่ไม่มีวันแสดง
+                  </p>
+                </div>
               </div>
               <div
                 className="hero__art span-6 start-7"

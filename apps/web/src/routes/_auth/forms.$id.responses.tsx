@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@coforms/ui/components/dropdown-menu";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Download, Inbox } from "lucide-react";
+import { Download } from "lucide-react";
 import { useState } from "react";
 
 import { ResponseCards } from "@/components/responses/response-cards";
@@ -18,16 +18,16 @@ import {
   type TableRow,
 } from "@/components/responses/responses-api";
 import { ResponsesTable } from "@/components/responses/responses-table";
-import { EmptyState, InlineError } from "@/components/states";
+import { EmptyState, ErrorState, InlineError } from "@/components/states";
 import { NotFoundError } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/responses")({
   loader: ({ params }) => fetchResponsesPage(params.id, 0),
   errorComponent: ({ error }) => (
     <div className="container mx-auto max-w-3xl px-4 py-6">
-      <p className="text-muted-foreground">
-        {error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดคำตอบไม่สำเร็จ"}
-      </p>
+      <ErrorState
+        title={error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดคำตอบไม่สำเร็จ"}
+      />
     </div>
   ),
   component: ResponsesPage,
@@ -83,7 +83,6 @@ function ResponsesPage() {
         {rows.length === 0 ? (
           <Card>
             <EmptyState
-              icon={<Inbox />}
               title="ยังไม่มีคำตอบ"
               description="แชร์ลิงก์สาธารณะของฟอร์มเพื่อเริ่มรับคำตอบ"
               action={

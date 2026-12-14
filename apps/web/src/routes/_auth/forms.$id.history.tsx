@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { walkQuestions } from "@coforms/engine";
-import { HistoryIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { RevertSheet } from "@/components/history/revert-sheet";
@@ -56,7 +55,6 @@ function HistoryPage() {
         <SkeletonRows rows={5} />
       ) : items.length === 0 ? (
         <EmptyState
-          icon={<HistoryIcon />}
           title="ยังไม่มีประวัติ"
           description="ทุกการแก้ไขฉบับร่างจะถูกบันทึกไว้ที่นี่ และย้อนกลับได้"
         />
