@@ -12,7 +12,8 @@ import {
 import { childSlots } from "../tree";
 import { simulate, simulateWithHooks, type ConditionSite } from "../simulate";
 import type { Issue, Params } from "./issue";
-import { optionsOf, type Model, type QInfo } from "./model";
+import { buildComponents, type Component } from "./components";
+import { conditionSites, optionsOf, type Model, type QInfo } from "./model";
 
 export const MAX_COMBINATIONS = 10_000;
 export const MAX_PATH_LENGTH = 30;
@@ -55,14 +56,6 @@ function collectLiterals(model: Model): Map<string, Literals> {
       }
     });
   }
-  return out;
-}
-
-function conditionSites(q: Question): string[] {
-  const out: string[] = [];
-  if (q.show_if !== undefined) out.push(q.show_if);
-  if (q.required_if !== undefined) out.push(q.required_if);
-  for (const o of optionsOf(q) ?? []) if (o.show_if !== undefined) out.push(o.show_if);
   return out;
 }
 
@@ -117,26 +110,17 @@ function answerParams(answers: Answers, ids: readonly string[]): Params {
   };
 }
 
-/** Enumerates the explored answer combinations (capped at MAX_COMBINATIONS), calling `visit` for each. */
-export function forEachExploredAnswers(
-  model: Model,
+/** Enumerates the answer combinations of one component's varied questions (capped at MAX_COMBINATIONS). */
+function forEachCombination(
+  comp: Component,
+  lits: Map<string, Literals>,
   visit: (answers: Answers) => void,
-): { vary: QInfo[]; total: number; capped: boolean } {
-  const lits = collectLiterals(model);
-
-  // Questions to vary: every known question some parseable Condition references.
-  const referenced = new Set<string>();
-  for (const source of allSources(model)) {
-    const r = compileCondition(source);
-    if (!r.ok) continue;
-    for (const id of r.condition.references) if (model.byId.has(id)) referenced.add(id);
-  }
-  const vary = model.list.filter((i) => referenced.has(i.q.id));
+): { total: number; capped: boolean } {
+  const { vary } = comp;
   const domains = vary.map((i) => candidates(i, lits.get(i.q.id)));
 
   let total = 1;
   for (const d of domains) total *= d.length;
-  const capped = total > MAX_COMBINATIONS;
   const count = Math.min(total, MAX_COMBINATIONS);
 
   for (let n = 0; n < count; n++) {
@@ -150,8 +134,10 @@ export function forEachExploredAnswers(
     }
     visit(answers);
   }
-  return { vary, total, capped };
+  return { total, capped: total > MAX_COMBINATIONS };
 }
+
+type Best = { n: number; answers: Answers };
 
 export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<string>): Issue[] {
   const issues: Issue[] = [];
@@ -169,46 +155,88 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   const visibleEver = new Set<string>();
   const emptyOptions = new Map<string, Answers>();
   const requiredHidden = new Map<string, Answers>();
-  const requirable = model.list.filter(
-    (i) => i.q.required === true || i.q.required_if !== undefined,
-  );
-  let longest = 0;
-  let longestAnswers: Answers = {};
-
-  const { vary, total, capped } = forEachExploredAnswers(model, (answers) => {
-    const sim = simulate(form, answers);
-    const visible = new Set(sim.visibleQuestions);
-    for (const id of visible) visibleEver.add(id);
-    if (visible.size > longest) {
-      longest = visible.size;
-      longestAnswers = answers;
-    }
-    for (const [id, opts] of Object.entries(sim.visibleOptions)) {
-      if (opts.length === 0 && !emptyOptions.has(id)) emptyOptions.set(id, answers);
-    }
-    const effective: Record<string, AnswerValue> = {};
-    for (const id of visible) if (id in answers) effective[id] = answers[id]!;
-    for (const info of requirable) {
-      const q = info.q;
-      if (visible.has(q.id) || requiredHidden.has(q.id)) continue;
-      if (
-        q.required === true ||
-        (q.required_if !== undefined && evaluateCondition(q.required_if, effective))
-      ) {
-        requiredHidden.set(q.id, answers);
-      }
-    }
-  });
-
   const never = new Set<string>();
-  if (!capped) {
-    for (const i of model.list) if (!visibleEver.has(i.q.id)) never.add(i.q.id);
+  const sectionOf = (id: string) => model.byId.get(id)!.ancestors.at(-1)!;
+
+  // Longest path: components are independent, so their longest paths add up.
+  const { plain, comps } = buildComponents(form, model);
+  const bestTotal: Best[] = [];
+  const bestPage = new Map<string, Best[]>();
+  const plainPage = new Map<string, number>();
+  for (const i of plain) {
+    const s = sectionOf(i.q.id);
+    plainPage.set(s, (plainPage.get(s) ?? 0) + 1);
+  }
+  let capped: { comp: Component; total: number } | undefined;
+
+  for (const comp of comps) {
+    const requirable = comp.questions.filter(
+      (i) => i.q.required === true || i.q.required_if !== undefined,
+    );
+    let top: Best = { n: -1, answers: {} };
+    const pages = new Map<string, Best>();
+    const { total, capped: isCapped } = forEachCombination(comp, lits, (answers) => {
+      const sim = simulate(comp.form, answers);
+      const visible = new Set(sim.visibleQuestions);
+      for (const id of visible) visibleEver.add(id);
+      for (const id of sim.visibleSections) visibleEver.add(id);
+      if (visible.size > top.n) top = { n: visible.size, answers };
+      const perPage = new Map<string, number>();
+      for (const id of visible) {
+        const s = sectionOf(id);
+        perPage.set(s, (perPage.get(s) ?? 0) + 1);
+      }
+      for (const [s, n] of perPage) if (n > (pages.get(s)?.n ?? 0)) pages.set(s, { n, answers });
+      for (const [id, opts] of Object.entries(sim.visibleOptions)) {
+        if (opts.length === 0 && !emptyOptions.has(id)) emptyOptions.set(id, answers);
+      }
+      const effective: Record<string, AnswerValue> = {};
+      for (const id of visible) if (id in answers) effective[id] = answers[id]!;
+      for (const info of requirable) {
+        const q = info.q;
+        if (visible.has(q.id) || requiredHidden.has(q.id)) continue;
+        if (
+          q.required === true ||
+          (q.required_if !== undefined && evaluateCondition(q.required_if, effective))
+        ) {
+          requiredHidden.set(q.id, answers);
+        }
+      }
+    });
+    bestTotal.push(top);
+    for (const [s, b] of pages) bestPage.set(s, [...(bestPage.get(s) ?? []), b]);
+    if (isCapped) {
+      if (!capped || total > capped.total) capped = { comp, total };
+    } else {
+      // A capped component may have missed the states that show a member.
+      for (const i of comp.questions) if (!visibleEver.has(i.q.id)) never.add(i.q.id);
+      for (const s of comp.sections) if (!visibleEver.has(s)) never.add(s);
+    }
+  }
+
+  const merge = (parts: Best[]): Answers => Object.assign({}, ...parts.map((p) => p.answers));
+  const longest = plain.length + bestTotal.reduce((n, b) => n + b.n, 0);
+  const pageCount = (s: string) =>
+    (plainPage.get(s) ?? 0) + (bestPage.get(s) ?? []).reduce((n, b) => n + b.n, 0);
+
+  for (const s of form.sections) {
+    if (!never.has(s.id) || unreliable.has(s.id)) continue;
+    issues.push({
+      code: "section_never_visible",
+      severity: "error",
+      message: `Section ${s.id} can never be shown: no combination of answers satisfies its show_if \`${s.show_if}\`.`,
+      params: { sectionId: s.id, source: s.show_if! },
+      location: { sectionId: s.id, field: "show_if" },
+      suggested_fix: {
+        description: `Change the show_if of ${s.id} so some answers make it visible, or remove the section.`,
+      },
+    });
   }
 
   for (const i of model.list) {
     const q = i.q;
     if (!never.has(q.id) || unreliableAll.has(q.id)) continue;
-    if (i.ancestors.some((a) => never.has(a))) continue;
+    if (i.ancestors.some((a) => model.byId.has(a) && never.has(a))) continue;
     issues.push({
       code: "question_never_visible",
       severity: "error",
@@ -317,43 +345,60 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     }
   }
 
-  if (longest > MAX_PATH_LENGTH) {
+  const tooLong = (count: number, answers: Answers, location: Issue["location"]) => {
+    const ids = Object.keys(answers);
     issues.push({
       code: "path_too_long",
       severity: "suggestion",
-      message: `A respondent can be shown ${longest} questions (limit ${MAX_PATH_LENGTH}), e.g. when ${describeAnswers(
-        longestAnswers,
-        vary.map((i) => i.q.id),
-      )}.`,
+      message: `A respondent can be shown ${count} questions${location.sectionId ? ` on page ${location.sectionId}` : ""} (limit ${MAX_PATH_LENGTH}), e.g. when ${describeAnswers(answers, ids)}.`,
       params: {
-        count: longest,
+        count,
         limit: MAX_PATH_LENGTH,
-        ...answerParams(
-          longestAnswers,
-          vary.map((i) => i.q.id),
-        ),
+        ...(location.sectionId !== undefined && { sectionId: location.sectionId }),
+        ...answerParams(answers, ids),
       },
-      location: {},
+      location,
       suggested_fix: {
-        description: `Shorten the longest path: remove questions or hide some behind show_if Conditions so no respondent sees more than ${MAX_PATH_LENGTH}.`,
+        description: `Shorten the longest path: remove questions or hide some behind show_if Conditions so no respondent sees more than ${MAX_PATH_LENGTH}${location.sectionId ? " on one page" : ""}.`,
+      },
+    });
+  };
+  if (form.layout === "paged") {
+    for (const s of form.sections) {
+      const count = pageCount(s.id);
+      if (count > MAX_PATH_LENGTH)
+        tooLong(count, merge(bestPage.get(s.id) ?? []), { sectionId: s.id });
+    }
+  } else if (longest > MAX_PATH_LENGTH) {
+    tooLong(longest, merge(bestTotal), {});
+    issues.push({
+      code: "long_form_not_paged",
+      severity: "suggestion",
+      message: `A respondent can be shown ${longest} questions on one page. Set layout to "paged" to show one Section at a time.`,
+      params: { count: longest },
+      location: { field: "layout" },
+      suggested_fix: {
+        description: "Show the Form one Section at a time.",
+        operation: { type: "set_form", layout: "paged" },
       },
     });
   }
 
   if (capped) {
+    const vary = capped.comp.vary;
     issues.push({
       code: "exploration_capped",
       severity: "suggestion",
-      message: `Conditions reference ${vary.length} questions with ${total} answer combinations; only the first ${MAX_COMBINATIONS} were explored, so some problems may not be reported.`,
+      message: `Conditions reference ${vary.length} questions with ${capped.total} answer combinations that depend on each other; only the first ${MAX_COMBINATIONS} were explored, so some problems may not be reported.`,
       params: {
         questionCount: vary.length,
-        combinations: total,
+        combinations: capped.total,
         limit: MAX_COMBINATIONS,
       },
       location: {},
       suggested_fix: {
         description:
-          "Simplify the Conditions so fewer questions drive visibility, then validate again.",
+          "Simplify the Conditions so fewer questions drive visibility together, then validate again.",
       },
     });
   }
@@ -376,16 +421,21 @@ export function reachableOutcomes(
   site: (s: ConditionSite) => string,
 ): { outcomes: Map<string, { t: boolean; f: boolean }>; capped: boolean } {
   const outcomes = new Map<string, { t: boolean; f: boolean }>();
-  const { capped } = forEachExploredAnswers(model, (answers) => {
-    simulateWithHooks(form, answers, {
-      onCondition(s, result) {
-        const k = site(s);
-        const o = outcomes.get(k) ?? { t: false, f: false };
-        if (result) o.t = true;
-        else o.f = true;
-        outcomes.set(k, o);
-      },
+  const lits = collectLiterals(model);
+  let anyCapped = false;
+  for (const comp of buildComponents(form, model).comps) {
+    const { capped } = forEachCombination(comp, lits, (answers) => {
+      simulateWithHooks(comp.form, answers, {
+        onCondition(s, result) {
+          const k = site(s);
+          const o = outcomes.get(k) ?? { t: false, f: false };
+          if (result) o.t = true;
+          else o.f = true;
+          outcomes.set(k, o);
+        },
+      });
     });
-  });
-  return { outcomes, capped };
+    anyCapped ||= capped;
+  }
+  return { outcomes, capped: anyCapped };
 }

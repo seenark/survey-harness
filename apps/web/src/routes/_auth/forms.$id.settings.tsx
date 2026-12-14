@@ -5,14 +5,13 @@ import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
-import { imageSrc } from "@/components/form-renderer";
+import { ImageLibrary, IMAGE_TYPES, imageFileUrl } from "@/components/settings/images";
 import { themeStyle } from "@/components/form-renderer/theme";
 import { usePreview } from "@/lib/preview";
 
 export const Route = createFileRoute("/_auth/forms/$id/settings")({ component: SettingsPage });
 
-const LOGO_TYPES = "image/png,image/jpeg,image/webp";
-const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 const ROUNDNESS = {
   none: "เหลี่ยม",
   small: "มนเล็กน้อย",
@@ -52,7 +51,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
   async function upload(file: File) {
     setError(null);
     if (file.size > LOGO_MAX_BYTES) {
-      setError("โลโก้ต้องมีขนาดไม่เกิน 2 MB");
+      setError("โลโก้ต้องมีขนาดไม่เกิน 5 MB");
       return;
     }
     setBusy(true);
@@ -82,7 +81,9 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
       <div className="flex flex-wrap items-center gap-3">
         {document.logo ? (
           <img
-            src={imageSrc(document, document.logo.image)}
+            src={imageFileUrl(
+              document.images?.find((i) => i.id === document.logo!.image)?.fileId ?? "",
+            )}
             alt="โลโก้ปัจจุบัน"
             className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
           />
@@ -95,7 +96,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
         <input
           ref={input}
           type="file"
-          accept={LOGO_TYPES}
+          accept={IMAGE_TYPES}
           className="sr-only"
           aria-label="อัปโหลดโลโก้"
           onChange={(event) => {
@@ -108,7 +109,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
           {busy ? "กำลังอัปโหลด…" : document.logo ? "เปลี่ยนโลโก้" : "อัปโหลดโลโก้"}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">PNG, JPEG หรือ WebP ขนาดไม่เกิน 2 MB</p>
+      <p className="text-xs text-muted-foreground">PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB</p>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -188,6 +189,10 @@ function SettingsPage() {
 
       <Section id="settings-logo" title="โลโก้">
         <Logo formId={form.id} document={document} />
+      </Section>
+
+      <Section id="images" title="รูปภาพของฟอร์ม">
+        <ImageLibrary formId={form.id} document={document} />
       </Section>
 
       <Section id="settings-welcome" title="หน้าต้อนรับ">

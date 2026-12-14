@@ -140,7 +140,7 @@ const ISSUES: Record<string, (p: Params) => { title: string; fix?: string }> = {
   }),
   link_scheme_not_allowed: (p) => ({
     title: `ลิงก์${inItem(p)}ใช้รูปแบบที่ไม่อนุญาต`,
-    fix: "ใช้ลิงก์ที่ขึ้นต้นด้วย https:// หรือ http://",
+    fix: "ใช้ลิงก์ที่ขึ้นต้นด้วย https:// หรือ mailto:",
   }),
   image_missing_alt: (p) => ({
     title: `รูปภาพ${inItem(p)}ยังไม่มีคำอธิบาย`,
@@ -212,6 +212,8 @@ export const OPERATION_TYPES = [
   "set_condition",
   "set_validations",
   "set_form",
+  "add_image",
+  "remove_image",
 ] as const;
 
 const FIELD_LABELS: Record<string, string> = {
@@ -249,6 +251,8 @@ const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params, titles?: 
       `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ${q(p.path, t)}`,
     set_validations: (p) => `${p.set ? "ตั้ง" : "ลบ"}กฎตรวจคำตอบ ${s(p.id)}`,
     set_form: () => "ตั้งค่าฟอร์ม",
+    add_image: (p) => `เพิ่มรูป ${s(p.id)} ในคลังรูป`,
+    remove_image: (p) => `ลบรูป ${s(p.id)} ออกจากคลังรูป`,
   };
 
 export function formatOperation(
@@ -374,5 +378,7 @@ export function formatTestDiff(d: TestDiff): string {
       return `ข้อที่ต้องตอบควรเป็น ${ids(d.expected)} แต่เป็น ${ids(d.actual)}`;
     case "options":
       return `ตัวเลือกของ ${s(d.questionId)} ควรเป็น ${ids(d.expected)} แต่เป็น ${ids(d.actual)}`;
+    case "invalid":
+      return `ข้อที่ควรไม่ผ่านกฎตรวจคำตอบคือ ${ids(d.expected)} แต่เป็น ${ids(d.actual)}`;
   }
 }

@@ -233,10 +233,7 @@ export function isAnswered(v: Answers[string]): boolean {
   return true;
 }
 
-function bindingsFor(
-  { condition, hasRefs }: Compiled,
-  answers: Answers,
-): Record<string, CelInput> {
+function bindingsFor({ condition, hasRefs }: Compiled, answers: Answers): Record<string, CelInput> {
   const bindings: Record<string, CelInput> = {};
   for (const name of condition.references) {
     const v = answers[name];

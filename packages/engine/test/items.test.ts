@@ -1,3 +1,4 @@
+import { branding } from "./fixtures/branding";
 import { describe, expect, test } from "bun:test";
 import {
   answerSchema,
@@ -13,6 +14,7 @@ import {
 const text = (id: string, extra: object = {}) => ({ type: "text", id, title: id, ...extra });
 const doc = (...items: unknown[]) => ({
   schemaVersion: 1,
+  ...branding,
   title: "T",
   sections: [{ id: "s_a", title: "A", items }],
 });
@@ -105,6 +107,7 @@ describe("parseForm items", () => {
 describe("simulate visibility", () => {
   const form = load({
     schemaVersion: 1,
+    ...branding,
     title: "T",
     sections: [
       {
@@ -191,6 +194,7 @@ describe("Conditions on sections and items", () => {
     ).toBe("t_a");
     const syntax = load({
       schemaVersion: 1,
+      ...branding,
       title: "T",
       sections: [{ id: "s_a", title: "A", show_if: "q_x ==", items: [] }],
     });
@@ -209,6 +213,7 @@ describe("Conditions on sections and items", () => {
   test("questions inside a gated section never show when its Condition is impossible", () => {
     const f = load({
       schemaVersion: 1,
+      ...branding,
       title: "T",
       sections: [
         { id: "s_a", title: "A", items: [text("q_a")] },

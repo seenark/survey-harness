@@ -4,10 +4,10 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { createApp } from "./app";
 import {
-  fetchLogo,
+  fetchImage,
   isForbiddenAddress,
-  logoFetchOptions,
-  type LogoFetchOptions,
+  imageFetchOptions,
+  type ImageFetchOptions,
 } from "./domain/branding";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
@@ -18,7 +18,7 @@ const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(async () => {
   // The images are served from localhost; the network guard is tested in its own describe.
-  logoFetchOptions.allowPrivateNetwork = true;
+  imageFetchOptions.allowPrivateNetwork = true;
   await resetDb(db);
 });
 
@@ -30,6 +30,8 @@ const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const png = (size = 64) => {
   const bytes = new Uint8Array(size);
   bytes.set(PNG_HEAD);
+  new DataView(bytes.buffer).setUint32(16, 8); // IHDR width
+  new DataView(bytes.buffer).setUint32(20, 6); // IHDR height
   return bytes;
 };
 
@@ -50,7 +52,7 @@ const images = Bun.serve({
       });
     }
     if (path === "/huge.png") {
-      return new Response(png(2 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
+      return new Response(png(5 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } });
     }
     return new Response("nope", { status: 404 });
   },
@@ -134,7 +136,7 @@ describe("branding tools", () => {
     expect(doc.welcome).toBeUndefined();
   });
 
-  test("set_logo stores a PNG from a URL and the public route redirects to it", async () => {
+  test("set_logo stores a PNG from a URL and the public route serves it", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
     const result = await client.callTool({
       name: "set_logo",
@@ -145,9 +147,12 @@ describe("branding tools", () => {
     expect(await storage.size(`logos/${fileId}`)).toBe(64);
     expect(await db.revision.count({ where: { formId } })).toBe(1);
 
-    const res = await app.handle(new Request(`${baseUrl}/api/public/logos/${fileId}`));
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain(`logos/${fileId}`);
+    expect((await draft(formId)).images[0]).toMatchObject({ width: 8, height: 6 });
+    const res = await app.handle(new Request(`${baseUrl}/api/public/images/${fileId}`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toContain("immutable");
+    expect((await res.arrayBuffer()).byteLength).toBe(64);
   });
 
   test("set_logo refuses SVG, oversized, mislabelled and missing images", async () => {
@@ -170,9 +175,9 @@ describe("branding tools", () => {
     expect(await db.revision.count({ where: { formId } })).toBe(0);
   });
 
-  test("public logo route 404s for unknown or malformed ids", async () => {
+  test("public image route 404s for unknown or malformed ids", async () => {
     for (const id of ["AAAAAAAAAAAAAAAAAAAAAA", "x", "..%2Fsecret"]) {
-      const res = await app.handle(new Request(`${baseUrl}/api/public/logos/${id}`));
+      const res = await app.handle(new Request(`${baseUrl}/api/public/images/${id}`));
       expect(res.status).toBe(404);
     }
   });
@@ -180,7 +185,7 @@ describe("branding tools", () => {
 
 describe("set_logo network guard", () => {
   beforeEach(() => {
-    logoFetchOptions.allowPrivateNetwork = false;
+    imageFetchOptions.allowPrivateNetwork = false;
   });
 
   test("refuses loopback, private, metadata, localhost, odd ports and non-http schemes", async () => {
@@ -233,7 +238,7 @@ describe("set_logo network guard", () => {
 
   test("vets every redirect hop and connects to the vetted address", async () => {
     const seen: string[] = [];
-    const options: LogoFetchOptions = {
+    const options: ImageFetchOptions = {
       resolve: async (host) => (host === "cdn.test" ? ["93.184.216.34"] : ["10.0.0.5"]),
       fetch: (async (target: URL) => {
         seen.push(target.href);
@@ -247,16 +252,16 @@ describe("set_logo network guard", () => {
         return new Response(null, { status: 302, headers: { location: "/hop" } });
       }) as unknown as typeof fetch,
     };
-    const refused = await fetchLogo("http://cdn.test/start", options);
+    const refused = await fetchImage("http://cdn.test/start", options);
     expect(refused.ok).toBe(false);
     expect(seen).toEqual(["http://93.184.216.34/start", "http://93.184.216.34/hop"]);
 
-    const ok = await fetchLogo("http://cdn.test/ok.png", options);
+    const ok = await fetchImage("http://cdn.test/ok.png", options);
     expect(ok.ok).toBe(true);
   });
 
   test("gives up after 3 redirects", async () => {
-    const result = await fetchLogo("http://cdn.test/a", {
+    const result = await fetchImage("http://cdn.test/a", {
       resolve: async () => ["93.184.216.34"],
       fetch: (async () =>
         new Response(null, {
@@ -301,7 +306,7 @@ describe("admin logo upload", () => {
     const bob = await user("Bob", "bob@example.com");
     const svg = new File(["<svg/>"], "l.svg", { type: "image/svg+xml" });
     expect((await upload(ada.formId, ada.cookie, svg)).status).toBe(422);
-    const huge = new File([png(2 * 1024 * 1024 + 1)], "l.png", { type: "image/png" });
+    const huge = new File([png(5 * 1024 * 1024 + 1)], "l.png", { type: "image/png" });
     expect((await upload(ada.formId, ada.cookie, huge)).status).toBe(422);
     const ok = new File([png()], "l.png", { type: "image/png" });
     expect((await upload(ada.formId, null, ok)).status).toBe(401);

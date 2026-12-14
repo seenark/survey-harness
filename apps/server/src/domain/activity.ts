@@ -30,6 +30,10 @@ export function renderActivity(kind: string, p: Record<string, unknown>): string
       return `${p.set ? "set" : "removed"} validation rules of ${str(p.id)}`;
     case "set_form":
       return `changed form settings (${list(p.fields)})`;
+    case "add_image":
+      return `added image ${str(p.id)} to the image library`;
+    case "remove_image":
+      return `removed image ${str(p.id)} from the image library`;
     case "operations_applied":
       return `applied ${str(p.count)} changes`;
     case "revert":

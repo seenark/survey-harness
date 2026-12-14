@@ -31,6 +31,15 @@ export function optionsOf(q: Question): OptionLike[] | undefined {
   return Array.isArray(o) ? (o as OptionLike[]) : undefined;
 }
 
+/** Every Condition source on a question: its show_if, required_if and option show_ifs. */
+export function conditionSites(q: Question): string[] {
+  const out: string[] = [];
+  if (q.show_if !== undefined) out.push(q.show_if);
+  if (q.required_if !== undefined) out.push(q.required_if);
+  for (const o of optionsOf(q) ?? []) if (o.show_if !== undefined) out.push(o.show_if);
+  return out;
+}
+
 export function buildModel(form: Form): Model {
   const list: QInfo[] = [];
   const byId = new Map<string, QInfo>();

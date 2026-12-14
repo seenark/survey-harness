@@ -1,6 +1,7 @@
 import type { Database } from "@coforms/db";
 import {
   isQuestion,
+  stripRichText,
   parseForm,
   walkItems,
   walkQuestions,
@@ -47,7 +48,7 @@ function mergeVersions(versions: ParsedVersion[]) {
       let entry = labels.get(id);
       if (!entry) {
         entry = {
-          title: q.title,
+          title: stripRichText(q.title),
           options: new Map(),
           matrixRows: new Map(),
           matrixColumns: new Map(),
@@ -218,7 +219,7 @@ export async function getResponseDetail(
     answers.push({
       questionId: item.id,
       title: entry.title,
-      sectionTitle: section.title,
+      sectionTitle: stripRichText(section.title),
       depth,
       text: cell.text,
       ...(cell.files && {

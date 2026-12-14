@@ -18,6 +18,7 @@
     "@coforms/db": "workspace:*",
     "@coforms/engine": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@sinclair/typebox": "^0.34.52",
     "better-auth": "catalog:",
     "elysia": "^1.4.32",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
+    "js-tiktoken": "^1.0.21",
     "tsdown": "^0.23.7",
     "typescript": "catalog:"
   }

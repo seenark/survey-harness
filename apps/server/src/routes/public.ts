@@ -15,7 +15,10 @@ import type { Storage } from "../storage";
 export type PublicRouteDeps = { db: Database; storage: Storage };
 
 const TOO_LARGE = { error: "Answers are too large" };
-const answersBody = t.Object({ answers: t.Record(t.String(), t.Unknown()) });
+const answersBody = t.Object({
+  answers: t.Record(t.String(), t.Unknown()),
+  sectionId: t.Optional(t.String()),
+});
 
 export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
   new Elysia()
@@ -39,9 +42,10 @@ export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
     .put(
       "/api/public/partials/:token",
       async ({ params, body, status }) => {
-        const result = await savePartial(db, params.token, body.answers);
+        const result = await savePartial(db, params.token, body.answers, body.sectionId);
         if (result.ok) return { ok: true };
         if (result.kind === "too_large") return status(413, TOO_LARGE);
+        if (result.kind === "bad_section") return status(400, { error: "Unknown sectionId" });
         return result.kind === "expired"
           ? status(410, { error: "These saved answers have expired" })
           : status(404, { error: "Saved answers not found" });

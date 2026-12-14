@@ -46,12 +46,10 @@ export function ruleIssues(model: Model): Issue[] {
         });
       };
       const syntax = (message: string, extra: Params = {}) =>
-        err(
-          "validation_syntax",
-          message,
-          `Rewrite the rule using only ${ALLOWED}.`,
-          { detail: message, ...extra },
-        );
+        err("validation_syntax", message, `Rewrite the rule using only ${ALLOWED}.`, {
+          detail: message,
+          ...extra,
+        });
       const mismatch = (message: string, description: string) =>
         err("validation_type_mismatch", message, description);
 
@@ -146,8 +144,17 @@ export function ruleIssues(model: Model): Issue[] {
             if (fn in ORDER) {
               const [a, b] = args.map(check) as [Kind, Kind];
               for (const k of [a, b]) need(k, ["number", "string"], `\`${ORDER[fn]}\``);
-              if (a !== b && a !== UNKNOWN && b !== UNKNOWN && (a === "number" || a === "string") && (b === "number" || b === "string")) {
-                mismatch(`cannot compare ${a} ${ORDER[fn]} ${b}`, "Compare numbers with numbers and text with text.");
+              if (
+                a !== b &&
+                a !== UNKNOWN &&
+                b !== UNKNOWN &&
+                (a === "number" || a === "string") &&
+                (b === "number" || b === "string")
+              ) {
+                mismatch(
+                  `cannot compare ${a} ${ORDER[fn]} ${b}`,
+                  "Compare numbers with numbers and text with text.",
+                );
               }
               return "bool";
             }
@@ -188,7 +195,9 @@ export function ruleIssues(model: Model): Issue[] {
             return UNKNOWN;
           }
           default:
-            syntax("this construct (field access, comprehension, map or message literal) is not allowed");
+            syntax(
+              "this construct (field access, comprehension, map or message literal) is not allowed",
+            );
             return UNKNOWN;
         }
       };

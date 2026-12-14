@@ -3,6 +3,7 @@ import {
   applyOperations,
   publishedIdsOf,
   validate,
+  walkItems,
   type Form,
   type FormImage,
   type Issue,
@@ -147,6 +148,8 @@ export type ApplyResult =
       index: number;
       message: string;
       suggested_fix: string;
+      /** Set when `removeImages` named an image that is still in use; `items` are the ids that use it. */
+      inUse?: { imageId: string; items: string[] };
     };
 
 const optionPath = (op: { id: string; optionValue?: string }) =>
@@ -195,6 +198,19 @@ function describeOperation(op: Operation): Required<RevisionOperation> {
   }
 }
 
+/** Ids of everything in the Form that points at an image: `logo`, `cover`, image items and questions with option images. */
+export function imageUsers(form: Form, imageId: string): string[] {
+  const users: string[] = [];
+  if (form.logo?.image === imageId) users.push("logo");
+  if (form.cover?.image === imageId) users.push("cover");
+  walkItems(form, (item) => {
+    if (item.type === "image" && item.image === imageId) users.push(item.id);
+    else if ("options" in item && item.options.some((o) => o.image === imageId))
+      users.push(item.id);
+  });
+  return users;
+}
+
 const issueKey = (i: Issue) => `${i.code}\u0000${JSON.stringify(i.location)}\u0000${i.message}`;
 
 /** Activity params of a newly appeared issue: the engine's own params plus `at`, where it was found. */
@@ -211,7 +227,8 @@ function issueParams(issue: Issue): ActivityParams {
  * Applies engine Operations to the Draft as one unit: one Revision whose `operations` lists each of them,
  * one activity entry (plus one per new issue) and one `draft_changed` event. If any operation is refused
  * nothing is written and the failing index is returned. `images` are added to the Form's image library
- * first, in the same Revision (for ops that point at them). Draft, Revision and ActivityEntries are written
+ * first (for ops that point at them); `removeImages` are dropped from it last, and refused with `inUse`
+ * while something still points at them. Library changes are recorded in the same Revision. Draft, Revision and ActivityEntries are written
  * in one transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
  * Ids that a published Version already used cannot be renamed. Returns the validation issues of the
  * result and logs the error/warning issues this write introduced.
@@ -224,6 +241,7 @@ export async function applyDraftOperations(
     ops: readonly Operation[];
     actor: Actor;
     images?: readonly FormImage[];
+    removeImages?: readonly string[];
   },
 ): Promise<ApplyResult> {
   const { workspaceId, formId, ops, actor } = input;
@@ -248,20 +266,55 @@ export async function applyDraftOperations(
     if (!applied.ok) {
       return { ok: false, kind: "operation", index: applied.index, ...applied.error };
     }
+    for (const imageId of input.removeImages ?? []) {
+      if (!applied.form.images?.some((i) => i.id === imageId)) {
+        return {
+          ok: false,
+          kind: "operation",
+          index: 0,
+          message: `There is no image ${imageId} in the image library`,
+          suggested_fix: "List the images of the Form and use one of their ids",
+        };
+      }
+      const items = imageUsers(applied.form, imageId);
+      if (items.length > 0) {
+        return {
+          ok: false,
+          kind: "operation",
+          index: 0,
+          message: `Image ${imageId} is still used by ${items.join(", ")}`,
+          suggested_fix: "Remove the image from those items first, then remove it from the library",
+          inUse: { imageId, items },
+        };
+      }
+    }
+    const gone = new Set(input.removeImages);
+    const form: Form = gone.size
+      ? { ...applied.form, images: applied.form.images!.filter((i) => !gone.has(i.id)) }
+      : applied.form;
 
-    const issues = validate(applied.form);
+    const issues = validate(form);
     const known = new Set(validate(before).map(issueKey));
     const fresh = issues.filter((i) => i.severity !== "suggestion" && !known.has(issueKey(i)));
 
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
     const number = (last._max.number ?? 0) + 1;
-    const operations = ops.map(describeOperation);
-    await tx.draft.update({ where: { formId }, data: { document: applied.form } });
+    const library = (type: string, ids: readonly string[]): Required<RevisionOperation>[] =>
+      ids.map((id) => ({ type, ids: [id], detail: { id } }));
+    const operations = [
+      ...library(
+        "add_image",
+        (input.images ?? []).map((i) => i.id),
+      ),
+      ...ops.map(describeOperation),
+      ...library("remove_image", input.removeImages ?? []),
+    ];
+    await tx.draft.update({ where: { formId }, data: { document: form } });
     const revision = await tx.revision.create({
       data: {
         formId,
         number,
-        document: applied.form,
+        document: form,
         authorKind: actor.kind,
         authorClientId: actor.kind === "ai" ? actor.clientId : null,
         authorLabel: actor.label,
@@ -283,7 +336,7 @@ export async function applyDraftOperations(
     }
     return {
       ok: true,
-      document: applied.form,
+      document: form,
       revision: number,
       issues,
       notes: applied.notes ?? [],

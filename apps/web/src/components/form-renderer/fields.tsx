@@ -50,7 +50,13 @@ const asRecord = (v: Answers[string]): Record<string, string> =>
 
 const STRINGS = {
   th: { search: "ค้นหา", empty: "ไม่พบตัวเลือก", choose: "เลือก...", today: "วันนี้", clear: "ล้าง" },
-  en: { search: "Search", empty: "No options found", choose: "Choose...", today: "Today", clear: "Clear" },
+  en: {
+    search: "Search",
+    empty: "No options found",
+    choose: "Choose...",
+    today: "Today",
+    clear: "Clear",
+  },
 } as const;
 const langOf = (form: Form | undefined) => (form?.language === "en" ? "en" : "th");
 
@@ -163,7 +169,9 @@ function DatetimeField({
     <DatePicker
       id={id}
       value={date || undefined}
-      onChange={(d) => onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)}
+      onChange={(d) =>
+        onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)
+      }
       min={q.minDate}
       max={q.maxDate}
       calendar={lang === "th" ? "buddhist" : "gregorian"}

@@ -5,7 +5,10 @@ import { getEncoding } from "js-tiktoken";
 import { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS } from "./definitions";
 
 const handler = createMcpHandler(() => {
-  const server = new McpServer({ name: "coforms", version: "0" }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer(
+    { name: "coforms", version: "0" },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
   for (const t of TOOL_DEFINITIONS) {
     const { name, scope: _scope, ...config } = t;
     server.registerTool(name, config, async () => ({ content: [] }));
@@ -21,7 +24,12 @@ const res = await handler.fetch(
   }),
 );
 const body = await res.text();
-const data = body.startsWith("event:") ? body.split("\n").find((l) => l.startsWith("data:"))!.slice(5) : body;
+const data = body.startsWith("event:")
+  ? body
+      .split("\n")
+      .find((l) => l.startsWith("data:"))!
+      .slice(5)
+  : body;
 const tools: { name: string }[] = JSON.parse(data).result.tools;
 
 const enc = getEncoding("o200k_base");
@@ -30,9 +38,14 @@ const rows = tools.map((t) => ({ name: t.name, tokens: count(t) }));
 const total = rows.reduce((n, r) => n + r.tokens, 0);
 const instructions = enc.encode(SERVER_INSTRUCTIONS).length;
 
-if (process.argv.includes("--json")) console.log(JSON.stringify({ rows, total, instructions, listAll: count(tools) }));
+if (process.argv.includes("--json"))
+  console.log(JSON.stringify({ rows, total, instructions, listAll: count(tools) }));
 else {
   for (const r of rows) console.log(r.name.padEnd(18), String(r.tokens).padStart(5));
-  console.log("TOTAL".padEnd(18), String(total).padStart(5), "(tools/list entries, compact JSON, o200k)");
+  console.log(
+    "TOTAL".padEnd(18),
+    String(total).padStart(5),
+    "(tools/list entries, compact JSON, o200k)",
+  );
   console.log("instructions".padEnd(18), String(instructions).padStart(5));
 }

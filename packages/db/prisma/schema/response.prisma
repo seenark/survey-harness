@@ -25,6 +25,8 @@ model PartialResponse {
   /// SHA-256 of the resume token; the token itself is never stored.
   tokenHash String   @unique
   answers   Json
+  /// Section the respondent was on when they last saved (paged layout); null if never reported.
+  currentSectionId String?
   updatedAt DateTime @updatedAt
   expiresAt DateTime
 

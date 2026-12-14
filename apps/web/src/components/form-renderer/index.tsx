@@ -484,15 +484,7 @@ function isAnswered(v: Answers[string]): boolean {
 }
 
 /** Thin bar pinned to the top; counts only questions the respondent can currently see. */
-function Progress({
-  answered,
-  total,
-  t,
-}: {
-  answered: number;
-  total: number;
-  t: Strings;
-}) {
+function Progress({ answered, total, t }: { answered: number; total: number; t: Strings }) {
   const pct = total === 0 ? 0 : Math.round((answered / total) * 100);
   return (
     <div

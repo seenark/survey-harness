@@ -3,7 +3,8 @@ import { Theme, Welcome, Ending, type Operation } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { contrastWarning, fetchLogo, storeLogo } from "../../domain/branding";
+import { contrastWarning } from "../../domain/branding";
+import { addImageFromUrl } from "../../domain/images";
 import { applyDraftOperations, type ApplyResult } from "../../domain/forms";
 import { getDraftStatus } from "../../domain/status";
 import { treeSummary } from "../../domain/summary";
@@ -25,7 +26,7 @@ const SetLogoInput = {
   formId,
   imageUrl: z
     .string()
-    .describe("Public http(s) URL of a PNG, JPEG or WebP image up to 2 MB. SVG is not accepted."),
+    .describe("Public http(s) URL of a PNG, JPEG or WebP image up to 5 MB. SVG is not accepted."),
 };
 
 const CONTRAST =
@@ -94,20 +95,21 @@ export const brandingTools: ToolModule = (server, { db, storage }) => {
     {
       title: "Set the Form logo from a URL",
       description:
-        "Downloads an image from imageUrl (PNG, JPEG or WebP, up to 2 MB, fetched within 5 seconds; SVG is refused) and sets it as the logo shown above the Form. Ask the admin for a public image URL, or tell them they can upload a file in the branding panel of the preview page.",
+        "Downloads an image from imageUrl (PNG, JPEG or WebP, up to 5 MB, fetched within 5 seconds; SVG is refused) and sets it as the logo shown above the Form. Ask the admin for a public image URL, or tell them they can upload a file in the branding panel of the preview page.",
       inputSchema: SetLogoInput,
     },
     async (input, extra) => {
       const p = principalOf(extra.authInfo);
-      const fetched = await fetchLogo(input.imageUrl);
-      if (!fetched.ok) return toolError({ error: fetched.message });
-      const applied = await storeLogo(db, storage, {
+      const applied = await addImageFromUrl(db, storage, {
         workspaceId: p.workspaceId,
         formId: input.formId,
-        bytes: fetched.bytes,
-        type: fetched.type,
+        imageUrl: input.imageUrl,
         actor: actorOf(p),
+        asLogo: true,
       });
+      if (!applied.ok && applied.kind === "invalid_image") {
+        return toolError({ error: applied.message });
+      }
       return resultOf(applied, db, input.formId);
     },
   );

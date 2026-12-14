@@ -27,6 +27,8 @@ export type Storage = {
   stat(key: string): Promise<{ size: number; type: string } | null>;
   /** Size in bytes, or null when the object does not exist (upload never finished). */
   size(key: string): Promise<number | null>;
+  /** The object's bytes and stored Content-Type, or null when it does not exist. */
+  read(key: string): Promise<{ bytes: Uint8Array; type: string } | null>;
   /** Every object under `prefix` with its last-modified time. */
   list(prefix: string): Promise<{ key: string; lastModified: Date }[]>;
   delete(key: string): Promise<void>;
@@ -74,6 +76,11 @@ export function createStorage(config: StorageConfig): Storage {
     },
     async size(key) {
       return (await this.stat(key))?.size ?? null;
+    },
+    async read(key) {
+      const stat = await this.stat(key);
+      if (!stat) return null;
+      return { bytes: await internal.file(key).bytes(), type: stat.type };
     },
     async list(prefix) {
       const found: { key: string; lastModified: Date }[] = [];

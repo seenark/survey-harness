@@ -34,6 +34,7 @@ export type LoadedPartial = {
   versionNumber: number;
   document: Form;
   answers: Record<string, unknown>;
+  sectionId: string | null;
 };
 
 export type LoadPartialResult =
@@ -62,6 +63,7 @@ export async function loadPartial(
       versionNumber: row.version.number,
       document: loadVersionDocument(row.version.document),
       answers: (row.answers ?? {}) as Record<string, unknown>,
+      sectionId: row.currentSectionId,
     },
   };
 }
@@ -87,6 +89,7 @@ export async function createPartial(db: Database, slug: string, now: Date = new 
     token,
     versionNumber: version.number,
     document: loadVersionDocument(version.document),
+    sectionId: null,
   };
 }
 
@@ -134,6 +137,7 @@ export type PartialView = {
   versionNumber: number;
   document: Form;
   answers: Record<string, unknown>;
+  sectionId: string | null;
   files: PartialFile[];
 };
 
@@ -157,6 +161,7 @@ export async function getPartial(
       versionNumber: partial.versionNumber,
       document: partial.document,
       answers: partial.answers,
+      sectionId: partial.sectionId,
       files: files.map((f) => ({
         fileId: f.id,
         questionId: f.questionId,
@@ -167,15 +172,27 @@ export async function getPartial(
   };
 }
 
-/** Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry. */
+/**
+ * Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry.
+ * `sectionId`, when given, is the Section the respondent is on; it must be a Section of the pinned Version.
+ */
 export async function savePartial(
   db: Database,
   token: string,
   answers: Record<string, unknown>,
+  sectionId?: string,
   now: Date = new Date(),
-): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" }> {
+): Promise<
+  { ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" | "bad_section" }
+> {
   const loaded = await loadPartial(db, token, now);
   if (!loaded.ok) return loaded;
+  if (
+    sectionId !== undefined &&
+    !loaded.partial.document.sections.some((s) => s.id === sectionId)
+  ) {
+    return { ok: false, kind: "bad_section" };
+  }
   const known = new Set<string>();
   walkQuestions(loaded.partial.document, (q) => known.add(q.id));
   const kept = Object.fromEntries(Object.entries(answers).filter(([id]) => known.has(id)));
@@ -184,6 +201,7 @@ export async function savePartial(
     where: { id: loaded.partial.id },
     data: {
       answers: kept as unknown as AnswersInput,
+      ...(sectionId === undefined ? {} : { currentSectionId: sectionId }),
       expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
     },
   });

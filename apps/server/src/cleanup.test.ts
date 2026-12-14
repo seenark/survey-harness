@@ -104,7 +104,7 @@ describe("runCleanup", () => {
     await db.uploadedFile.updateMany({ data: { status: "pending", partialResponseId: null } });
     const stray = `uploads/${s.form.id}/replayed`;
     await storage.write(stray, enc("stray"), "text/plain");
-    await storage.write(`logos/keep`, enc("logo"), "text/plain");
+    await storage.write(`logos/orphan-image`, enc("logo"), "text/plain");
 
     // Fresh: within the grace hour nothing is touched.
     await runCleanup({ db, storage, now: new Date() });
@@ -114,7 +114,6 @@ describe("runCleanup", () => {
     await runCleanup({ db, storage, now: new Date(Date.now() + 2 * 3_600_000) });
     expect(await storage.size(stray)).toBeNull();
     expect(await storage.size(kept)).not.toBeNull();
-    expect(await storage.size("logos/keep")).not.toBeNull();
-    await storage.delete("logos/keep");
+    expect(await storage.size("logos/orphan-image")).toBeNull();
   });
 });

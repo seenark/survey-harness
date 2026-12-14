@@ -1,3 +1,4 @@
+import { branding } from "./fixtures/branding";
 import { describe, expect, test } from "bun:test";
 import { ISSUE_CODES, parseForm, validate, type Form, type Issue } from "../src/index";
 import { carServiceForm } from "./fixtures/car-service";
@@ -25,6 +26,7 @@ const choice = (id: string, values: string[], extra: object = {}) => ({
 function form(...items: unknown[]): Form {
   const r = parseForm({
     schemaVersion: 1,
+    ...branding,
     title: "T",
     sections: [{ id: "s_a", title: "A", items }],
   });

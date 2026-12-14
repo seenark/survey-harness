@@ -1,4 +1,5 @@
 import type { Form } from "../schema";
+import { contentIssues } from "./content";
 import { exploreIssues } from "./explore";
 import type { Issue } from "./issue";
 import { buildModel } from "./model";
@@ -14,5 +15,10 @@ export { ISSUE_CODES, type Issue, type IssueSeverity, type Params } from "./issu
 export function validate(form: Form): Issue[] {
   const model = buildModel(form);
   const { issues, unreliable } = staticIssues(model);
-  return [...issues, ...ruleIssues(model), ...exploreIssues(form, model, unreliable)];
+  return [
+    ...issues,
+    ...contentIssues(form),
+    ...ruleIssues(model),
+    ...exploreIssues(form, model, unreliable),
+  ];
 }

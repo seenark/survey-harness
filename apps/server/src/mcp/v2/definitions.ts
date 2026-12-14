@@ -175,9 +175,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       "Read the admin's open comments and wrong-path notes. Resolve each one with a note after fixing it.",
     inputSchema: z.object({
       formId,
-      resolve: z
-        .array(z.object({ commentId: z.string(), resolution: z.string() }))
-        .optional(),
+      resolve: z.array(z.object({ commentId: z.string(), resolution: z.string() })).optional(),
     }),
     annotations: { ...WRITE, idempotentHint: true },
     scope: "forms:write",

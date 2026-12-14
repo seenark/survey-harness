@@ -1,19 +1,16 @@
 import { lookup } from "node:dns/promises";
-import type { Form, FormImage } from "@coforms/engine";
-import type { Database } from "@coforms/db";
+import type { Form } from "@coforms/engine";
 
-import type { Storage } from "../storage";
-import { applyDraftOperations, type Actor } from "./forms";
-
-export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
-export const LOGO_FETCH_TIMEOUT_MS = 5_000;
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGE_FETCH_TIMEOUT_MS = 5_000;
 /** No SVG: it can carry scripts. */
-export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
-export const LOGO_ID = /^[A-Za-z0-9_-]{6,64}$/;
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const IMAGE_FILE_ID = /^[A-Za-z0-9_-]{6,64}$/;
 
-export const logoKey = (fileId: string) => `logos/${fileId}`;
+/** Prefix kept from when only logos were stored, so existing files stay reachable. */
+export const imageKey = (fileId: string) => `logos/${fileId}`;
 
-export type LogoFailure = { ok: false; kind: "invalid_logo"; message: string };
+export type ImageFailure = { ok: false; kind: "invalid_image"; message: string };
 
 const startsWith = (bytes: Uint8Array, signature: number[], offset = 0) =>
   signature.every((b, i) => bytes[offset + i] === b);
@@ -29,25 +26,25 @@ function matchesType(bytes: Uint8Array, type: string): boolean {
   );
 }
 
-export function checkLogoBytes(
+export function checkImageBytes(
   bytes: Uint8Array,
   rawType: string,
-): LogoFailure | { ok: true; type: string } {
+): ImageFailure | { ok: true; type: string } {
   const type = rawType.split(";")[0]!.trim().toLowerCase();
-  if (!(LOGO_TYPES as readonly string[]).includes(type)) {
+  if (!(IMAGE_TYPES as readonly string[]).includes(type)) {
     return {
       ok: false,
-      kind: "invalid_logo",
-      message: `Logo must be a PNG, JPEG or WebP image (got ${type || "unknown type"}). SVG is not accepted.`,
+      kind: "invalid_image",
+      message: `Image must be a PNG, JPEG or WebP image (got ${type || "unknown type"}). SVG is not accepted.`,
     };
   }
-  if (bytes.byteLength === 0 || bytes.byteLength > LOGO_MAX_BYTES) {
-    return { ok: false, kind: "invalid_logo", message: "Logo must be between 1 byte and 2 MB." };
+  if (bytes.byteLength === 0 || bytes.byteLength > IMAGE_MAX_BYTES) {
+    return { ok: false, kind: "invalid_image", message: "Image must be between 1 byte and 5 MB." };
   }
   if (!matchesType(bytes, type)) {
     return {
       ok: false,
-      kind: "invalid_logo",
+      kind: "invalid_image",
       message: `The file content is not a valid ${type} image.`,
     };
   }
@@ -112,7 +109,7 @@ function ipBytes(address: string): Uint8Array | null {
   return out;
 }
 
-/** True for addresses a logo fetch must never reach: loopback, private, link-local, CGNAT, etc. */
+/** True for addresses an image fetch must never reach: loopback, private, link-local, CGNAT, etc. */
 export function isForbiddenAddress(address: string): boolean {
   const b = ipBytes(address);
   if (!b) return true;
@@ -141,7 +138,7 @@ export function isForbiddenAddress(address: string): boolean {
   return false;
 }
 
-export type LogoFetchOptions = {
+export type ImageFetchOptions = {
   /** Tests only: skips every network restriction so images can be served from localhost. */
   allowPrivateNetwork?: boolean;
   /** Resolves a hostname to all its addresses. Defaults to the system resolver. */
@@ -150,8 +147,8 @@ export type LogoFetchOptions = {
   fetch?: typeof fetch;
 };
 
-/** What the set_logo tool uses. Production keeps the guard on; only tests flip it. */
-export const logoFetchOptions: LogoFetchOptions = {};
+/** What image fetches use (set_logo, add_image). Production keeps the guard on; only tests flip it. */
+export const imageFetchOptions: ImageFetchOptions = {};
 
 const MAX_REDIRECTS = 3;
 
@@ -159,18 +156,18 @@ const systemResolve = async (hostname: string) =>
   (await lookup(hostname, { all: true })).map((a) => a.address);
 
 /**
- * Downloads an image with a 5 s timeout and a 2 MB cap (enforced while streaming). Only public
+ * Downloads an image with a 5 s timeout and a 5 MB cap (enforced while streaming). Only public
  * http(s) hosts on ports 80/443 are reachable; every redirect hop is vetted again and the
  * connection goes to the vetted address (http) so DNS cannot change between check and fetch.
  */
-export async function fetchLogo(
+export async function fetchImage(
   imageUrl: string,
-  options: LogoFetchOptions = logoFetchOptions,
-): Promise<LogoFailure | { ok: true; bytes: Uint8Array; type: string }> {
-  const fail = (message: string): LogoFailure => ({ ok: false, kind: "invalid_logo", message });
+  options: ImageFetchOptions = imageFetchOptions,
+): Promise<ImageFailure | { ok: true; bytes: Uint8Array; type: string }> {
+  const fail = (message: string): ImageFailure => ({ ok: false, kind: "invalid_image", message });
   const doFetch = options.fetch ?? fetch;
   const resolve = options.resolve ?? systemResolve;
-  const signal = AbortSignal.timeout(LOGO_FETCH_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS);
   let url: URL;
   try {
     url = new URL(imageUrl);
@@ -221,13 +218,13 @@ export async function fetchLogo(
     if (!res) return fail("Could not fetch imageUrl.");
     if (!res.ok) return fail(`Fetching imageUrl failed with HTTP ${res.status}.`);
     const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
-    if (!(LOGO_TYPES as readonly string[]).includes(type)) {
+    if (!(IMAGE_TYPES as readonly string[]).includes(type)) {
       return fail(
-        `Logo must be a PNG, JPEG or WebP image (got ${type || "unknown type"}). SVG is not accepted.`,
+        `Image must be a PNG, JPEG or WebP image (got ${type || "unknown type"}). SVG is not accepted.`,
       );
     }
     const declared = Number(res.headers.get("content-length"));
-    if (declared > LOGO_MAX_BYTES) return fail("Logo is larger than 2 MB.");
+    if (declared > IMAGE_MAX_BYTES) return fail("Image is larger than 5 MB.");
     const chunks: Uint8Array[] = [];
     let total = 0;
     const reader = res.body?.getReader();
@@ -236,9 +233,9 @@ export async function fetchLogo(
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > LOGO_MAX_BYTES) {
+      if (total > IMAGE_MAX_BYTES) {
         await reader.cancel();
-        return fail("Logo is larger than 2 MB.");
+        return fail("Image is larger than 5 MB.");
       }
       chunks.push(value);
     }
@@ -248,7 +245,7 @@ export async function fetchLogo(
       bytes.set(chunk, at);
       at += chunk.byteLength;
     }
-    const checked = checkLogoBytes(bytes, type);
+    const checked = checkImageBytes(bytes, type);
     return checked.ok ? { ok: true, bytes, type } : checked;
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
@@ -261,14 +258,18 @@ export async function fetchLogo(
 const be32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at);
 const le24 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
 
-/**
- * Pixel size read from the image header. shortcut: bytes with no readable size report 1x1,
- * so a truncated file is still stored; replace when the image library validates uploads.
- */
-export function imageSize(bytes: Uint8Array, type: string): { width: number; height: number } {
-  const unknown = { width: 1, height: 1 };
+/** Pixel size read from the image header, or null when the header has no usable size. */
+export function imageSize(
+  bytes: Uint8Array,
+  type: string,
+): { width: number; height: number } | null {
+  const size = readSize(bytes, type);
+  return size && size.width > 0 && size.height > 0 ? size : null;
+}
+
+function readSize(bytes: Uint8Array, type: string): { width: number; height: number } | null {
   if (type === "image/png" && bytes.length >= 24) {
-    return { width: be32(bytes, 16) || 1, height: be32(bytes, 20) || 1 };
+    return { width: be32(bytes, 16), height: be32(bytes, 20) };
   }
   if (type === "image/webp" && bytes.length >= 30) {
     const chunk = String.fromCharCode(...bytes.subarray(12, 16));
@@ -297,45 +298,7 @@ export function imageSize(bytes: Uint8Array, type: string): { width: number; hei
       at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!);
     }
   }
-  return unknown;
-}
-
-/**
- * Stores a validated logo image under a random id, adds it to the Form's image library
- * (`img_<short>`) and points the logo at it, all in one Revision.
- */
-export async function storeLogo(
-  db: Database,
-  storage: Storage,
-  input: {
-    workspaceId: string;
-    formId: string;
-    bytes: Uint8Array;
-    type: string;
-    actor: Actor;
-  },
-) {
-  const owned = await db.form.findFirst({
-    where: { id: input.formId, workspaceId: input.workspaceId },
-    select: { id: true },
-  });
-  if (!owned) return { ok: false, kind: "not_found" } as const;
-  const fileId = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
-  await storage.write(logoKey(fileId), input.bytes, input.type);
-  const image: FormImage = {
-    id: `img_${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`,
-    fileId,
-    ...imageSize(input.bytes, input.type),
-  };
-  const applied = await applyDraftOperations(db, {
-    workspaceId: input.workspaceId,
-    formId: input.formId,
-    ops: [{ type: "set_form", logo: { image: image.id } }],
-    images: [image],
-    actor: input.actor,
-  });
-  if (!applied.ok) await storage.delete(logoKey(fileId)).catch(() => {});
-  return applied;
+  return null;
 }
 
 function luminance(hex: string): number {

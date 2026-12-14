@@ -47,7 +47,12 @@ describe("Validation rules at runtime", () => {
       { id: "q_a", type: "number", title: "A" },
       { id: "q_b", type: "number", title: "B" },
       { id: "q_total", type: "number", title: "Total", ...rule("q_a + q_b == q_total", "sum") },
-      { id: "q_half", type: "number", title: "Half", ...rule("q_half * 2 <= max(q_total, 10)", "half") },
+      {
+        id: "q_half",
+        type: "number",
+        title: "Half",
+        ...rule("q_half * 2 <= max(q_total, 10)", "half"),
+      },
     ]);
     expect(simulate(form, { q_a: 2, q_b: 3, q_total: 5 }).failedRules).toEqual({});
     expect(Object.keys(simulate(form, { q_a: 2, q_b: 3, q_total: 6 }).failedRules)).toEqual([
@@ -108,7 +113,14 @@ describe("Validation rules at runtime", () => {
   test("number decimals and date bounds give clear messages", () => {
     const form = load([
       { id: "q_n", type: "number", title: "N", decimals: 1 },
-      { id: "q_d", type: "datetime", title: "D", mode: "date", minDate: "2025-01-01", maxDate: "2025-12-31" },
+      {
+        id: "q_d",
+        type: "datetime",
+        title: "D",
+        mode: "date",
+        minDate: "2025-01-01",
+        maxDate: "2025-12-31",
+      },
     ]);
     const r = cleanSubmission(form, { q_n: 1.25, q_d: "2024-06-01" });
     expect(r.ok === false && r.invalid.map((i) => i.message)).toEqual([

@@ -203,10 +203,7 @@ function PublicFormPage() {
     const saved = fromUrl ?? stored;
     if (!saved) {
       // A new partial starts from the link's prefilled answers.
-      const prefilled = prefillFromParams(
-        latest.document,
-        Object.fromEntries(url.searchParams),
-      );
+      const prefilled = prefillFromParams(latest.document, Object.fromEntries(url.searchParams));
       if (Object.keys(prefilled).length > 0) {
         setAnswers(prefilled);
         answersRef.current = prefilled;

@@ -341,31 +341,31 @@ export function DesignCanvas({
   const pin = (id: string) => {
     const count = openCounts.get(id) ?? 0;
     return (
-        <div className="comment-action-row relative h-0 font-sans">
-          <div className="absolute top-2 left-0 flex items-center gap-2">
-            <Button
+      <div className="comment-action-row relative h-0 font-sans">
+        <div className="absolute top-2 left-0 flex items-center gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="comment-action opacity-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            onClick={() => setCommenting(id)}
+          >
+            <MessageSquarePlusIcon />
+            ความคิดเห็น
+          </Button>
+          {count > 0 ? (
+            <button
               type="button"
-              size="xs"
-              variant="ghost"
-              className="comment-action opacity-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-              onClick={() => setCommenting(id)}
+              aria-label={`ความคิดเห็นที่ยังเปิดอยู่ ${count}`}
+              onClick={() => setCommentsOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
             >
-              <MessageSquarePlusIcon />
-              ความคิดเห็น
-            </Button>
-            {count > 0 ? (
-              <button
-                type="button"
-                aria-label={`ความคิดเห็นที่ยังเปิดอยู่ ${count}`}
-                onClick={() => setCommentsOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-              >
-                <MessageSquareIcon className="size-3" />
-                {count}
-              </button>
-            ) : null}
-          </div>
+              <MessageSquareIcon className="size-3" />
+              {count}
+            </button>
+          ) : null}
         </div>
+      </div>
     );
   };
 

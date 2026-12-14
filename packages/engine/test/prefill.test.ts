@@ -15,16 +15,19 @@ const form = (): Form => {
           { type: "text", id: "q_plain", title: "p" },
           { type: "number", id: "q_age", title: "a", min: 0, prefill_from_url: true },
           { type: "email", id: "q_mail", title: "m", prefill_from_url: true },
-          { type: "multi_choice", id: "q_tags", title: "t", prefill_from_url: true, options: opts("a", "b", "c") },
+          {
+            type: "multi_choice",
+            id: "q_tags",
+            title: "t",
+            prefill_from_url: true,
+            options: opts("a", "b", "c"),
+          },
           {
             type: "single_choice",
             id: "q_plan",
             title: "pl",
             prefill_from_url: true,
-            options: [
-              ...opts("free"),
-              { value: "pro", label: "pro", show_if: 'q_name == "vip"' },
-            ],
+            options: [...opts("free"), { value: "pro", label: "pro", show_if: 'q_name == "vip"' }],
           },
         ],
       },
@@ -43,10 +46,15 @@ describe("prefillFromParams", () => {
     });
   });
   test("ignores questions without prefill_from_url and drops invalid values", () => {
-    expect(prefillFromParams(form(), { q_plain: "x", q_age: "-1", q_mail: "nope", q_tags: "a,zzz" })).toEqual({});
+    expect(
+      prefillFromParams(form(), { q_plain: "x", q_age: "-1", q_mail: "nope", q_tags: "a,zzz" }),
+    ).toEqual({});
   });
   test("drops a value naming a hidden option, keeps it once the option is visible", () => {
     expect(prefillFromParams(form(), { q_plan: "pro" })).toEqual({});
-    expect(prefillFromParams(form(), { q_plan: "pro", q_name: "vip" })).toEqual({ q_plan: "pro", q_name: "vip" });
+    expect(prefillFromParams(form(), { q_plan: "pro", q_name: "vip" })).toEqual({
+      q_plan: "pro",
+      q_name: "vip",
+    });
   });
 });
