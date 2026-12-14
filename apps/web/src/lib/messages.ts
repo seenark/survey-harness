@@ -60,7 +60,6 @@ export const ISSUE_LABELS: Record<string, string> = {
   condition_cycle: "เงื่อนไขที่วนอ้างถึงกัน",
   question_never_visible: "ข้อที่ไม่มีวันแสดง",
   no_visible_options: "ข้อที่ไม่มีตัวเลือกให้เห็น",
-  required_but_hidden: "ข้อที่บังคับตอบแต่อาจถูกซ่อน",
   condition_gap: "ช่องว่างระหว่างเงื่อนไข",
   path_too_long: "ลำดับคำถามที่ยาวเกินไป",
   exploration_capped: "การตรวจเงื่อนไขที่ตรวจได้ไม่ครบ",
@@ -127,10 +126,6 @@ const ISSUES: Record<string, (p: Params) => { title: string; fix?: string }> = {
   no_visible_options: (p) => ({
     title: `${s(p.questionId)} ไม่มีตัวเลือกให้เห็นเมื่อ ${answersText(p)}`,
     fix: "เพิ่มตัวเลือกที่ไม่มีเงื่อนไข หรือผ่อนเงื่อนไขของตัวเลือก",
-  }),
-  required_but_hidden: (p) => ({
-    title: `${s(p.questionId)} ${p.required ? "บังคับตอบ" : "บังคับตอบตามเงื่อนไข"} แต่อาจถูกซ่อน เช่นเมื่อ ${answersText(p)}`,
-    fix: "ให้บังคับตอบเฉพาะตอนที่ข้อนี้แสดงอยู่",
   }),
   condition_gap: (p) => ({
     title: `เมื่อ ${s(p.questionId)} คือ ${s(p.value)} ไม่มีข้อใดใน ${list(p.questionIds)} แสดง ทั้งที่แสดงเมื่อเป็นค่าอื่น`,

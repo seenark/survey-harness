@@ -25,7 +25,7 @@ summary: A number the respondent may not know: choice first, then the number onl
     "min": 0,
     "decimals": 0,
     "show_if": "q_staff_known == 'known'",
-    "required_if": "q_staff_known == 'known'"
+    "required": true
   }
 ]
 ```
