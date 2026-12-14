@@ -48,3 +48,4 @@ export {
   type ConditionNode,
   type ConditionOp,
 } from "./describe-condition";
+export * from "./rich-text";

@@ -12,11 +12,13 @@
     "@bufbuild/cel": "^0.6.2",
     "@bufbuild/cel-spec": "0.6.2",
     "@bufbuild/protobuf": "^2.6.2",
+    "mdast-util-from-markdown": "^2.1.0",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
+    "@types/mdast": "^4.0.4",
     "typescript": "catalog:"
   }
 }
