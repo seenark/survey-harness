@@ -280,13 +280,20 @@ export const handlers: Handlers = {
     }
     const before = new Map(validate(form.document).map((i) => [issueKey(i), i]));
     const after = new Map(result.issues.map((i) => [issueKey(i), i]));
-    const status = await getDraftStatus(c.db, formId);
+    const [status, openComments] = await Promise.all([
+      getDraftStatus(c.db, formId),
+      c.db.comment.count({ where: { formId, status: "open" } }),
+    ]);
     return text({
       revision: result.revision,
       changed: changedIds(parsed),
       new: [...after].filter(([k]) => !before.has(k)).map(([, i]) => issueLine(i)),
       gone: [...before].filter(([k]) => !after.has(k)).map(([, i]) => issueLine(i)),
-      ready: { ...counts(result.issues), ...(status ? { tests: testsSummary(status) } : {}) },
+      ready: {
+        ...counts(result.issues),
+        ...(status ? { tests: testsSummary(status) } : {}),
+        ...(openComments ? { openComments } : {}),
+      },
       ...(notes.length ? { notes } : {}),
     });
   },
@@ -394,7 +401,9 @@ export const handlers: Handlers = {
     const status = (await getDraftStatus(c.db, formId))!;
     const by = (severity: Issue["severity"]) =>
       status.issues.filter((i) => i.severity === severity).map(issueLine);
+    const openComments = await c.db.comment.count({ where: { formId, status: "open" } });
     return text({
+      openComments,
       publishable: status.publishable,
       blockers: status.blockers.map((b) => ({ code: b.code, message: b.message })),
       errors: by("error"),
@@ -426,7 +435,7 @@ export const handlers: Handlers = {
         commentId: i.id,
         kind: i.kind,
         body: i.body,
-        item: i.question,
+        item: i.item,
         ...(i.kind === "wrong_path" ? { answers: i.answers } : {}),
       })),
       ...(resolved.length ? { resolved } : {}),

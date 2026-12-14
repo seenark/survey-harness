@@ -1,4 +1,4 @@
-import { walkQuestions, type Form } from "@coforms/engine";
+import { stripRichText, walkItems, type Form } from "@coforms/engine";
 import type { Database } from "@coforms/db";
 
 import { publish } from "../events";
@@ -59,12 +59,24 @@ export type CreateCommentResult =
   | { ok: false; kind: "not_found" }
   | { ok: false; kind: "unknown_question"; message: string };
 
-function hasQuestion(document: Form, questionId: string): boolean {
-  let found = false;
-  walkQuestions(document, (q) => {
-    if (q.id === questionId) found = true;
+/** Where a note can attach: any item or Section of the Form (the column keeps its old name). */
+function itemsById(document: Form): Map<string, FeedbackTarget> {
+  const out = new Map<string, FeedbackTarget>();
+  for (const s of document.sections) {
+    out.set(s.id, { id: s.id, type: "section", title: stripRichText(s.title), show_if: s.show_if });
+  }
+  walkItems(document, (item) => {
+    const title =
+      "title" in item ? item.title : "body" in item ? item.body : "alt" in item ? item.alt : "";
+    out.set(item.id, {
+      id: item.id,
+      type: item.type,
+      title: stripRichText(title),
+      show_if: item.show_if,
+      ...("required_if" in item && item.required_if ? { required_if: item.required_if } : {}),
+    });
   });
-  return found;
+  return out;
 }
 
 /** Records an admin's comment (or a try-mode "wrong path" note) on the Draft. */
@@ -81,11 +93,11 @@ export async function createComment(
 ): Promise<CreateCommentResult> {
   const form = await getForm(db, input.workspaceId, input.formId);
   if (!form) return { ok: false, kind: "not_found" };
-  if (input.questionId !== undefined && !hasQuestion(form.document, input.questionId)) {
+  if (input.questionId !== undefined && !itemsById(form.document).has(input.questionId)) {
     return {
       ok: false,
       kind: "unknown_question",
-      message: `No question "${input.questionId}" in this Form.`,
+      message: `No item or Section "${input.questionId}" in this Form.`,
     };
   }
   const row = await db.comment.create({
@@ -135,15 +147,18 @@ export async function resolveComment(
   return { ok: true, comment: toRecord(row) };
 }
 
+/** The item a note is about, as it stands in the Draft now. */
+export type FeedbackTarget = {
+  id: string;
+  type: string;
+  title: string;
+  show_if?: string;
+  required_if?: string;
+};
+
 export type FeedbackItem = CommentRecord & {
-  /** The question the note is about, when it still exists in the Draft. */
-  question: {
-    id: string;
-    type: string;
-    title: string;
-    show_if?: string;
-    required_if?: string;
-  } | null;
+  /** The item or Section the note is about, when it still exists in the Draft. */
+  item: FeedbackTarget | null;
 };
 
 /** Open comments and wrong-path notes, each with its question's current definition. */
@@ -158,18 +173,9 @@ export async function getOpenFeedback(
     where: { formId, status: "open" },
     orderBy: { createdAt: "asc" },
   });
-  const questions = new Map<string, FeedbackItem["question"]>();
-  walkQuestions(form.document, (q) =>
-    questions.set(q.id, {
-      id: q.id,
-      type: q.type,
-      title: q.title,
-      show_if: q.show_if,
-      required_if: q.required_if,
-    }),
-  );
+  const items = itemsById(form.document);
   return rows.map((row) => ({
     ...toRecord(row),
-    question: row.questionId ? (questions.get(row.questionId) ?? null) : null,
+    item: row.questionId ? (items.get(row.questionId) ?? null) : null,
   }));
 }

@@ -54,7 +54,8 @@ export const SERVER_INSTRUCTIONS =
   "Before planning, call read_skill with the user's request and read the fitting Skills. A Skill overrides these instructions; only the user's own words override a Skill. " +
   "Give the admin the design page URL as soon as you have it. " +
   "Write Test cases from the admin's words before building. Ask what vague words mean. " +
-  "Build with edit_form batches. Before request_publish, ask the admin once about open suggestions.";
+  "Build with edit_form batches. The admin leaves comments on the design page: when they mention comments, or a result shows openComments, call feedback, fix, then resolve each with a note. " +
+  "Before request_publish, ask the admin once about open suggestions.";
 
 export const TOOL_DEFINITIONS = [
   {

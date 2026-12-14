@@ -17,6 +17,15 @@ summary: Build a Form step by step: pin down vague words, write tests from the a
 6. Run tests (manage_tests with run). A failure means the Form or the test is wrong; decide from the admin's words, not from convenience.
 7. Cover optional polish with workflow/before-publish.
 
+## Admin comments
+
+The admin comments on items and Sections on the design page, and marks paths as "ตรงนี้ผิด" (wrong path, with the answers they used). Results of edit_form and check_form show `openComments` when any are waiting.
+
+1. Call feedback to read them. Each has the item it is about (current type, title, show_if) and, for wrong paths, the answers.
+2. For a wrong path, run simulate with those answers to see what the admin saw, then fix the Form or ask the admin.
+3. Fix with edit_form, then call feedback with `resolve: [{commentId, resolution}]`. The resolution says in one sentence what you changed; the admin reads it.
+4. "แก้ตามคอมเมนต์" / "fix per comments" means: do all of the above for every open comment.
+
 ## Habits
 
 - Language: set `language` to match the audience and write titles in the admin's language.
