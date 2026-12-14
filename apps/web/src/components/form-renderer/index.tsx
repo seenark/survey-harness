@@ -52,10 +52,14 @@ export type FormRendererProps = {
   device?: "mobile" | "desktop";
   /** Shows the answers as sent: every Section on one page, controls disabled, no progress, no submit. */
   readOnly?: boolean;
-  /** Paged layout: the Section to open first (falls back to the first visible one). */
-  initialSectionId?: string;
-  /** Paged layout: called when the respondent moves to another page. */
-  onSectionChange?: (sectionId: string) => void;
+  /** Paged layout, controlled: the Section shown. Moves arrive through `onPageChange`. */
+  page?: string;
+  /** Paged layout, uncontrolled: the Section to open first (falls back to the first visible one). */
+  defaultPage?: string;
+  /** Paged layout: called when the shown page changes (uncontrolled) or is asked to change (controlled). */
+  onPageChange?: (sectionId: string) => void;
+  /** Paged layout: any Section can be shown, including one its `show_if` hides (design preview). */
+  freePages?: boolean;
   /** Extra content rendered under each question (e.g. design-time notes); absent for respondents. */
   renderQuestionExtras?: (q: Question) => React.ReactNode;
   /** Extra content under each section heading, group, text block, image and row; absent for respondents. */
@@ -569,8 +573,10 @@ export function FormRenderer({
   removeFile,
   device,
   readOnly = false,
-  initialSectionId,
-  onSectionChange,
+  page: controlledPage,
+  defaultPage,
+  onPageChange,
+  freePages = false,
   renderQuestionExtras,
   renderBlockExtras,
   renderOptionExtras,
@@ -579,10 +585,6 @@ export function FormRenderer({
   const uid = React.useId();
   const t = strings(form);
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
-  const visible = React.useMemo(() => new Set(sim.visibleQuestions), [sim]);
-  const visibleItems = React.useMemo(() => new Set(sim.visibleItems), [sim]);
-  const required = React.useMemo(() => new Set(sim.requiredQuestions), [sim]);
-
   // Question ids per Section, for validating one page at a time.
   const idsBySection = React.useMemo(() => {
     // Every Section gets an entry, even one without questions: a missing entry would make a page
@@ -596,10 +598,41 @@ export function FormRenderer({
   }, [form]);
 
   const paged = form.layout === "paged" && !readOnly;
-  const [wantedPage, setWantedPage] = React.useState(initialSectionId);
-  const page = paged ? pickPage(form, sim.visibleSections, wantedPage) : undefined;
+  const controlled = controlledPage !== undefined;
+  const [ownPage, setOwnPage] = React.useState(defaultPage);
+  const wantedPage = controlled ? controlledPage : ownPage;
+  const setWantedPage = (id: string) => (controlled ? onPageChange?.(id) : setOwnPage(id));
+  const page = !paged
+    ? undefined
+    : freePages
+      ? (form.sections.find((s) => s.id === wantedPage) ?? form.sections[0])?.id
+      : pickPage(form, sim.visibleSections, wantedPage);
+  // Navigation skips Sections hidden by their conditions, even when one of them is the page shown.
+  const at = form.sections.findIndex((s) => s.id === page);
+  const before = (id: string) => form.sections.findIndex((s) => s.id === id) < at;
+  const prevPage = sim.visibleSections.filter(before).at(-1);
+  const nextPage = sim.visibleSections.find((id) => !before(id) && id !== page);
   const pageIndex = page ? sim.visibleSections.indexOf(page) : -1;
-  const lastPage = pageIndex === sim.visibleSections.length - 1;
+  const pageHidden = paged && freePages && page !== undefined && pageIndex < 0;
+  // A hidden page previews with its own condition lifted; its items keep theirs.
+  const view = React.useMemo(
+    () =>
+      pageHidden
+        ? simulate(
+            {
+              ...form,
+              sections: form.sections.map((s) =>
+                s.id === page ? { ...s, show_if: undefined } : s,
+              ),
+            },
+            answers,
+          )
+        : sim,
+    [pageHidden, page, form, answers, sim],
+  );
+  const visible = React.useMemo(() => new Set(view.visibleQuestions), [view]);
+  const visibleItems = React.useMemo(() => new Set(view.visibleItems), [view]);
+  const required = React.useMemo(() => new Set(view.requiredQuestions), [view]);
   // A page that became hidden hands over to the nearest visible one.
   React.useEffect(() => {
     if (page && page !== wantedPage) setWantedPage(page);
@@ -609,7 +642,7 @@ export function FormRenderer({
   React.useEffect(() => {
     if (!page || page === reportedPage.current) return;
     reportedPage.current = page;
-    onSectionChange?.(page);
+    if (!controlled) onPageChange?.(page);
     frameTop.current?.scrollIntoView({ block: "start" });
   }, [page]);
 
@@ -648,7 +681,7 @@ export function FormRenderer({
   const ctx: Ctx = {
     form,
     t,
-    sim,
+    sim: view,
     visible,
     visibleItems,
     required,
@@ -675,14 +708,14 @@ export function FormRenderer({
     walkQuestions(form, (q) => {
       if (paged && !pageIds?.has(q.id)) return;
       const error = ctx.errors[q.id];
-      const rules = allShown || touched.has(q.id) ? (sim.failedRules[q.id] ?? []) : [];
+      const rules = allShown || touched.has(q.id) ? (view.failedRules[q.id] ?? []) : [];
       const messages = [error, ...rules.map((r) => r.message).filter((m) => m !== error)];
       for (const message of messages) {
         if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
       }
     });
     return out;
-  }, [form, serverErrors, pageErrors, sim, touched, allShown, paged, pageIds]);
+  }, [form, serverErrors, pageErrors, view, touched, allShown, paged, pageIds]);
   // Errors arrive after a failed submit: bring the summary into view and focus it.
   // Also re-run per attempt and per new server reply: the summary may already be showing.
   React.useEffect(() => {
@@ -718,7 +751,7 @@ export function FormRenderer({
   }
 
   function move(delta: 1 | -1) {
-    const target = sim.visibleSections[pageIndex + delta];
+    const target = delta === 1 ? nextPage : prevPage;
     if (delta === 1 && pageBlocked()) return;
     if (target) setWantedPage(target);
   }
@@ -758,9 +791,17 @@ export function FormRenderer({
           >
             {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
           </h1>
-          {paged && page ? (
+          {paged && page && !pageHidden ? (
             <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
               {t.page(pageIndex + 1, sim.visibleSections.length)}
+            </p>
+          ) : null}
+          {pageHidden ? (
+            <p
+              role="status"
+              className="-mt-6 mb-8 border-l-2 border-[color:var(--co-border)] py-1 pl-4 text-base text-[color:var(--co-muted)]"
+            >
+              หน้านี้ซ่อนอยู่ตามเงื่อนไข ผู้ตอบจะไม่เห็นหน้านี้จนกว่าเงื่อนไขจะเป็นจริง
             </p>
           ) : null}
           {summary.length > 0 ? (
@@ -823,12 +864,12 @@ export function FormRenderer({
           })}
           {paged ? (
             <div className="mt-2 flex flex-wrap gap-3">
-              {pageIndex > 0 ? (
+              {prevPage !== undefined ? (
                 <button type="button" onClick={() => move(-1)} className={secondaryButton}>
                   {t.back}
                 </button>
               ) : null}
-              {!lastPage ? (
+              {nextPage !== undefined ? (
                 <button
                   key="next"
                   type="button"

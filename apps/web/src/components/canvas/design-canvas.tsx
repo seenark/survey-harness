@@ -18,6 +18,7 @@ import { useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
+  ArrowRightIcon,
   ArrowUpIcon,
   BookmarkPlusIcon,
   CheckCircle2Icon,
@@ -42,6 +43,7 @@ import {
 } from "@coforms/ui/components/dropdown-menu";
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
+import { PageNav, type PagePill } from "@/components/canvas/page-nav";
 import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing";
 import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
@@ -188,23 +190,80 @@ export function DesignCanvas({
   }, [issues]);
   const formLevel = issues.filter((i) => !i.location.questionId);
 
-  // Readiness sheet links land here as #q-<id>: scroll to the question and flash it once.
+  // Paged Forms: the page being viewed lives here so it survives live Draft updates.
+  const paged = document.layout === "paged" && document.sections.length > 1;
+  const [pageId, setPageId] = useState<string>();
+  const current = document.sections.find((s) => s.id === pageId)?.id ?? document.sections[0]?.id;
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  // The Section holding each item (and each Section itself), to open the right page before jumping.
+  const sectionOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sec of document.sections) map.set(sec.id, sec.id);
+    walkItems(document, (item, { section }) => map.set(item.id, section.id));
+    return map;
+  }, [document]);
+  // A deleted current page hands over to the one that took its place, else the one before.
+  const order = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = document.sections.map((s) => s.id);
+    if (pageId && !ids.includes(pageId)) {
+      const old = order.current;
+      const at = old.indexOf(pageId);
+      setPageId(
+        old.slice(at + 1).find((id) => ids.includes(id)) ??
+          old
+            .slice(0, Math.max(at, 0))
+            .reverse()
+            .find((id) => ids.includes(id)) ??
+          ids[0],
+      );
+    }
+    order.current = ids;
+  }, [document]);
+
+  // Opens the page holding an item, then scrolls to it and flashes it.
+  const [jump, setJump] = useState<{ id: string; scroll: boolean } | null>(null);
+  const reveal = (id: string, scroll: boolean) => {
+    const section = sectionOf.get(id);
+    if (paged && section && section !== currentRef.current) {
+      setPageId(section);
+      setJump({ id, scroll });
+    } else flash(id, scroll);
+  };
+  useEffect(() => {
+    if (!jump || (paged && sectionOf.get(jump.id) !== current)) return;
+    flash(jump.id, jump.scroll);
+    setJump(null);
+  }, [jump, current]);
+  const pageNumber = (id: string) =>
+    document.sections.findIndex((s) => s.id === sectionOf.get(id)) + 1;
+
+  // Readiness sheet links land here as #q-<id>: open its page, scroll to the question and flash it once.
   const hash = useRouterState({ select: (s) => s.location.hash });
   const flashed = useRef<string | null>(null);
   useEffect(() => {
     if (!hash.startsWith("q-") || flashed.current === hash) return;
-    if (!globalThis.document.getElementById(hash)) return;
+    const id = hash.slice(2);
+    const here = !paged || sectionOf.get(id) === current;
+    if (!sectionOf.has(id) || (here && !globalThis.document.getElementById(hash))) return;
     flashed.current = hash;
-    flash(hash.slice(2), true);
+    reveal(id, true);
   }, [hash]);
 
   // Questions the AI just changed: ease in and glow when in view; never scroll by itself.
-  // Off screen, offer a chip that jumps there on request.
+  // Off screen (or on another page), offer a chip that jumps there on request.
+  type Away = { id: string; dir: "up" | "down" | "page" };
   const reduced = useReducedMotion();
-  const [offscreen, setOffscreen] = useState<{ id: string; dir: "up" | "down" } | null>(null);
+  const [offscreen, setOffscreen] = useState<Away | null>(null);
   useEffect(() => {
-    let away: { id: string; dir: "up" | "down" } | null = null;
+    let away: Away | null = null;
     for (const id of highlighted) {
+      const section = sectionOf.get(id);
+      if (paged && section && section !== currentRef.current) {
+        away ??= { id, dir: "page" };
+        continue;
+      }
       const el = globalThis.document.getElementById(`q-${id}`);
       if (!el) continue;
       const r = el.getBoundingClientRect();
@@ -221,11 +280,15 @@ export function DesignCanvas({
     }
     if (away) setOffscreen(away);
   }, [highlighted]);
-  // The chip goes away once its question scrolls into view.
+  // The chip goes away once its question is in view or gone.
   const offscreenId = offscreen?.id;
   useEffect(() => {
     if (!offscreenId) return;
     const check = () => {
+      const section = sectionOf.get(offscreenId);
+      if (paged && section && section !== current) {
+        return setOffscreen((prev) => (prev && prev.dir !== "page" ? { ...prev, dir: "page" } : prev));
+      }
       const el = globalThis.document.getElementById(`q-${offscreenId}`);
       const r = el?.getBoundingClientRect();
       const top = headerBottomRef.current;
@@ -233,9 +296,10 @@ export function DesignCanvas({
       const dir = r.top < top ? "up" : "down";
       setOffscreen((prev) => (prev && prev.dir !== dir ? { ...prev, dir } : prev));
     };
+    check();
     window.addEventListener("scroll", check, { passive: true });
     return () => window.removeEventListener("scroll", check);
-  }, [offscreenId]);
+  }, [offscreenId, current, sectionOf]);
 
   // Keep the sticky toolbar under the Form home's sticky header.
   const [headerBottom, setHeaderBottom] = useState(0);
@@ -264,22 +328,19 @@ export function DesignCanvas({
     globalThis.localStorage?.setItem(LOGIC_KEY, on ? "1" : "0");
   };
   // Hidden questions stay readable in logic mode: the renderer collapses them.
-  const sim = useMemo(
-    () => (logic ? simulate(document, answers) : null),
-    [logic, document, answers],
-  );
+  const sim = useMemo(() => simulate(document, answers), [document, answers]);
   const hidden = useMemo(() => {
-    if (!sim) return [];
+    if (!logic) return [];
     const visible = new Set(sim.visibleQuestions);
     const out: Question[] = [];
     walkQuestions(document, (q) => {
       if (!visible.has(q.id)) out.push(q);
     });
     return out;
-  }, [sim, document]);
+  }, [logic, sim, document]);
   // Options their own show_if hides right now; the renderer omits them, so the admin reads them here.
   const hiddenOptionsOf = (q: Question) => {
-    const shown = sim?.visibleOptions[q.id];
+    const shown = sim.visibleOptions[q.id];
     if (!shown || !("options" in q)) return [];
     return q.options.filter((o) => !shown.includes(o.value));
   };
@@ -313,6 +374,26 @@ export function DesignCanvas({
     return map;
   }, [comments]);
   const openTotal = comments.filter((c) => c.status === "open").length;
+
+  const pagePills = useMemo<PagePill[]>(() => {
+    const visible = new Set(sim.visibleSections);
+    const flagged = new Set<string>();
+    for (const i of issues) {
+      const at = i.location.questionId ?? i.location.itemId ?? i.location.sectionId;
+      const section = at && sectionOf.get(at);
+      if (section) flagged.add(section);
+    }
+    for (const c of comments) {
+      const section = c.status === "open" && c.questionId && sectionOf.get(c.questionId);
+      if (section) flagged.add(section);
+    }
+    return document.sections.map((s) => ({
+      id: s.id,
+      title: stripRichText(s.title),
+      hidden: !visible.has(s.id),
+      flagged: flagged.has(s.id),
+    }));
+  }, [document, sim, issues, comments, sectionOf]);
 
   const reset = () => {
     setRaw({});
@@ -548,10 +629,17 @@ export function DesignCanvas({
         </ul>
       ) : null}
 
+      {paged && current ? (
+        <PageNav pages={pagePills} current={current} onSelect={setPageId} />
+      ) : null}
+
       <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
         <FormRenderer
           form={document}
           answers={answers}
+          page={paged ? current : undefined}
+          onPageChange={setPageId}
+          freePages
           onChange={(next) => {
             setRaw(next);
             setErrors({});
@@ -668,7 +756,7 @@ export function DesignCanvas({
         formId={formId}
         comments={comments}
         titles={titles}
-        onGo={(id) => setTimeout(() => flash(id, true), 250)}
+        onGo={(id) => setTimeout(() => reveal(id, true), 250)}
         onReplay={(a) => {
           setRaw(Object.fromEntries(Object.entries(a).filter(([id]) => titles.has(id))) as Answers);
           setErrors({});
@@ -684,17 +772,21 @@ export function DesignCanvas({
           animate={{ opacity: 1, y: 0 }}
           transition={reduced ? crossFade : springs.default}
           onClick={() => {
-            flash(offscreen.id, true);
+            reveal(offscreen.id, true);
             setOffscreen(null);
           }}
           className="fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:bottom-6"
         >
-          {offscreen.dir === "up" ? (
+          {offscreen.dir === "page" ? (
+            <ArrowRightIcon className="size-4" />
+          ) : offscreen.dir === "up" ? (
             <ArrowUpIcon className="size-4" />
           ) : (
             <ArrowDownIcon className="size-4" />
           )}
-          มีการแก้ไขใหม่ {offscreen.dir === "up" ? "↑" : "↓"}
+          {offscreen.dir === "page"
+            ? `มีการแก้ไขใหม่ในหน้า ${pageNumber(offscreen.id)}`
+            : `มีการแก้ไขใหม่ ${offscreen.dir === "up" ? "↑" : "↓"}`}
         </motion.button>
       ) : null}
 

@@ -530,7 +530,8 @@ function PublicFormPage() {
               uploadFile={uploadFile}
               files={files}
               removeFile={removeFile}
-              {...{ initialSectionId, onSectionChange }}
+              defaultPage={initialSectionId}
+              onPageChange={onSectionChange}
             />
             <div className="mx-auto w-full max-w-2xl px-5 pb-16 @md:px-8">
               {failure ? (
