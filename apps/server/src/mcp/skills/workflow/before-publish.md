@@ -3,6 +3,7 @@ handle: workflow/before-publish
 kind: workflow
 summary: Get a Form ready: clear errors, cover every Condition, ask once about suggestions, request_publish.
 ---
+
 # Before publish
 
 1. check_form. Fix every error. Warnings: read each, fix or explain.

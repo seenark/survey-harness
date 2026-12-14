@@ -1,9 +1,23 @@
-import { answerSchema } from "./answers";
+import {
+  answerIssueCode,
+  answerSchema,
+  type AnswerErrorCode,
+  type AnswerErrorParams,
+} from "./answers";
 import { isAnswered } from "./conditions";
 import type { Answers, AnswerValue, Form } from "./schema";
 import { simulateWithHooks } from "./simulate";
 
-export type SubmissionError = { questionId: string; message: string };
+/**
+ * `message` is English (for the AI). Respondent UIs translate by `code` and `params`; a message
+ * without a code is a Validation rule the author wrote in the Form's language.
+ */
+export type SubmissionError = {
+  questionId: string;
+  message: string;
+  code?: AnswerErrorCode;
+  params?: AnswerErrorParams;
+};
 
 export type CleanSubmission =
   | { ok: true; answers: Record<string, AnswerValue> }
@@ -35,8 +49,12 @@ export function cleanSubmission(
 
   const { failedRules } = simulateWithHooks(form, answers as Answers, {
     resolveAnswer(q, raw, { visibleOptions, required }) {
-      const fail = (message: string) => {
-        invalid.push({ questionId: q.id, message });
+      const fail = (
+        message: string,
+        code: AnswerErrorCode = "invalid",
+        params?: AnswerErrorParams,
+      ) => {
+        invalid.push({ questionId: q.id, message, code, ...(params ? { params } : {}) });
         return undefined;
       };
       if (!isAnswered(raw)) {
@@ -46,17 +64,19 @@ export function cleanSubmission(
 
       const parsed = answerSchema(q).safeParse(raw);
       if (!parsed.success) {
-        return fail(parsed.error.issues.map((i) => i.message).join("; "));
+        const { code, params } = answerIssueCode(q, parsed.error.issues[0]!);
+        return fail(parsed.error.issues.map((i) => i.message).join("; "), code, params);
       }
       const value = parsed.data;
 
       if (q.type === "consent" && value === false && required) {
-        return fail("This consent is required and must be accepted");
+        return fail("This consent is required and must be accepted", "consent_required");
       }
       if (q.type === "matrix" && required) {
         const given = value as Readonly<Record<string, string>>;
         const missing = q.rows.filter((r) => given[r.value] === undefined).map((r) => r.value);
-        if (missing.length > 0) return fail(`Answer every row; missing: ${missing.join(", ")}`);
+        if (missing.length > 0)
+          return fail(`Answer every row; missing: ${missing.join(", ")}`, "matrix_incomplete");
       }
       if (visibleOptions !== undefined) {
         const chosen = typeof value === "string" ? [value] : (value as readonly string[]);

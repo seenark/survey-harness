@@ -107,7 +107,8 @@ export function createAuth(
         // Config is the source of truth; rows seeded with the old scopes must not linger.
         resourceSeedMode: "overwrite",
         // Local dev and homelab http origins; production is https.
-        allowInsecureRedirectUri: (url) => url.hostname === "localhost" || url.hostname === "127.0.0.1",
+        allowInsecureRedirectUri: (url) =>
+          url.hostname === "localhost" || url.hostname === "127.0.0.1",
       }),
       cimd({ metadataProfile: "mcp-2026-07-28", fetchClientMetadataResource: fetchMetadata }),
     ],

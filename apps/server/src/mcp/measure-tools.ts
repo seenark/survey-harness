@@ -2,14 +2,14 @@
 // Run from a dir where @modelcontextprotocol/server, js-tiktoken and zod resolve:  bun measure-tools.ts [--json]
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { getEncoding } from "js-tiktoken";
-import { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS } from "./definitions";
+import { SERVER_INSTRUCTIONS, TOOLS } from "./definitions";
 
 const handler = createMcpHandler(() => {
   const server = new McpServer(
     { name: "coforms", version: "0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
-  for (const t of TOOL_DEFINITIONS) {
+  for (const t of TOOLS) {
     const { name, scope: _scope, ...config } = t;
     server.registerTool(name, config, async () => ({ content: [] }));
   }

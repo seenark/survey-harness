@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
 import { ENV } from "./env.server";
+import { mcpClient } from "./mcp/test-client";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
@@ -36,7 +35,7 @@ const mcpInitialize = (accessToken: string) =>
         id: 1,
         method: "initialize",
         params: {
-          protocolVersion: "2025-06-18",
+          protocolVersion: "2025-11-25",
           capabilities: {},
           clientInfo: { name: "t", version: "1" },
         },
@@ -73,7 +72,7 @@ describe("connected AI clients", () => {
     const mine = await listClients(ada.cookie);
     expect(mine.map((c) => c.name)).toEqual(["Claude Desktop"]);
     expect(mine[0]!.clientId).toBe(ada.clientId);
-    expect(mine[0]!.lastUsedAt).not.toBeNull(); // token issue counts as use
+    expect(mine[0]!.lastUsedAt).toBeNull(); // no refresh token or Revision yet
     expect((await listClients(bob.cookie)).map((c) => c.clientId)).toEqual([bob.clientId]);
   });
 
@@ -82,9 +81,10 @@ describe("connected AI clients", () => {
     const bob = await user("Bob", "bob@example.com", "Bob's AI");
     expect((await mcpInitialize(ada.accessToken)).status).toBe(200);
 
-    expect((await api(`/api/oauth-clients/${ada.clientId}`, ada.cookie, "DELETE")).status).toBe(
-      200,
-    );
+    expect(
+      (await api(`/api/oauth-clients/${encodeURIComponent(ada.clientId)}`, ada.cookie, "DELETE"))
+        .status,
+    ).toBe(200);
 
     const after = await mcpInitialize(ada.accessToken);
     expect(after.status).toBe(401);
@@ -96,28 +96,28 @@ describe("connected AI clients", () => {
   test("a user cannot revoke another user's client", async () => {
     const ada = await user("Ada", "ada@example.com", "Claude Desktop");
     const bob = await user("Bob", "bob@example.com", "Bob's AI");
-    expect((await api(`/api/oauth-clients/${ada.clientId}`, bob.cookie, "DELETE")).status).toBe(
-      404,
-    );
+    expect(
+      (await api(`/api/oauth-clients/${encodeURIComponent(ada.clientId)}`, bob.cookie, "DELETE"))
+        .status,
+    ).toBe(404);
     expect((await mcpInitialize(ada.accessToken)).status).toBe(200);
   });
 
   test("lastUsedAt follows the client's latest Revision", async () => {
     const ada = await user("Ada", "ada@example.com", "Claude Desktop");
-    const client = new Client({ name: "test", version: "1" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-        fetch: (input, init) =>
-          Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-        requestInit: { headers: { authorization: `Bearer ${ada.accessToken}` } },
-      }),
-    );
-    const before = (await listClients(ada.cookie))[0]!.lastUsedAt!;
-    const created = await client.callTool({ name: "create_form", arguments: { title: "S" } });
-    const first = (created.content as { text: string }[])[0]!;
-    const { formId } = JSON.parse(first.text) as { formId: string };
-    await client.callTool({ name: "set_title", arguments: { formId, title: "T" } });
+    const client = mcpClient(app, baseUrl, ada.accessToken);
+    const { data } = await client.call("create_form", { title: "S" });
+    await client.call("edit_form", {
+      formId: data.formId,
+      ops: [{ type: "set_form", title: "T" }],
+    });
+    const first = (await listClients(ada.cookie))[0]!.lastUsedAt!;
+    expect(first).not.toBeNull();
+    await client.call("edit_form", {
+      formId: data.formId,
+      ops: [{ type: "set_form", title: "U" }],
+    });
     const after = (await listClients(ada.cookie))[0]!.lastUsedAt!;
-    expect(new Date(after).getTime()).toBeGreaterThan(new Date(before).getTime());
+    expect(new Date(after).getTime()).toBeGreaterThan(new Date(first).getTime());
   });
 });

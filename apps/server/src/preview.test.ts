@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
+import { mcpClient } from "./mcp/test-client";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -12,10 +11,6 @@ const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(() => resetDb(db));
 
-type Tool = { content: { type: string; text?: string }[]; isError?: boolean };
-const payload = (result: unknown) =>
-  JSON.parse((result as Tool).content[0]!.text!) as Record<string, any>;
-
 async function user(name: string, email: string) {
   const signedIn = await createSignedInUser(auth, { name, email });
   const { accessToken } = await issueMcpAccessToken(app, db, {
@@ -23,27 +18,18 @@ async function user(name: string, email: string) {
     clientName: `${name}'s AI`,
     baseUrl,
   });
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      fetch: (input, init) =>
-        Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
-    }),
-  );
-  const created = payload(
-    await client.callTool({ name: "create_form", arguments: { title: `${name}'s form` } }),
-  );
-  return { ...signedIn, client, formId: created.formId as string };
+  const client = mcpClient(app, baseUrl, accessToken);
+  const created = await client.call("create_form", { title: `${name}'s form` });
+  return { ...signedIn, client, formId: created.data.formId as string };
 }
 
 type Admin = Awaited<ReturnType<typeof user>>;
 
 const question = (id: string, title = id) => ({ id, type: "text", title });
 const addQuestion = (a: Admin, id: string) =>
-  a.client.callTool({
-    name: "add_question",
-    arguments: { formId: a.formId, parentId: "s_main", question: question(id) },
+  a.client.call("edit_form", {
+    formId: a.formId,
+    ops: [{ type: "add_item", parentId: "s_main", item: question(id) }],
   });
 
 const api = (path: string, cookie?: string, init: RequestInit = {}) =>
@@ -147,7 +133,7 @@ describe("status and activity", () => {
 });
 
 describe("comments and feedback", () => {
-  test("create, list, get_feedback, resolve_feedback", async () => {
+  test("create, list, feedback read, feedback resolve", async () => {
     const a = await user("Ada", "ada@example.com");
     await addQuestion(a, "q_name");
     const base = `/api/forms/${a.formId}/comments`;
@@ -168,24 +154,21 @@ describe("comments and feedback", () => {
     const listed = (await (await api(base, a.cookie)).json()) as { comments: { kind: string }[] };
     expect(listed.comments.map((c) => c.kind)).toEqual(["comment", "wrong_path"]);
 
-    const feedback = payload(
-      await a.client.callTool({ name: "get_feedback", arguments: { formId: a.formId } }),
-    );
+    const feedback = (await a.client.call("feedback", { formId: a.formId })).data;
     expect(feedback.open).toHaveLength(2);
     const first = feedback.open.find((i: any) => i.kind === "comment");
-    expect(first.question.title).toBe("q_name");
+    expect(first.item.title).toBe("q_name");
     expect(first.body).toBe("Ask for last name too");
     const wrong = feedback.open.find((i: any) => i.kind === "wrong_path");
     expect(wrong.answers).toEqual({ q_other: "x" });
 
-    const resolved = await a.client.callTool({
-      name: "resolve_feedback",
-      arguments: { formId: a.formId, commentId: first.commentId, resolution: "Added q_last_name" },
-    });
-    expect((resolved as Tool).isError).toBeFalsy();
-    const after = payload(
-      await a.client.callTool({ name: "get_feedback", arguments: { formId: a.formId } }),
-    );
+    const after = (
+      await a.client.call("feedback", {
+        formId: a.formId,
+        resolve: [{ commentId: first.commentId, resolution: "Added q_last_name" }],
+      })
+    ).data;
+    expect(after.resolved).toEqual([first.commentId]);
     expect(after.open).toHaveLength(1);
     const stored = (await (await api(base, a.cookie)).json()) as {
       comments: { id: string; status: string; resolution: string | null }[];
@@ -354,16 +337,15 @@ describe("revisions", () => {
     const a = await user("Ada", "ada@example.com");
     await addQuestion(a, "q_one");
     await addQuestion(a, "q_two");
-    const result = payload(
-      await a.client.callTool({ name: "revert", arguments: { formId: a.formId, revision: 1 } }),
-    );
+    const result = (await a.client.call("revert", { formId: a.formId, revision: 1 })).data;
     expect(result.revision).toBe(3);
-    expect(result.tree).not.toContain("q_two");
-    const missing = await a.client.callTool({
-      name: "revert",
-      arguments: { formId: a.formId, revision: 99 },
+    expect(result.removed).toEqual(["q_two"]);
+    const rev = await db.revision.findFirstOrThrow({
+      where: { formId: a.formId, number: 3 },
     });
-    expect((missing as Tool).isError).toBe(true);
+    expect(rev.authorKind).toBe("ai");
+    const missing = await a.client.call("revert", { formId: a.formId, revision: 99 });
+    expect(missing.isError).toBe(true);
   });
 });
 
@@ -392,16 +374,10 @@ describe("workspace isolation", () => {
     }
 
     // Bob's AI cannot touch Ada's feedback or history either.
-    const feedback = await b.client.callTool({
-      name: "get_feedback",
-      arguments: { formId: a.formId },
-    });
-    expect((feedback as Tool).isError).toBe(true);
-    const revert = await b.client.callTool({
-      name: "revert",
-      arguments: { formId: a.formId, revision: 1 },
-    });
-    expect((revert as Tool).isError).toBe(true);
+    const feedback = await b.client.call("feedback", { formId: a.formId });
+    expect(feedback.isError).toBe(true);
+    const revert = await b.client.call("revert", { formId: a.formId, revision: 1 });
+    expect(revert.isError).toBe(true);
     const stillTwo = (await (await api(`/api/forms/${a.formId}/revisions`, a.cookie)).json()) as {
       revisions: unknown[];
     };

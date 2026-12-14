@@ -27,7 +27,12 @@ export type TextEdit = {
 export type TextEditResult =
   | { ok: true; revision: number; issues: Issue[] }
   | { ok: false; kind: "not_found" }
-  | { ok: false; kind: "refused"; code: "text_field_refused" | "text_target_unknown"; message: string }
+  | {
+      ok: false;
+      kind: "refused";
+      code: "text_field_refused" | "text_target_unknown";
+      message: string;
+    }
   | Extract<ApplyResult, { ok: false; kind: "operation" }>;
 
 const isTextField = (field: string): field is TextField =>
@@ -82,7 +87,9 @@ export async function applyTextEdits(
       ops.push({
         type: "update_item",
         id: e.id,
-        patch: { options: list.map((o) => (o.value === e.optionValue ? { ...o, label: e.value } : o)) },
+        patch: {
+          options: list.map((o) => (o.value === e.optionValue ? { ...o, label: e.value } : o)),
+        },
       });
     } else if (e.id === "form") {
       if (field === "title") ops.push({ type: "set_form", title: e.value });

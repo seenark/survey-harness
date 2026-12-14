@@ -218,7 +218,11 @@ export function submissionErrors(
   refused: Extract<CleanSubmission, { ok: false }>,
 ): SubmissionError[] {
   return [
-    ...refused.missing.map((questionId) => ({ questionId, message: "This question is required" })),
+    ...refused.missing.map((questionId) => ({
+      questionId,
+      message: "This question is required",
+      code: "required" as const,
+    })),
     ...refused.invalid,
   ];
 }
@@ -258,7 +262,11 @@ export async function submitPartial(
     for (const id of value as string[]) {
       if (attachedTo.get(id) === q.id) used.add(id);
       else
-        errors.push({ questionId: q.id, message: "An uploaded file is missing. Upload it again" });
+        errors.push({
+          questionId: q.id,
+          message: "An uploaded file is missing. Upload it again",
+          code: "invalid",
+        });
     }
   });
   if (errors.length > 0) return { ok: false, kind: "invalid", errors };

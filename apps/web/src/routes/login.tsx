@@ -20,7 +20,7 @@ function LoginPage() {
     <main className="flex min-h-svh items-center justify-center bg-background p-6">
       <div className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
         <Koala pose="waving" size={128} />
-        <Wordmark className="text-2xl" />
+        <Wordmark mark={false} className="text-2xl" />
         <p className="text-muted-foreground">สร้างและแก้ไขฟอร์มร่วมกับ AI ของคุณ</p>
         <Button
           size="lg"

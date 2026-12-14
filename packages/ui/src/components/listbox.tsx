@@ -160,6 +160,8 @@ function ListboxPanel({
     ),
   );
   const activeIndex = Math.min(active, Math.max(items.length - 1, 0));
+  // One option with an image reserves the thumbnail column for every row.
+  const anyImage = options.some((o) => o.image);
   const focusRef = React.useRef<HTMLInputElement & HTMLDivElement>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const typeahead = React.useRef({ text: "", at: 0 });
@@ -297,6 +299,8 @@ function ListboxPanel({
                     alt={o.image.alt ?? ""}
                     className="size-12 shrink-0 rounded object-cover"
                   />
+                ) : anyImage ? (
+                  <span aria-hidden className="size-12 shrink-0" />
                 ) : null}
                 <span className="min-w-0 flex-1">{o.label}</span>
                 {isSelected ? (

@@ -1,4 +1,5 @@
-import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+import { Button } from "@coforms/ui/components/button";
+import { Link, createRouter as createTanStackRouter } from "@tanstack/react-router";
 
 import Loader from "./components/loader";
 import { ErrorState } from "./components/states";
@@ -11,7 +12,12 @@ export const getRouter = () => {
     defaultPreloadStaleTime: 0,
     context: {},
     defaultPendingComponent: () => <Loader />,
-    defaultNotFoundComponent: () => <ErrorState title="ไม่พบหน้านี้" />,
+    defaultNotFoundComponent: () => (
+      <ErrorState
+        title="ไม่พบหน้านี้"
+        action={<Button render={<Link to="/forms" />}>กลับไปที่ฟอร์ม</Button>}
+      />
+    ),
   });
 
   return router;

@@ -1,4 +1,10 @@
-import type { Answers, AnswerValue, Form, Question } from "@coforms/engine";
+import {
+  stripRichText,
+  type Answers,
+  type AnswerValue,
+  type Form,
+  type Question,
+} from "@coforms/engine";
 import { DatePicker } from "@coforms/ui/components/date-picker";
 import { Listbox } from "@coforms/ui/components/listbox";
 import * as React from "react";
@@ -35,7 +41,10 @@ export type FieldProps<Q extends Question = Question> = {
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
-export const inputClass = `block min-h-12 w-full rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--co-muted)] aria-invalid:border-[color:var(--co-error)] ${focusRing}`;
+const fieldSurface = `min-h-12 w-full rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--co-muted)] aria-invalid:border-[color:var(--co-error)] ${focusRing}`;
+export const inputClass = `block ${fieldSurface}`;
+/** Dropdown and date triggers are flex buttons: `block` would stack their icon under the text. */
+const pickerClass = `flex ${fieldSurface}`;
 const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--co-brand)] has-[:checked]:border-[color:var(--co-brand)] has-[:checked]:bg-[var(--co-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)] has-[:disabled]:opacity-50`;
 const nativeControl = "size-5 shrink-0 accent-[var(--co-brand)]";
 const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--co-brand)] disabled:opacity-40 ${focusRing}`;
@@ -68,9 +77,15 @@ function optionImage(form: Form | undefined, q: Question, value: string): string
 /** Option label with its image (~48px) to the left; the label is inline rich text. */
 function OptionLabel({ form, q, option }: { form?: Form; q: Question; option: Choice }) {
   const src = optionImage(form, q, option.value);
+  // One option with an image reserves the thumbnail column for all, so the labels line up.
+  const anyImage = "options" in q && q.options.some((o) => optionImage(form, q, o.value));
   return (
     <>
-      {src ? <img src={src} alt="" className="size-12 shrink-0 rounded object-cover" /> : null}
+      {src ? (
+        <img src={src} alt="" className="size-12 shrink-0 rounded object-cover" />
+      ) : anyImage ? (
+        <span aria-hidden className="size-12 shrink-0" />
+      ) : null}
       <RichText md={option.label} mode="inline" />
     </>
   );
@@ -180,7 +195,7 @@ function DatetimeField({
       clearLabel={s.clear}
       aria-invalid={invalid}
       aria-describedby={describedBy}
-      className={`${inputClass} sm:max-w-xs`}
+      className={mode === "date" ? pickerClass : `${pickerClass} sm:w-auto sm:min-w-52 sm:flex-1`}
     />
   );
   if (mode === "date") return picker;
@@ -312,7 +327,8 @@ function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form 
       emptyText={s.empty}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
-      className="min-h-12 text-lg"
+      className={pickerClass}
+      sheetTitle={stripRichText(q.title)}
     />
   );
 }

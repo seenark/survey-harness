@@ -23,7 +23,7 @@ import { RichText } from "@/components/rich-text";
 import { Field, GROUP_TYPES } from "./fields";
 import type { FileMeta, RemoveFile, UploadFile } from "./file-field";
 import { formImage, formImageUrl } from "./images";
-import { strings, type Strings } from "./strings";
+import { fieldErrorText, strings, type FieldError, type Strings } from "./strings";
 import { themeStyle } from "./theme";
 
 export { themeStyle };
@@ -42,7 +42,7 @@ export type FormRendererProps = {
   form: Form;
   answers: Answers;
   onChange: (answers: Answers) => void;
-  errors?: Record<string, string>;
+  errors?: Record<string, FieldError>;
   onSubmit?: () => void;
   submitting?: boolean;
   submitLabel?: string;
@@ -146,9 +146,15 @@ function Logo({ form }: { form: Form }) {
 
 /** Vertically centred intro/outro screen. */
 function Screen({ form, children }: { form: Form; children: React.ReactNode }) {
+  const centered = form.logo?.align === "center";
   return (
     <Frame form={form}>
-      <div className="flex min-h-[70svh] flex-col justify-center">
+      {/* Under a Cover the content starts right below it; centring would leave a gap above the logo. */}
+      <div
+        className={`flex flex-col ${centered ? "items-center text-center" : "items-start"} ${
+          form.cover ? "" : "min-h-[70svh] justify-center"
+        }`}
+      >
         <Logo form={form} />
         {children}
       </div>
@@ -169,7 +175,7 @@ export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void
           className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]"
         />
       ) : null}
-      <button type="button" onClick={onStart} className={`${primaryButton} mt-8 self-start`}>
+      <button type="button" onClick={onStart} className={`${primaryButton} mt-8`}>
         {form.welcome?.buttonLabel || strings(form).start}
         <svg
           aria-hidden
@@ -411,7 +417,7 @@ function TextBlockNode({ block, ctx }: { block: TextBlock; ctx: Ctx }) {
   );
 }
 
-function ImageNode({ item, ctx }: { item: ImageItem; ctx: Ctx }) {
+function ImageNode({ item, ctx, inRow }: { item: ImageItem; ctx: Ctx; inRow: boolean }) {
   const form = ctx.form;
   const src = formImageUrl(form, item.image);
   if (!src) return null;
@@ -420,7 +426,8 @@ function ImageNode({ item, ctx }: { item: ImageItem; ctx: Ctx }) {
   return (
     <figure
       className={`max-w-full ${SELF_ALIGN[align]}`}
-      style={{ width: IMAGE_WIDTH[item.size ?? "medium"] }}
+      // A row cell is already a column: the image fills it; `size` only applies outside rows.
+      style={{ width: inRow ? "100%" : IMAGE_WIDTH[item.size ?? "medium"] }}
     >
       <img
         src={src}
@@ -482,7 +489,7 @@ function ItemNode({
       body = <TextBlockNode block={item} ctx={ctx} />;
       break;
     case "image":
-      body = <ImageNode item={item} ctx={ctx} />;
+      body = <ImageNode item={item} ctx={ctx} inRow={inRow} />;
       break;
     case "row":
       body = <RowNode row={item} ctx={ctx} depth={depth} />;
@@ -599,6 +606,7 @@ export function FormRenderer({
   // Validation rule messages show once a question was touched, and for everything after Next/submit.
   const [touched, setTouched] = React.useState<ReadonlySet<string>>(new Set());
   const [allShown, setAllShown] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
   const touch = React.useCallback(
     (id: string) => setTouched((s) => (s.has(id) ? s : new Set(s).add(id))),
     [],
@@ -621,6 +629,12 @@ export function FormRenderer({
     [onChange],
   );
 
+  const serverErrors = React.useMemo(
+    () =>
+      Object.fromEntries(Object.entries(errors ?? {}).map(([id, e]) => [id, fieldErrorText(t, e)])),
+    [errors, t],
+  );
+
   const ctx: Ctx = {
     form,
     t,
@@ -629,7 +643,7 @@ export function FormRenderer({
     visibleItems,
     required,
     answers,
-    errors: { ...pageErrors, ...errors },
+    errors: { ...pageErrors, ...serverErrors },
     rulesShown: (id) => allShown || touched.has(id),
     touch,
     uid,
@@ -655,11 +669,15 @@ export function FormRenderer({
       if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
     });
     return out;
-  }, [form, errors, pageErrors, sim, touched, allShown, paged, pageIds]);
+  }, [form, serverErrors, pageErrors, sim, touched, allShown, paged, pageIds]);
   // Errors arrive after a failed submit: bring the summary into view and focus it.
+  // Also re-run per attempt and per new server reply: the summary may already be showing.
   React.useEffect(() => {
-    if (summary.length > 0) summaryRef.current?.focus();
-  }, [summary.length > 0]);
+    const el = summaryRef.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+  }, [summary.length > 0, attempt, errors]);
 
   // Server errors on another page: open the first page that has one.
   React.useEffect(() => {
@@ -683,8 +701,10 @@ export function FormRenderer({
     const out: Record<string, string> = {};
     const r = cleanSubmission(form, answers);
     if (!r.ok) {
-      for (const id of r.missing) if (pageIds.has(id)) out[id] = t.requiredMessage;
-      for (const e of r.invalid) if (pageIds.has(e.questionId)) out[e.questionId] ??= e.message;
+      for (const id of r.missing) if (pageIds.has(id)) out[id] = t.error("required", {});
+      for (const e of r.invalid) {
+        if (pageIds.has(e.questionId)) out[e.questionId] ??= fieldErrorText(t, e);
+      }
     }
     setPageErrors(out);
     return (
@@ -721,11 +741,16 @@ export function FormRenderer({
           e.preventDefault();
           if (!onSubmit || submitting) return;
           setAllShown(true);
+          setAttempt((n) => n + 1);
           if (paged && pageBlocked()) return;
           onSubmit();
         }}
       >
-        <h1 className="mb-12 text-4xl font-semibold tracking-tight text-balance">
+        <h1
+          className={`mb-12 text-4xl font-semibold tracking-tight text-balance ${
+            form.logo?.align === "center" ? "text-center" : ""
+          }`}
+        >
           {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
         </h1>
         {paged && page ? (
@@ -767,7 +792,12 @@ export function FormRenderer({
               <div data-qid={section.id} id={`q-${section.id}`}>
                 {form.sections.length > 1 ? (
                   <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
-                    {withText(ctx, section.id, "title", <RichText md={section.title} mode="inline" />)}
+                    {withText(
+                      ctx,
+                      section.id,
+                      "title",
+                      <RichText md={section.title} mode="inline" />,
+                    )}
                   </h2>
                 ) : null}
                 {renderBlockExtras?.(section)}
@@ -792,11 +822,11 @@ export function FormRenderer({
               </button>
             ) : null}
             {!lastPage ? (
-              <button type="button" onClick={() => move(1)} className={primaryButton}>
+              <button key="next" type="button" onClick={() => move(1)} className={primaryButton}>
                 {t.next}
               </button>
             ) : onSubmit ? (
-              <button type="submit" disabled={submitting} className={primaryButton}>
+              <button key="submit" type="submit" disabled={submitting} className={primaryButton}>
                 {submitting ? t.submitting : (submitLabel ?? t.submit)}
               </button>
             ) : null}

@@ -1,4 +1,6 @@
-import type { Answers, Form } from "@coforms/engine";
+import type { Answers, Form, SubmissionError } from "@coforms/engine";
+
+import type { FieldError } from "@/components/form-renderer/strings";
 
 export type PublicForm = { versionNumber: number; document: Form };
 
@@ -71,17 +73,17 @@ export async function forkPartial(token: string): Promise<string> {
 
 export type SubmitOutcome =
   | { ok: true; responseId: string }
-  | { ok: false; errors: Record<string, string>; message?: string };
+  | { ok: false; errors: Record<string, FieldError>; message?: string };
 
 /** Submits the saved answers of a partial; maps server errors by question id. */
 export async function submitPartial(token: string): Promise<SubmitOutcome> {
   const res = await fetch(`/api/public/partials/${enc(token)}/submit`, { method: "POST" });
   if (res.status === 201) return { ok: true, responseId: (await res.json()).responseId };
   if (res.status === 422) {
-    const body: { errors: { questionId: string; message: string }[] } = await res.json();
+    const body: { errors: SubmissionError[] } = await res.json();
     return {
       ok: false,
-      errors: Object.fromEntries(body.errors.map((e) => [e.questionId, e.message])),
+      errors: Object.fromEntries(body.errors.map(({ questionId, ...e }) => [questionId, e])),
     };
   }
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");

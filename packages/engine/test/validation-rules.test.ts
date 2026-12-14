@@ -130,6 +130,22 @@ describe("Validation rules at runtime", () => {
   });
 });
 
+describe("respondent error codes", () => {
+  test("answer errors carry a stable code and params; rule messages carry none", () => {
+    const form = load([
+      { id: "q_n", type: "number", title: "N", min: 3 },
+      { id: "q_u", type: "url", title: "U" },
+      { id: "q_t", type: "text", title: "T", validations: [{ rule: "false", message: "ไม่ผ่าน" }] },
+    ]);
+    const r = cleanSubmission(form, { q_n: 1, q_u: "x", q_t: "a" });
+    expect(r.ok === false && r.invalid.map(({ message: _m, ...e }) => e)).toEqual([
+      { questionId: "q_n", code: "number_min", params: { min: 3 } },
+      { questionId: "q_u", code: "url" },
+      { questionId: "q_t" },
+    ]);
+  });
+});
+
 describe("Validation rules static checks", () => {
   const withRule = (r: string) =>
     load([

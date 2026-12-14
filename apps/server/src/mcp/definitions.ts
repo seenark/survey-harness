@@ -1,4 +1,4 @@
-// MCP surface v2: the 12 tool definitions as data (docs/spec/mcp-v2.md, phase 1). No handlers.
+// MCP surface v2: the 12 tool definitions as data (docs/spec/mcp-v2.md). Handlers live in handlers.ts.
 // Order is fixed so client prompt caches hit. Descriptions say only when to use a tool;
 // the workflow lives in SERVER_INSTRUCTIONS and in Skills (read_skill).
 import { z } from "zod";
@@ -56,7 +56,7 @@ export const SERVER_INSTRUCTIONS =
   "Write Test cases from the admin's words before building. Ask what vague words mean. " +
   "Build with edit_form batches. Before request_publish, ask the admin once about open suggestions.";
 
-export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
+export const TOOL_DEFINITIONS = [
   {
     name: "list_forms",
     title: "List Forms",
@@ -98,7 +98,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: z.object({
       formId,
       ops: z
-        .array(z.looseObject({ op: z.enum(EDIT_OPS) }))
+        .array(z.looseObject({ type: z.enum(EDIT_OPS) }))
         .min(1)
         .describe("Operations; shapes are in the Skills."),
     }),
@@ -198,4 +198,12 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { ...WRITE, idempotentHint: true },
     scope: "forms:write",
   },
-];
+] as const satisfies readonly ToolDefinition[];
+
+export type ToolName = (typeof TOOL_DEFINITIONS)[number]["name"];
+export type ToolArgs<N extends ToolName> = z.infer<
+  Extract<(typeof TOOL_DEFINITIONS)[number], { name: N }>["inputSchema"]
+>;
+
+/** The definitions with their wide type, for registration loops. */
+export const TOOLS: readonly ToolDefinition[] = TOOL_DEFINITIONS;

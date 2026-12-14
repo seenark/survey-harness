@@ -3,9 +3,11 @@ handle: pattern/organisation-assessment
 kind: pattern
 summary: Long structured assessment: parts as Sections, Groups for topics, scored choices, evidence, totals checked by rules.
 ---
+
 # Organisation assessment
 
 Shape
+
 - Each part is a Section (s_p1_policy...). Use paged layout.
 - Inside a part: Group per topic (title), text block `note` for instructions, then questions.
 - Standard question: single_choice with levels (value level_0 .. level_3) and evidence upload shown for the higher levels (pattern/evidence-per-option).
@@ -15,6 +17,7 @@ Shape
 - Notes: long_text, optional, links allowed in description.
 
 Process (workflow/large-forms)
+
 1. Agree parts and scoring with the admin. Do not invent criteria; request the source document and ask about unclear levels.
 2. Create all Sections, set paged, then fill part by part in batches of 20-50 ops.
 3. Use an id scheme: q_p1_t2_level, q_p1_t2_file.

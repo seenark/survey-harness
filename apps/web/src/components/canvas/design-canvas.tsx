@@ -45,6 +45,7 @@ import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canv
 import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing";
 import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
+import type { FieldError } from "@/components/form-renderer/strings";
 import {
   buildExpectation,
   reportWrongPath,
@@ -107,18 +108,15 @@ function textOf(form: Form, id: string, field: "title" | "description" | "body" 
 }
 
 /** The welcome and ending cards are not part of the scrolling form; edit their text here. */
-function CardTexts({
-  form,
-  formId,
-  onSaved,
-}: {
-  form: Form;
-  formId: string;
-  onSaved: () => void;
-}) {
+function CardTexts({ form, formId, onSaved }: { form: Form; formId: string; onSaved: () => void }) {
   const ending = form.language === "en" ? "Thank you" : "ขอบคุณ";
   const spots = [
-    { field: "welcome.title", text: form.welcome?.title ?? form.title, block: false, name: "หัวข้อหน้าต้อนรับ" },
+    {
+      field: "welcome.title",
+      text: form.welcome?.title ?? form.title,
+      block: false,
+      name: "หัวข้อหน้าต้อนรับ",
+    },
     { field: "welcome.body", text: form.welcome?.body ?? "", block: true, name: "ข้อความหน้าต้อนรับ" },
     { field: "ending.title", text: form.ending?.title ?? ending, block: false, name: "หัวข้อหน้าจบ" },
     { field: "ending.body", text: form.ending?.body ?? "", block: true, name: "ข้อความหน้าจบ" },
@@ -165,7 +163,7 @@ export function DesignCanvas({
 }) {
   const [device, setDevice] = useState<Device>("desktop");
   const [raw, setRaw] = useState<Answers>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, FieldError>>({});
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [panel, setPanel] = useState<Panel>("none");

@@ -5,6 +5,7 @@ import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
+import { RichText } from "@/components/rich-text";
 import { ImageLibrary, IMAGE_TYPES, imageFileUrl } from "@/components/settings/images";
 import { themeStyle } from "@/components/form-renderer/theme";
 import { usePreview } from "@/lib/preview";
@@ -22,7 +23,8 @@ const ROUNDNESS = {
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-sm font-medium">
+      {/* scroll-mt clears the two sticky headers when a #hash lands here. */}
+      <h2 id={id} className="scroll-mt-40 text-sm font-medium">
         {title}
       </h2>
       {children}
@@ -34,9 +36,11 @@ function Screen({ screen }: { screen: { title: string; body?: string } | undefin
   if (!screen) return <p className="text-sm text-muted-foreground">ไม่มี</p>;
   return (
     <div className="rounded-lg border bg-card p-4">
-      <p className="font-medium">{screen.title}</p>
+      <p className="font-medium">
+        <RichText md={screen.title} mode="inline" />
+      </p>
       {screen.body ? (
-        <p className="mt-1 text-sm whitespace-pre-line text-muted-foreground">{screen.body}</p>
+        <RichText md={screen.body} mode="block" className="mt-1 text-sm text-muted-foreground" />
       ) : null}
     </div>
   );

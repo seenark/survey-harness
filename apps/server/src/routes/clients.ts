@@ -73,10 +73,12 @@ export const clientsRoutes = ({ db, sessionWorkspace }: RouteDeps) =>
       rows.sort((a, b) => (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0));
       return { clients: rows };
     })
-    .delete("/api/oauth-clients/:clientId", async ({ request, params, status }) => {
+    // Client ids are URLs (CIMD), so the id spans path segments.
+    .delete("/api/oauth-clients/*", async ({ request, params, status }) => {
       const current = await sessionWorkspace(request);
       if (!current) return unauthorized();
-      const where = { userId: current.user.id, clientId: params.clientId };
+      const clientId = decodeURIComponent(params["*"]);
+      const where = { userId: current.user.id, clientId };
       const [consents, refresh, access] = await db.$transaction([
         db.oauthConsent.deleteMany({ where }),
         db.oauthRefreshToken.deleteMany({ where }),
@@ -85,6 +87,6 @@ export const clientsRoutes = ({ db, sessionWorkspace }: RouteDeps) =>
       if (consents.count + refresh.count + access.count === 0) {
         return status(404, { error: "Client not found" });
       }
-      publishWorkspace(current.workspace.id, { type: "client_revoked", clientId: params.clientId });
+      publishWorkspace(current.workspace.id, { type: "client_revoked", clientId });
       return { ok: true };
     });

@@ -3,6 +3,7 @@ handle: pattern/registration
 kind: pattern
 summary: Registration or sign-up: identity, contact, validated fields, consent, optional attendee details.
 ---
+
 # Registration
 
 Sections: s_person, s_contact, s_details, s_consent.

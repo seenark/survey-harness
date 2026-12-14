@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createApp } from "./app";
 import { applyDraftOperations, createForm } from "./domain/forms";
 import { ENV } from "./env.server";
+import { mcpClient } from "./mcp/test-client";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
@@ -79,31 +78,21 @@ async function setup(email = "a@example.com") {
 }
 
 describe("publish", () => {
-  test("MCP publish creates a pending request, never a Version", async () => {
+  test("MCP request_publish creates a pending request, never a Version", async () => {
     const s = await setup();
     const { accessToken } = await issueMcpAccessToken(app, db, {
       cookie: s.cookie,
       clientName: "Ada's AI",
       baseUrl,
     });
-    const client = new Client({ name: "test", version: "1" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-        fetch: (input, init) =>
-          Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-        requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
-      }),
-    );
-    const call = async () =>
-      (
-        (await client.callTool({ name: "publish", arguments: { formId: s.form.id } })) as {
-          content: { text: string }[];
-        }
-      ).content[0]!.text;
+    const client = mcpClient(app, baseUrl, accessToken);
+    const call = async () => (await client.call("request_publish", { formId: s.form.id })).data;
     const first = await call();
-    expect(first).toContain("NOT published");
-    expect(first).toContain(`/forms/${s.form.id}/preview`);
-    expect(first).toContain("no test cases");
+    expect(first.pending).toBe(true);
+    expect(first.publishable).toBe(false);
+    expect(first.next).toContain("Not published");
+    expect(first.next).toContain(`/forms/${s.form.id}/design`);
+    expect(first.blockers).toContainEqual({ code: "no_test_cases", message: "no test cases" });
     await call();
 
     expect(await db.version.count({ where: { formId: s.form.id } })).toBe(0);

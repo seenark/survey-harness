@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
 import type { FileMeta } from "@/components/form-renderer/file-field";
+import type { FieldError } from "@/components/form-renderer/strings";
 import {
   PartialExpiredError,
   PartialNotFoundError,
@@ -159,7 +160,7 @@ function PublicFormPage() {
   const [live, setLive] = useState<PublicForm>(latest);
   const [stage, setStage] = useState<Stage>(latest.document.welcome ? "welcome" : "form");
   const [answers, setAnswers] = useState<Answers>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, FieldError>>({});
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");

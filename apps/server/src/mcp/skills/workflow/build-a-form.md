@@ -3,6 +3,7 @@ handle: workflow/build-a-form
 kind: workflow
 summary: Build a Form step by step: pin down vague words, write tests from the admin's words, build, check.
 ---
+
 # Build a Form
 
 1. Read the admin's words. Ask about vague terms ("older customers", "big company", "serious", "optional") before building. One short question batch, not an interview.
@@ -17,6 +18,7 @@ summary: Build a Form step by step: pin down vague words, write tests from the a
 7. Cover optional polish with workflow/before-publish.
 
 ## Habits
+
 - Language: set `language` to match the audience and write titles in the admin's language.
 - Do not invent business content. Ask or leave it out.
 - After a failing op, the response names the op index and a Skill handle. Read it, fix, resend the whole batch (batches apply all or nothing).

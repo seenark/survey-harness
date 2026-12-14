@@ -1,9 +1,11 @@
 import type { Answers, Form } from "@coforms/engine";
+import type { SubmissionError } from "@coforms/engine";
 import { simulate, walkQuestions } from "@coforms/engine";
+import type { FieldError } from "@/components/form-renderer/strings";
 
 export type TryOutcome =
   | { ok: true }
-  | { ok: false; errors: Record<string, string>; message: string | null };
+  | { ok: false; errors: Record<string, FieldError>; message: string | null };
 
 export type TestExpectation = {
   visible: string[];
@@ -35,13 +37,11 @@ function errorMessage(json: unknown, status: number): string {
 export async function submitTestResponse(formId: string, answers: Answers): Promise<TryOutcome> {
   const { res, json } = await send(`${base(formId)}/test-responses`, { answers });
   if (res.ok) return { ok: true };
-  const errors: Record<string, string> = {};
+  const errors: Record<string, FieldError> = {};
   if (res.status === 422 && json && typeof json === "object" && "errors" in json) {
     const list = json.errors;
     if (Array.isArray(list)) {
-      for (const e of list as { questionId: string; message: string }[]) {
-        errors[e.questionId] ??= e.message;
-      }
+      for (const { questionId, ...e } of list as SubmissionError[]) errors[questionId] ??= e;
     }
   }
   return {

@@ -23,7 +23,7 @@ export {
   type TextBlock,
   type ValidationRule,
 } from "./schema";
-export { answerSchema } from "./answers";
+export { answerSchema, type AnswerErrorCode, type AnswerErrorParams } from "./answers";
 export { parseForm, type FormError, type ParseResult } from "./parse-form";
 export {
   compileCondition,

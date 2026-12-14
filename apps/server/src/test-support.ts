@@ -44,39 +44,71 @@ export type OAuthTokenRequest = {
   cookie: string;
   clientName: string;
   baseUrl: string;
+  /** Space-separated scopes to request. Default: full access. */
+  scope?: string;
 };
 
 const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 /**
- * Runs the real MCP OAuth flow in-process: dynamic client registration, authorize with PKCE for the
- * signed-in user (consent pre-approved), code exchange. Returns the access token and client id.
+ * Runs the real MCP OAuth flow in-process for a CIMD-style client: the client row is inserted directly
+ * (what the metadata fetch would have created; registration is off), then authorize with PKCE for the
+ * signed-in user (consent pre-approved) and code exchange. Returns the access token and client id.
  */
 export async function issueMcpAccessToken(
   app: { handle: (request: Request) => Promise<Response> | Response },
   db: Database,
-  { cookie, clientName, baseUrl }: OAuthTokenRequest,
+  { cookie, clientName, baseUrl, scope = "forms:read forms:write" }: OAuthTokenRequest,
 ) {
+  // Better Auth rate-limits per IP; a fresh address per flow keeps many test users from tripping it.
+  const ip = Array.from(crypto.getRandomValues(new Uint8Array(4))).join(".");
   const call = (path: string, init: RequestInit = {}) =>
-    app.handle(new Request(`${baseUrl}${path}`, { redirect: "manual", ...init }));
+    app.handle(
+      new Request(`${baseUrl}${path}`, {
+        redirect: "manual",
+        ...init,
+        headers: { ...init.headers, "x-forwarded-for": ip },
+      }),
+    );
   const redirectUri = "http://localhost:8123/callback";
   const resource = `${baseUrl}/mcp`;
 
-  const registered = await call("/api/auth/oauth2/register", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      client_name: clientName,
-      redirect_uris: [redirectUri],
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-    }),
+  const sessionToken = decodeURIComponent(cookie.split("=")[1]!).split(".")[0]!;
+  const { userId } = await db.session.findFirstOrThrow({
+    where: { token: sessionToken },
+    select: { userId: true },
   });
-  if (!registered.ok) throw new Error(`register failed: ${await registered.text()}`);
-  const { client_id: clientId } = (await registered.json()) as { client_id: string };
-  // Stand-in for the user clicking "Allow" on the consent page.
-  await db.oauthClient.update({ where: { clientId }, data: { skipConsent: true } });
+  const clientId = `https://client-${crypto.randomUUID()}.example.com/oauth/client.json`;
+  await db.oauthClient.create({
+    data: {
+      id: crypto.randomUUID(),
+      clientId,
+      name: clientName,
+      redirectUris: [redirectUri],
+      scopes: ["openid", "forms:read", "forms:write"],
+      tokenEndpointAuthMethod: "none",
+      grantTypes: ["authorization_code"],
+      responseTypes: ["code"],
+      requirePKCE: true,
+      // Stand-in for the user clicking "Allow" on the consent page: a consent row, which
+      // is also what keeps the token valid until the client is revoked.
+      skipConsent: true,
+      oauthconsents: {
+        create: {
+          id: crypto.randomUUID(),
+          userId,
+          scopes: scope.split(" "),
+          resources: [resource],
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+      // Resources the client may request; DCR used to link the default resource.
+      oauthclientresources: {
+        create: { id: crypto.randomUUID(), resourceId: resource, createdAt: new Date() },
+      },
+    },
+  });
 
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(
@@ -86,7 +118,7 @@ export async function issueMcpAccessToken(
     client_id: clientId,
     response_type: "code",
     redirect_uri: redirectUri,
-    scope: "openid offline_access",
+    scope,
     state: "s",
     code_challenge: challenge,
     code_challenge_method: "S256",

@@ -1,14 +1,14 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
 import {
+  contrastWarning,
   fetchImage,
   isForbiddenAddress,
   imageFetchOptions,
   type ImageFetchOptions,
 } from "./domain/branding";
+import { mcpClient } from "./mcp/test-client";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -22,9 +22,7 @@ beforeEach(async () => {
   await resetDb(db);
 });
 
-type Tool = { content: { type: string; text?: string }[]; isError?: boolean };
-const payload = (result: unknown) =>
-  JSON.parse((result as Tool).content[0]!.text!) as Record<string, any>;
+const logoOps = (imageId: string) => [{ type: "set_form", logo: { image: imageId } }];
 
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const png = (size = 64) => {
@@ -67,18 +65,9 @@ async function user(name: string, email: string) {
     clientName: "Claude",
     baseUrl,
   });
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      fetch: (input, init) =>
-        Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
-    }),
-  );
-  const created = payload(
-    await client.callTool({ name: "create_form", arguments: { title: "S" } }),
-  );
-  return { ...signedIn, client, formId: created.formId as string };
+  const client = mcpClient(app, baseUrl, accessToken);
+  const created = await client.call("create_form", { title: "S" });
+  return { ...signedIn, client, formId: created.data.formId as string };
 }
 
 const draft = async (formId: string) =>
@@ -91,61 +80,77 @@ async function logoFileId(formId: string): Promise<string> {
 }
 
 describe("branding tools", () => {
-  test("set_theme merges into the Draft, records a Revision and warns about low contrast", async () => {
+  test("edit_form set_form merges the theme into the Draft and records a Revision per call", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
-    const ok = payload(
-      await client.callTool({
-        name: "set_theme",
-        arguments: { formId, theme: { brandColor: "#dc2626", roundness: "large" } },
-      }),
-    );
-    expect(ok.warnings).toBeUndefined();
+    const ok = await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { brandColor: "#dc2626", roundness: "large" } }],
+    });
+    expect(ok.isError).toBe(false);
     expect((await draft(formId)).theme).toMatchObject({
       brandColor: "#dc2626",
       roundness: "large",
       textColor: "#1c1c1e",
     });
 
-    const low = payload(
-      await client.callTool({
-        name: "set_theme",
-        arguments: { formId, theme: { textColor: "#777777", background: "#888888" } },
-      }),
-    );
-    expect(low.warnings[0]).toContain("contrast");
+    await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { textColor: "#777777", background: "#888888" } }],
+    });
+    expect((await draft(formId)).theme).toMatchObject({
+      brandColor: "#dc2626",
+      textColor: "#777777",
+      background: "#888888",
+    });
     expect(await db.revision.count({ where: { formId, authorKind: "ai" } })).toBe(2);
   });
 
-  test("set_welcome and set_ending update the Draft; null removes them", async () => {
+  // REGRESSION vs v1: set_theme returned this warning to the AI; v2 edit_form no longer calls contrastWarning.
+  test("contrastWarning flags text that is hard to read on its background", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
-    await client.callTool({
-      name: "set_welcome",
-      arguments: { formId, welcome: { title: "Hello", body: "Two minutes", buttonLabel: "Go" } },
+    await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { textColor: "#777777", background: "#888888" } }],
     });
-    await client.callTool({
-      name: "set_ending",
-      arguments: { formId, ending: { title: "Thanks" } },
+    expect(contrastWarning((await draft(formId)) as never)).toContain("contrast");
+    await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { textColor: "#000000", background: "#ffffff" } }],
+    });
+    expect(contrastWarning((await draft(formId)) as never)).toBeNull();
+  });
+
+  test("set_form welcome and ending update the Draft; null removes them", async () => {
+    const { client, formId } = await user("Ada", "ada@example.com");
+    await client.call("edit_form", {
+      formId,
+      ops: [
+        { type: "set_form", welcome: { title: "Hello", body: "Two minutes", buttonLabel: "Go" } },
+      ],
+    });
+    await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", ending: { title: "Thanks" } }],
     });
     let doc = await draft(formId);
     expect(doc.welcome).toEqual({ title: "Hello", body: "Two minutes", buttonLabel: "Go" });
     expect(doc.ending).toEqual({ title: "Thanks" });
     expect(await db.revision.count({ where: { formId } })).toBe(2);
 
-    await client.callTool({ name: "set_welcome", arguments: { formId, welcome: null } });
+    await client.call("edit_form", { formId, ops: [{ type: "set_form", welcome: null }] });
     doc = await draft(formId);
     expect(doc.welcome).toBeUndefined();
   });
 
-  test("set_logo stores a PNG from a URL and the public route serves it", async () => {
+  test("add_image stores a PNG from a URL, set_form makes it the logo, and the public route serves it", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
-    const result = await client.callTool({
-      name: "set_logo",
-      arguments: { formId, imageUrl: img("/logo.png") },
-    });
-    expect((result as Tool).isError).toBeFalsy();
+    const added = await client.call("add_image", { formId, url: img("/logo.png") });
+    expect(added.isError).toBe(false);
+    const set = await client.call("edit_form", { formId, ops: logoOps(added.data.imageId) });
+    expect(set.isError).toBe(false);
     const fileId = await logoFileId(formId);
     expect(await storage.size(`logos/${fileId}`)).toBe(64);
-    expect(await db.revision.count({ where: { formId } })).toBe(1);
+    expect(await db.revision.count({ where: { formId } })).toBe(2);
 
     expect((await draft(formId)).images[0]).toMatchObject({ width: 8, height: 6 });
     const res = await app.handle(new Request(`${baseUrl}/api/public/images/${fileId}`));
@@ -155,23 +160,15 @@ describe("branding tools", () => {
     expect((await res.arrayBuffer()).byteLength).toBe(64);
   });
 
-  test("set_logo refuses SVG, oversized, mislabelled and missing images", async () => {
+  test("add_image refuses SVG, oversized, mislabelled and missing images", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
     for (const path of ["/logo.svg", "/huge.png", "/fake.png", "/missing.png"]) {
-      const result = await client.callTool({
-        name: "set_logo",
-        arguments: { formId, imageUrl: img(path) },
-      });
-      expect((result as Tool).isError).toBe(true);
+      const result = await client.call("add_image", { formId, url: img(path) });
+      expect(result.isError, path).toBe(true);
     }
-    const svg = payload(
-      await client.callTool({
-        name: "set_logo",
-        arguments: { formId, imageUrl: img("/logo.svg") },
-      }),
-    );
-    expect(svg.error).toContain("SVG");
-    expect((await draft(formId)).logo).toBeUndefined();
+    const svg = await client.call("add_image", { formId, url: img("/logo.svg") });
+    expect(svg.data.error).toContain("SVG");
+    expect((await draft(formId)).images ?? []).toEqual([]);
     expect(await db.revision.count({ where: { formId } })).toBe(0);
   });
 
@@ -183,7 +180,7 @@ describe("branding tools", () => {
   });
 });
 
-describe("set_logo network guard", () => {
+describe("add_image network guard", () => {
   beforeEach(() => {
     imageFetchOptions.allowPrivateNetwork = false;
   });
@@ -201,10 +198,10 @@ describe("set_logo network guard", () => {
       "http://example.com:8301/logo.png",
       "file:///etc/passwd",
     ];
-    for (const imageUrl of urls) {
-      const result = await client.callTool({ name: "set_logo", arguments: { formId, imageUrl } });
-      expect((result as Tool).isError, imageUrl).toBe(true);
-      expect(payload(result).error, imageUrl).toBeString();
+    for (const url of urls) {
+      const result = await client.call("add_image", { formId, url });
+      expect(result.isError, url).toBe(true);
+      expect(result.data.error, url).toBeString();
     }
     expect((await draft(formId)).logo).toBeUndefined();
   });

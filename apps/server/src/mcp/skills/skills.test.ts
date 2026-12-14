@@ -2,11 +2,26 @@ import { describe, expect, test } from "bun:test";
 import { getSkill, searchSkills } from "./index";
 
 const HANDLES = [
-  "reference/items", "reference/questions", "reference/conditions", "reference/validations",
-  "reference/rich_text", "reference/layout", "reference/images", "reference/testing",
-  "workflow/build-a-form", "workflow/large-forms", "workflow/images-and-uploads", "workflow/before-publish",
-  "pattern/other-specify", "pattern/evidence-per-option", "pattern/known-unknown-number", "pattern/likert-matrix",
-  "pattern/thai-formats", "pattern/satisfaction-survey", "pattern/registration", "pattern/organisation-assessment",
+  "reference/items",
+  "reference/questions",
+  "reference/conditions",
+  "reference/validations",
+  "reference/rich_text",
+  "reference/layout",
+  "reference/images",
+  "reference/testing",
+  "workflow/build-a-form",
+  "workflow/large-forms",
+  "workflow/images-and-uploads",
+  "workflow/before-publish",
+  "pattern/other-specify",
+  "pattern/evidence-per-option",
+  "pattern/known-unknown-number",
+  "pattern/likert-matrix",
+  "pattern/thai-formats",
+  "pattern/satisfaction-survey",
+  "pattern/registration",
+  "pattern/organisation-assessment",
 ];
 
 describe("skills", () => {
@@ -15,7 +30,7 @@ describe("skills", () => {
       const text = getSkill(handle);
       expect(text, handle).toBeTruthy();
       const hit = searchSkills(handle).find((s) => s.handle === handle);
-      expect(hit?.kind).toBe(handle.split("/")[0]!);
+      expect(hit?.kind as string | undefined).toBe(handle.split("/")[0]!);
       expect(hit?.summary.length).toBeGreaterThan(10);
     }
   });

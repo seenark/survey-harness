@@ -30,8 +30,10 @@ async function setup() {
       },
       cookie,
     );
-  const revisions = () => db.revision.findMany({ where: { formId: s.form.id }, orderBy: { number: "asc" } });
-  const draft = async () => (await db.draft.findUniqueOrThrow({ where: { formId: s.form.id } })).document as any;
+  const revisions = () =>
+    db.revision.findMany({ where: { formId: s.form.id }, orderBy: { number: "asc" } });
+  const draft = async () =>
+    (await db.draft.findUniqueOrThrow({ where: { formId: s.form.id } })).document as any;
   return { ...s, patch, revisions, draft };
 }
 
@@ -55,7 +57,10 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     expect(after.at(-1)!.authorKind).toBe("admin");
     expect(events).toContain("draft_changed");
     const doc = await s.draft();
-    expect(doc.sections[0].items[0]).toMatchObject({ title: "Choose **one**", description: "Hint" });
+    expect(doc.sections[0].items[0]).toMatchObject({
+      title: "Choose **one**",
+      description: "Hint",
+    });
     expect(doc.welcome.title).toBe("Hello");
   });
 

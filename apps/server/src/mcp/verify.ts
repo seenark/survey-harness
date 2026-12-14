@@ -9,7 +9,7 @@ import { publishClientUsed } from "../events";
 import type { Principal } from "./context";
 
 export type McpAuthResult =
-  | { ok: true; token: string; principal: Principal }
+  | { ok: true; token: string; principal: Principal; scopes: string[] }
   | { ok: false; response: Response };
 
 const jwksCacheKey = {};
@@ -76,6 +76,7 @@ export async function authenticateMcpRequest(
     return {
       ok: true,
       token: request.headers.get("authorization")!.replace(/^Bearer\s+/i, ""),
+      scopes: typeof payload.scope === "string" ? payload.scope.split(" ") : [],
       principal: {
         userId: user.id,
         workspaceId: workspace.id,

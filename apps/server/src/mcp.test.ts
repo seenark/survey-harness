@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { getEncoding } from "js-tiktoken";
 
 import { createApp } from "./app";
 import { ENV } from "./env.server";
+import { mcpClient } from "./mcp/test-client";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
@@ -12,129 +12,32 @@ const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(() => resetDb(db));
 
-type Tool = { content: { type: string; text?: string }[]; isError?: boolean };
-const payload = (result: unknown) =>
-  JSON.parse((result as Tool).content[0]!.text!) as Record<string, any>;
-
-async function user(name: string, email: string, clientName = `${name}'s AI`) {
-  const signedIn = await createSignedInUser(auth, { name, email });
-  const { accessToken, clientId } = await issueMcpAccessToken(app, db, {
+async function connect(scope?: string) {
+  const signedIn = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+  const { accessToken } = await issueMcpAccessToken(app, db, {
     cookie: signedIn.cookie,
-    clientName,
+    clientName: "Claude",
     baseUrl,
+    scope,
   });
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      fetch: (input, init) =>
-        Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
-    }),
-  );
-  return { ...signedIn, client, clientId, accessToken, clientName };
+  return mcpClient(app, baseUrl, accessToken);
 }
 
-const addQuestion = (
-  client: Client,
-  formId: string,
-  parentId: string,
-  question: Record<string, unknown>,
-) => client.callTool({ name: "add_question", arguments: { formId, parentId, question } });
-
-describe("MCP authoring", () => {
-  test("lists the authoring tools", async () => {
-    const { client } = await user("Ada", "ada@example.com");
-    const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual(
-      expect.arrayContaining(["add_question", "create_form", "describe_schema", "get_form"]),
-    );
-  });
-
-  test("create_form, add_question twice, get_form shows both", async () => {
-    const { client } = await user("Ada", "ada@example.com");
-    const created = payload(
-      await client.callTool({ name: "create_form", arguments: { title: "Survey" } }),
-    );
-    expect(created.previewUrl).toBe(`${baseUrl}/forms/${created.formId}/preview`);
-
-    const first = await addQuestion(client, created.formId, "s_main", {
-      id: "q_has_car",
-      type: "single_choice",
-      title: "Do you have a car?",
-      options: [
-        { value: "yes", label: "Yes" },
-        { value: "no", label: "No" },
-      ],
-    });
-    expect(payload(first).tree).toContain("q_has_car");
-    await addQuestion(client, created.formId, "q_has_car", {
-      id: "q_plate",
-      type: "text",
-      title: "Plate number",
-      show_if: "q_has_car == 'yes'",
-    });
-
-    const got = payload(
-      await client.callTool({ name: "get_form", arguments: { formId: created.formId } }),
-    );
-    expect(got.document.sections[0].items[0].id).toBe("q_has_car");
-    expect(got.document.sections[0].items[0].children[0].id).toBe("q_plate");
-    expect(got.tree).toContain("q_plate");
-  });
-
-  test("each write records a Revision with the OAuth client label", async () => {
-    const { client, clientId } = await user("Ada", "ada@example.com", "Claude");
-    const { formId } = payload(
-      await client.callTool({ name: "create_form", arguments: { title: "S" } }),
-    );
-    await addQuestion(client, formId, "s_main", { id: "q_a", type: "text", title: "A" });
-    await addQuestion(client, formId, "s_main", { id: "q_b", type: "text", title: "B" });
-    const revisions = await db.revision.findMany({ where: { formId }, orderBy: { number: "asc" } });
-    expect(revisions.map((r) => r.number)).toEqual([1, 2]);
-    expect(revisions.every((r) => r.authorKind === "ai" && r.authorLabel === "Claude")).toBe(true);
-    expect(revisions.every((r) => r.authorClientId === clientId)).toBe(true);
-    expect(await db.activityEntry.count({ where: { formId } })).toBeGreaterThanOrEqual(3);
-  });
-
-  test("engine errors come back as tool errors with a suggested fix", async () => {
-    const { client } = await user("Ada", "ada@example.com");
-    const { formId } = payload(
-      await client.callTool({ name: "create_form", arguments: { title: "S" } }),
-    );
-    const result = await addQuestion(client, formId, "s_nope", {
-      id: "q_a",
-      type: "text",
-      title: "A",
-    });
-    expect((result as Tool).isError).toBe(true);
-    expect(payload(result).suggested_fix).toContain("s_main");
-    expect(await db.revision.count({ where: { formId } })).toBe(0);
-  });
-
-  test("describe_schema returns the Form JSON Schema and Condition rules", async () => {
-    const { client } = await user("Ada", "ada@example.com");
-    const out = payload(await client.callTool({ name: "describe_schema", arguments: {} }));
-    expect(out.jsonSchema.type).toBe("object");
-    expect(out.conditionLanguage).toContain("UNSET");
-  });
-
-  test("a token from user B cannot read user A's form", async () => {
-    const a = await user("Ada", "ada@example.com");
-    const b = await user("Bob", "bob@example.com");
-    const { formId } = payload(
-      await a.client.callTool({ name: "create_form", arguments: { title: "S" } }),
-    );
-    const result = await b.client.callTool({ name: "get_form", arguments: { formId } });
-    expect((result as Tool).isError).toBe(true);
-    const write = await addQuestion(b.client, formId, "s_main", {
-      id: "q_a",
-      type: "text",
-      title: "A",
-    });
-    expect((write as Tool).isError).toBe(true);
-    expect(await db.revision.count({ where: { formId } })).toBe(0);
-  });
-});
+const ORDER = [
+  "list_forms",
+  "create_form",
+  "get_form",
+  "edit_form",
+  "add_image",
+  "read_skill",
+  "simulate",
+  "manage_tests",
+  "check_form",
+  "feedback",
+  "revert",
+  "request_publish",
+];
+const READ = ["list_forms", "get_form", "read_skill", "simulate", "check_form"];
 
 describe("MCP authorization", () => {
   const initialize = (headers: Record<string, string> = {}) =>
@@ -151,7 +54,7 @@ describe("MCP authorization", () => {
           id: 1,
           method: "initialize",
           params: {
-            protocolVersion: "2025-06-18",
+            protocolVersion: "2025-11-25",
             capabilities: {},
             clientInfo: { name: "t", version: "1" },
           },
@@ -172,29 +75,50 @@ describe("MCP authorization", () => {
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toContain("invalid_token");
   });
+});
 
-  test("well-known endpoints describe the provider and the resource", async () => {
-    const get = async (path: string) => {
-      const res = await app.handle(new Request(`${baseUrl}${path}`));
-      expect(res.status).toBe(200);
-      return (await res.json()) as Record<string, any>;
-    };
-    for (const path of [
-      "/.well-known/oauth-authorization-server",
-      "/.well-known/oauth-authorization-server/api/auth",
-    ]) {
-      const meta = await get(path);
-      expect(meta.issuer).toBe(`${baseUrl}/api/auth`);
-      expect(meta.registration_endpoint).toBe(`${baseUrl}/api/auth/oauth2/register`);
-      expect(meta.code_challenge_methods_supported).toContain("S256");
-    }
-    for (const path of [
-      "/.well-known/oauth-protected-resource",
-      "/.well-known/oauth-protected-resource/mcp",
-    ]) {
-      const meta = await get(path);
-      expect(meta.resource).toBe(`${baseUrl}/mcp`);
-      expect(meta.authorization_servers).toEqual([`${baseUrl}/api/auth`]);
-    }
+describe("tools/list", () => {
+  test("a 2025-11-25 client initializes, gets instructions and lists the 12 tools in fixed order", async () => {
+    const client = await connect();
+    const init = await client.initialize();
+    expect(init.result.protocolVersion).toBe("2025-11-25");
+    expect(init.result.instructions).toContain("read_skill");
+    expect((await client.listTools()).map((t) => t.name)).toEqual(ORDER);
+  });
+
+  test("definitions stay within 5000 o200k tokens", async () => {
+    const tools = await (await connect()).listTools();
+    const total = getEncoding("o200k_base").encode(JSON.stringify(tools)).length;
+    expect(total).toBeLessThanOrEqual(5000);
+  });
+
+  test("a read-only token sees only read tools", async () => {
+    const client = await connect("forms:read");
+    expect((await client.listTools()).map((t) => t.name)).toEqual(
+      ORDER.filter((n) => READ.includes(n)),
+    );
+  });
+
+  test("a write tool called with a read-only token is a 403 step-up challenge", async () => {
+    const client = await connect("forms:read");
+    const res = await client.post("tools/call", {
+      name: "create_form",
+      arguments: { title: "S" },
+    });
+    expect(res.status).toBe(403);
+    const challenge = res.headers.get("www-authenticate")!;
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toContain('scope="forms:read forms:write"');
+    expect(challenge).toContain(
+      `resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    expect(await db.form.count()).toBe(0);
+  });
+
+  test("a read-only token can still call read tools", async () => {
+    const client = await connect("forms:read");
+    const res = await client.call("list_forms");
+    expect(res.isError).toBe(false);
+    expect(res.data.forms).toEqual([]);
   });
 });

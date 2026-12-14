@@ -3,6 +3,7 @@ handle: pattern/satisfaction-survey
 kind: pattern
 summary: Short satisfaction survey: nps or rating, why, follow-up for low scores, optional contact.
 ---
+
 # Satisfaction survey
 
 1. Rating or nps: `{"type":"nps","id":"q_nps","title":"How likely are you to recommend us?","required":true}`
@@ -13,6 +14,7 @@ summary: Short satisfaction survey: nps or rating, why, follow-up for low scores
 6. Contact permission: consent `q_contact_ok`, then `email q_email` with `show_if: "q_contact_ok == true"`, `required_if` the same.
 
 Tips
+
 - Keep it under about 10 questions; one page, scroll layout.
 - A welcome text with time estimate: `set_form {welcome:{title, body}}`.
 - An ending thanks them: `set_form {ending:{title}}`.

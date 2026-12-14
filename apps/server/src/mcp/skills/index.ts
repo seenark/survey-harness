@@ -15,7 +15,8 @@ function parse(source: string): Skill {
   const handle = field("handle");
   const kind = field("kind") as SkillKind | undefined;
   const summary = field("summary");
-  if (!handle || !kind || !summary) throw new Error(`Skill front block is incomplete: ${source.slice(0, 80)}`);
+  if (!handle || !kind || !summary)
+    throw new Error(`Skill front block is incomplete: ${source.slice(0, 80)}`);
   const headings = [...m[2]!.matchAll(/^#{1,6} (.+)$/gm)].map((h) => h[1]!);
   return {
     handle,
@@ -39,7 +40,11 @@ export function searchSkills(query: string): SkillSummary[] {
     .map((s) => {
       const fields = s.haystack.map((h) => new Set(tokens(h)));
       const score = words.reduce(
-        (sum, w) => sum + (fields[0]!.has(w) ? 3 : 0) + (fields[1]!.has(w) ? 2 : 0) + (fields[2]!.has(w) ? 1 : 0),
+        (sum, w) =>
+          sum +
+          (fields[0]!.has(w) ? 3 : 0) +
+          (fields[1]!.has(w) ? 2 : 0) +
+          (fields[2]!.has(w) ? 1 : 0),
         0,
       );
       return { s, score };

@@ -3,27 +3,29 @@ handle: reference/questions
 kind: reference
 summary: Which question type fits, answer shapes for tests and conditions, and type-specific limits.
 ---
+
 # Choosing question types
 
-| Need | Type | Answer in Conditions and tests |
-|---|---|---|
-| short free text | text | string |
-| paragraph | long_text | string |
-| email, phone, link | email, phone, url | string |
-| integer, amount, measurement | number | number |
-| date, time | datetime | "2026-03-01", "14:30", ISO datetime |
-| one of few | single_choice | option value string |
-| one of many (>10) | dropdown | option value string |
-| several | multi_choice | list of option values |
-| order | ranking | list, in ranked order |
-| 1..N stars | rating | number |
-| 0..10 recommend | nps | number |
-| grid, one column per row | matrix | map {rowValue: columnValue} |
-| tick to agree | consent | bool |
-| drawn signature | signature | string |
-| files | file_upload | list of file ids |
+| Need                         | Type              | Answer in Conditions and tests      |
+| ---------------------------- | ----------------- | ----------------------------------- |
+| short free text              | text              | string                              |
+| paragraph                    | long_text         | string                              |
+| email, phone, link           | email, phone, url | string                              |
+| integer, amount, measurement | number            | number                              |
+| date, time                   | datetime          | "2026-03-01", "14:30", ISO datetime |
+| one of few                   | single_choice     | option value string                 |
+| one of many (>10)            | dropdown          | option value string                 |
+| several                      | multi_choice      | list of option values               |
+| order                        | ranking           | list, in ranked order               |
+| 1..N stars                   | rating            | number                              |
+| 0..10 recommend              | nps               | number                              |
+| grid, one column per row     | matrix            | map {rowValue: columnValue}         |
+| tick to agree                | consent           | bool                                |
+| drawn signature              | signature         | string                              |
+| files                        | file_upload       | list of file ids                    |
 
 ## Rules that bite
+
 - Option values: lowercase snake_case, unique per question. Labels are what people read.
 - Matrix answers are maps. Conditions may only test `has(q_matrix)`, never read a cell.
 - file_upload needs allowedTypes, maxSizeMb (at most 25) and maxFiles (1-10).

@@ -72,14 +72,14 @@ function ConsentPage() {
           ) : null}
         </div>
         <ul className="space-y-1.5 text-sm">
-          {(scope?.split(" ") ?? []).flatMap((s) => (SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : [])).map(
-            (label) => (
+          {(scope?.split(" ") ?? [])
+            .flatMap((s) => (SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : []))
+            .map((label) => (
               <li key={label} className="flex items-start gap-2">
                 <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
                 {label}
               </li>
-            ),
-          )}
+            ))}
           <li className="flex items-start gap-2">
             <XIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
             เผยแพร่ฟอร์มไม่ได้ การเผยแพร่ต้องกดยืนยันเองในหน้าเว็บเท่านั้น
