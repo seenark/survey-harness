@@ -9,6 +9,7 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
+    "@better-auth/cimd": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "@coforms/db": "workspace:*",
     "better-auth": "catalog:",

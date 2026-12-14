@@ -42,6 +42,8 @@ import {
 } from "@coforms/ui/components/dropdown-menu";
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
+import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing";
+import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
 import {
   buildExpectation,
@@ -94,6 +96,58 @@ function flash(id: string, scroll: boolean) {
 }
 
 /** The Draft as a respondent sees it, fillable at once. Submitting creates a Test response. */
+/** The text an editable spot currently holds; `form` is the Form's own title. */
+function textOf(form: Form, id: string, field: "title" | "description" | "body" | "caption") {
+  if (id === "form") return form.title;
+  let found: string | undefined = form.sections.find((s) => s.id === id)?.title;
+  walkItems(form, (item) => {
+    if (item.id === id) found = (item as Record<string, unknown>)[field] as string | undefined;
+  });
+  return found ?? "";
+}
+
+/** The welcome and ending cards are not part of the scrolling form; edit their text here. */
+function CardTexts({
+  form,
+  formId,
+  onSaved,
+}: {
+  form: Form;
+  formId: string;
+  onSaved: () => void;
+}) {
+  const ending = form.language === "en" ? "Thank you" : "ขอบคุณ";
+  const spots = [
+    { field: "welcome.title", text: form.welcome?.title ?? form.title, block: false, name: "หัวข้อหน้าต้อนรับ" },
+    { field: "welcome.body", text: form.welcome?.body ?? "", block: true, name: "ข้อความหน้าต้อนรับ" },
+    { field: "ending.title", text: form.ending?.title ?? ending, block: false, name: "หัวข้อหน้าจบ" },
+    { field: "ending.body", text: form.ending?.body ?? "", block: true, name: "ข้อความหน้าจบ" },
+  ] as const;
+  return (
+    <section aria-label="หน้าต้อนรับและหน้าจบ" className="grid gap-3 sm:grid-cols-2">
+      {spots.map((s) => (
+        <div key={s.field} className="rounded-lg border p-3">
+          <p className="mb-1 text-xs text-muted-foreground">{s.name}</p>
+          <EditableText
+            formId={formId}
+            edit={{ id: "form", field: s.field }}
+            initial={s.text}
+            block={s.block}
+            label={s.name}
+            onSaved={onSaved}
+          >
+            {s.text ? (
+              <RichText md={s.text} mode={s.block ? "block" : "inline"} />
+            ) : (
+              <span className="text-muted-foreground">เพิ่มข้อความ</span>
+            )}
+          </EditableText>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function DesignCanvas({
   formId,
   document,
@@ -508,19 +562,40 @@ export function DesignCanvas({
           onSubmit={submit}
           submitting={submitting}
           device={device}
-          renderOptionExtras={
-            logic
-              ? (q, o) => {
-                  const opt =
-                    "options" in q ? q.options.find((x) => x.value === o.value) : undefined;
-                  return opt?.show_if ? (
-                    <span className="ml-auto">
-                      <ConditionChip form={document} label="แสดงเมื่อ" source={opt.show_if} />
-                    </span>
-                  ) : null;
-                }
-              : undefined
-          }
+          renderText={(target, node) => {
+            const initial = textOf(document, target.id, target.field);
+            return (
+              <EditableText
+                formId={formId}
+                edit={target}
+                initial={initial}
+                block={target.field === "description" || target.field === "body"}
+                label={stripRichText(initial)}
+                onSaved={onCommentsChanged}
+              >
+                {node}
+              </EditableText>
+            );
+          }}
+          renderOptionExtras={(q, o) => {
+            const opt = "options" in q ? q.options.find((x) => x.value === o.value) : undefined;
+            return (
+              <>
+                {logic && opt?.show_if ? (
+                  <span className="ml-auto">
+                    <ConditionChip form={document} label="แสดงเมื่อ" source={opt.show_if} />
+                  </span>
+                ) : null}
+                <OptionLabelEdit
+                  formId={formId}
+                  questionId={q.id}
+                  optionValue={o.value}
+                  label={o.label}
+                  onSaved={onCommentsChanged}
+                />
+              </>
+            );
+          }}
           renderBlockExtras={(block: Block) => {
             const list = issuesByQuestion.get(block.id);
             return (
@@ -575,6 +650,8 @@ export function DesignCanvas({
           }}
         />
       </div>
+
+      <CardTexts form={document} formId={formId} onSaved={onCommentsChanged} />
 
       {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
 

@@ -1,6 +1,6 @@
 import { Button } from "@coforms/ui/components/button";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { CheckIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 
@@ -18,10 +18,8 @@ export const Route = createFileRoute("/oauth/consent")({
 });
 
 const SCOPE_LABELS: Record<string, string> = {
-  openid: "ยืนยันว่าคุณเป็นใคร",
-  profile: "ดูชื่อและรูปของคุณ",
-  email: "ดูอีเมลของคุณ",
-  offline_access: "เชื่อมต่อต่อเนื่องจนกว่าคุณจะเพิกถอน",
+  "forms:read": "ดูฟอร์ม ผลตรวจ และกรณีทดสอบใน workspace ของคุณ",
+  "forms:write": "สร้าง แก้ไข และลบฟอร์ม กรณีทดสอบ และรูปภาพ",
 };
 
 type PublicClient = { client_name?: string; client_uri?: string };
@@ -64,45 +62,29 @@ function ConsentPage() {
       <div className="w-full max-w-md space-y-6">
         <Wordmark className="text-lg" />
         <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">ขอเชื่อมต่อกับพื้นที่ทำงานของคุณ</p>
-          <h1 className="text-2xl font-semibold text-balance">{client?.client_name ?? "แอป AI"}</h1>
+          <h1 className="text-2xl font-semibold text-balance">
+            {client?.client_name ?? "แอป AI"} ขอเข้าถึง coforms ของคุณ
+          </h1>
           {redirect_uri ? (
             <p className="text-sm text-muted-foreground">
-              หลังตัดสินใจ ระบบจะพาคุณกลับไปที่ <strong>{hostOf(redirect_uri)}</strong>
+              หลังอนุญาต จะกลับไปที่ <strong>{hostOf(redirect_uri)}</strong>
             </p>
           ) : null}
         </div>
-        <p className="flex gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
-          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            แอปที่ยังไม่ได้รับการยืนยัน: ใครก็ลงทะเบียนแอปโดยใช้ชื่อใดก็ได้ อนุญาตเฉพาะเมื่อคุณเป็นคนเริ่มการเชื่อมต่อนี้เอง
-          </span>
-        </p>
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">แอปนี้ทำได้</h2>
-          <ul className="space-y-1.5 text-sm">
-            {[
-              "สร้าง อ่าน และแก้ไขฟอร์มในพื้นที่ทำงานของคุณ",
-              ...(scope?.split(" ") ?? []).flatMap((s) =>
-                SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : [],
-              ),
-            ].map((label) => (
+        <ul className="space-y-1.5 text-sm">
+          {(scope?.split(" ") ?? []).flatMap((s) => (SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : [])).map(
+            (label) => (
               <li key={label} className="flex items-start gap-2">
                 <CheckIcon className="mt-0.5 size-4 shrink-0 text-success" />
                 {label}
               </li>
-            ))}
-          </ul>
-        </section>
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium">แอปนี้ไม่มีวันทำได้</h2>
-          <ul className="space-y-1.5 text-sm">
-            <li className="flex items-start gap-2">
-              <XIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-              เผยแพร่ฟอร์มเอง (มีแค่คุณที่เผยแพร่ได้)
-            </li>
-          </ul>
-        </section>
+            ),
+          )}
+          <li className="flex items-start gap-2">
+            <XIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+            เผยแพร่ฟอร์มไม่ได้ การเผยแพร่ต้องกดยืนยันเองในหน้าเว็บเท่านั้น
+          </li>
+        </ul>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <div className="flex gap-2">
           <Button

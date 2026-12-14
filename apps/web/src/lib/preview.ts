@@ -76,6 +76,29 @@ export const resolveComment = (id: string, commentId: string) =>
     body: JSON.stringify({}),
   });
 
+export type TextEditInput = {
+  /** An item or section id, or `form`. */
+  id: string;
+  field:
+    | "title"
+    | "description"
+    | "body"
+    | "caption"
+    | "welcome.title"
+    | "welcome.body"
+    | "ending.title"
+    | "ending.body"
+    | "option";
+  optionValue?: string;
+  value: string;
+};
+/** Saves text edits as one admin Revision; the canvas updates through the live events. */
+export const patchText = (formId: string, edits: TextEditInput[]) =>
+  request<{ revision: number }>(`${base(formId)}/draft/text`, {
+    method: "PATCH",
+    body: JSON.stringify({ edits }),
+  });
+
 /** Ids of questions that are new or differ (own fields, not children) between two documents. */
 export function changedQuestionIds(prev: Form, next: Form): Set<string> {
   const signatures = (form: Form) => {

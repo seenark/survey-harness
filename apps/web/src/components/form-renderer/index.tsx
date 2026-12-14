@@ -33,6 +33,11 @@ export const imageSrc = formImageUrl;
 /** Items of a Form that are not questions; the design canvas hangs notes and pins on them. */
 export type Block = Section | Exclude<Item, Question>;
 
+export type TextTarget = {
+  id: string;
+  field: "title" | "description" | "body" | "caption";
+};
+
 export type FormRendererProps = {
   form: Form;
   answers: Answers;
@@ -55,6 +60,8 @@ export type FormRendererProps = {
   renderBlockExtras?: (block: Block) => React.ReactNode;
   /** Extra content beside each choice option (design-time notes); absent for respondents. */
   renderOptionExtras?: (q: Question, option: { value: string; label: string }) => React.ReactNode;
+  /** Wraps each editable text (title, description, body, caption) with the item's id and field; the design canvas adds inline editing here. Absent for respondents. */
+  renderText?: (target: TextTarget, node: React.ReactNode) => React.ReactNode;
 };
 
 const focusRing =
@@ -216,6 +223,11 @@ function Reveal({ show, children }: { show: boolean; children: React.ReactNode }
   );
 }
 
+/** Lets the host wrap an editable text (design canvas); respondents get the text as is. */
+function withText(ctx: Ctx, id: string, field: TextTarget["field"], node: React.ReactNode) {
+  return ctx.text ? ctx.text({ id, field }, node) : node;
+}
+
 type Ctx = {
   form: Form;
   t: Strings;
@@ -236,6 +248,7 @@ type Ctx = {
   extras: ((q: Question) => React.ReactNode) | undefined;
   blockExtras: ((b: Block) => React.ReactNode) | undefined;
   optionExtras: FormRendererProps["renderOptionExtras"];
+  text: FormRendererProps["renderText"];
 };
 
 function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; nested?: boolean }) {
@@ -254,7 +267,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
 
   const title = (
     <>
-      <RichText md={q.title} mode="inline" />
+      {withText(ctx, q.id, "title", <RichText md={q.title} mode="inline" />)}
       {required ? (
         <>
           <span aria-hidden className="ml-0.5 text-[color:var(--co-error)]">
@@ -284,7 +297,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   );
   const meta = q.description ? (
     <div id={descId} className="mt-1.5 text-base text-[color:var(--co-muted)]">
-      <RichText md={q.description} mode="block" />
+      {withText(ctx, q.id, "description", <RichText md={q.description} mode="block" />)}
     </div>
   ) : null;
   const errorText = invalid ? (
@@ -355,15 +368,20 @@ function GroupNode({ group, ctx, depth }: { group: Group; ctx: Ctx; depth: numbe
   return (
     <>
       <H className={`${GROUP_HEADING_CLASS[level]} font-semibold ${align}`}>
-        <RichText md={group.title} mode="inline" />
+        {withText(ctx, group.id, "title", <RichText md={group.title} mode="inline" />)}
       </H>
-      {group.body ? (
-        <RichText
-          md={group.body}
-          mode="block"
-          className={`mt-1.5 text-base text-[color:var(--co-muted)] ${align}`}
-        />
-      ) : null}
+      {group.body
+        ? withText(
+            ctx,
+            group.id,
+            "body",
+            <RichText
+              md={group.body}
+              mode="block"
+              className={`mt-1.5 text-base text-[color:var(--co-muted)] ${align}`}
+            />,
+          )
+        : null}
       <div className="mt-6 ml-1 border-l border-[color:var(--co-border)] pl-5 @md:ml-3 @md:pl-8">
         {group.items.map((child) => (
           <ItemNode key={child.id} item={child} ctx={ctx} depth={depth + 1} />
@@ -373,7 +391,7 @@ function GroupNode({ group, ctx, depth }: { group: Group; ctx: Ctx; depth: numbe
   );
 }
 
-function TextBlockNode({ block }: { block: TextBlock }) {
+function TextBlockNode({ block, ctx }: { block: TextBlock; ctx: Ctx }) {
   const style = block.style ?? "plain";
   const box =
     style === "note"
@@ -381,16 +399,20 @@ function TextBlockNode({ block }: { block: TextBlock }) {
       : style === "warning"
         ? "rounded-[var(--co-radius)] border-l-4 border-[color:var(--co-warning)] bg-[var(--co-warning-soft)] p-4"
         : "";
-  return (
+  return withText(
+    ctx,
+    block.id,
+    "body",
     <RichText
       md={block.body}
       mode="block"
       className={`text-lg ${box} ${TEXT_ALIGN[block.align ?? "start"]}`}
-    />
+    />,
   );
 }
 
-function ImageNode({ item, form }: { item: ImageItem; form: Form }) {
+function ImageNode({ item, ctx }: { item: ImageItem; ctx: Ctx }) {
+  const form = ctx.form;
   const src = formImageUrl(form, item.image);
   if (!src) return null;
   const meta = formImage(form, item.image);
@@ -409,7 +431,7 @@ function ImageNode({ item, form }: { item: ImageItem; form: Form }) {
       />
       {item.caption ? (
         <figcaption className={`mt-2 text-sm text-[color:var(--co-muted)] ${TEXT_ALIGN[align]}`}>
-          <RichText md={item.caption} mode="inline" />
+          {withText(ctx, item.id, "caption", <RichText md={item.caption} mode="inline" />)}
         </figcaption>
       ) : null}
     </figure>
@@ -457,10 +479,10 @@ function ItemNode({
       body = <GroupNode group={item} ctx={ctx} depth={depth} />;
       break;
     case "text_block":
-      body = <TextBlockNode block={item} />;
+      body = <TextBlockNode block={item} ctx={ctx} />;
       break;
     case "image":
-      body = <ImageNode item={item} form={ctx.form} />;
+      body = <ImageNode item={item} ctx={ctx} />;
       break;
     case "row":
       body = <RowNode row={item} ctx={ctx} depth={depth} />;
@@ -535,6 +557,7 @@ export function FormRenderer({
   renderQuestionExtras,
   renderBlockExtras,
   renderOptionExtras,
+  renderText,
 }: FormRendererProps) {
   const uid = React.useId();
   const t = strings(form);
@@ -617,6 +640,7 @@ export function FormRenderer({
     extras: renderQuestionExtras,
     blockExtras: renderBlockExtras,
     optionExtras: renderOptionExtras,
+    text: renderText,
   };
 
   const pageIds = page ? idsBySection.get(page) : undefined;
@@ -702,7 +726,7 @@ export function FormRenderer({
         }}
       >
         <h1 className="mb-12 text-4xl font-semibold tracking-tight text-balance">
-          <RichText md={form.title} mode="inline" />
+          {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
         </h1>
         {paged && page ? (
           <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
@@ -743,7 +767,7 @@ export function FormRenderer({
               <div data-qid={section.id} id={`q-${section.id}`}>
                 {form.sections.length > 1 ? (
                   <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
-                    <RichText md={section.title} mode="inline" />
+                    {withText(ctx, section.id, "title", <RichText md={section.title} mode="inline" />)}
                   </h2>
                 ) : null}
                 {renderBlockExtras?.(section)}

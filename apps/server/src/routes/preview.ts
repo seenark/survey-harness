@@ -3,6 +3,7 @@ import type { Database } from "@coforms/db";
 import { Elysia, t } from "elysia";
 
 import { createComment, listComments, resolveComment } from "../domain/comments";
+import { applyTextEdits } from "../domain/text-edit";
 import { getForm, listForms } from "../domain/forms";
 import { toActivity } from "../domain/activity";
 import { getRevision, listHistory, listRevisions, revertToRevision } from "../domain/revisions";
@@ -227,5 +228,45 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
         actor: { kind: "admin", label: s.current.user.name },
       });
       return result.ok ? { revision: result.revision } : notFound("Revision");
-    });
+    })
+    .patch(
+      "/api/forms/:id/draft/text",
+      async ({ request, params, body }) => {
+        const s = await scoped(request, params.id);
+        if ("error" in s) return s.error;
+        const result = await applyTextEdits(db, {
+          workspaceId: s.workspaceId,
+          formId: params.id,
+          edits: body.edits,
+          actorLabel: s.current.user.name,
+        });
+        if (result.ok) return { revision: result.revision, issues: result.issues };
+        if (result.kind === "not_found") return notFound();
+        if (result.kind === "refused") {
+          return Response.json({ error: result.message, code: result.code }, { status: 400 });
+        }
+        return Response.json(
+          {
+            error: result.message,
+            code: "text_edit_invalid",
+            index: result.index,
+            suggested_fix: result.suggested_fix,
+          },
+          { status: 400 },
+        );
+      },
+      {
+        body: t.Object({
+          edits: t.Array(
+            t.Object({
+              id: t.String({ minLength: 1 }),
+              field: t.String(),
+              optionValue: t.Optional(t.String()),
+              value: t.String({ maxLength: 20_000 }),
+            }),
+            { minItems: 1, maxItems: 50 },
+          ),
+        }),
+      },
+    );
 }

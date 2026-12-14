@@ -1,5 +1,7 @@
 import type { Database } from "@coforms/db";
 import { getOrCreateWorkspace } from "@coforms/db/workspace";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -10,8 +12,10 @@ import { jwt } from "better-auth/plugins";
 export const AUTH_BASE_PATH = "/api/auth";
 /** Path of the MCP endpoint, the OAuth protected resource. */
 export const MCP_PATH = "/mcp";
-/** Scopes the provider hands out; the MCP endpoint needs only a valid token for its resource. */
-export const OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+/** Scopes of the MCP resource, advertised in protected resource metadata. */
+export const OAUTH_SCOPES = ["forms:read", "forms:write"] as const;
+/** `openid` stays internal so OIDC userinfo works; it is not an MCP scope. */
+const PROVIDER_SCOPES = ["openid", ...OAUTH_SCOPES];
 
 const origin = (url: string) => url.replace(/\/+$/, "");
 /** OAuth issuer: the Better Auth base URL. */
@@ -42,6 +46,8 @@ export function createAuth(
   env: AuthConfig,
   database: Database,
   desktopOrigins: readonly string[] = [],
+  /** Test seam: replaces the SSRF-safe Node fetcher so tests can serve metadata locally. */
+  fetchMetadata: typeof fetchClientMetadataResource = fetchClientMetadataResource,
 ) {
   const allowedEmails = parseAllowedEmails(env.ALLOWED_EMAILS);
   return betterAuth({
@@ -55,6 +61,7 @@ export function createAuth(
         clientSecret: env.GOOGLE_CLIENT_SECRET,
       },
     },
+    rateLimit: { enabled: true },
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
@@ -91,17 +98,18 @@ export function createAuth(
       oauthProvider({
         loginPage: "/login",
         consentPage: "/oauth/consent",
-        scopes: [...OAUTH_SCOPES],
-        // MCP clients register themselves (RFC 7591) before any user is signed in.
-        allowDynamicClientRegistration: true,
-        allowUnauthenticatedClientRegistration: true,
-        clientRegistrationDefaultApplicationType: "infer",
-        clientRegistrationDefaultScopes: [...OAUTH_SCOPES],
-        resources: [{ identifier: mcpResourceOf(env), allowedScopes: [...OAUTH_SCOPES] }],
+        scopes: PROVIDER_SCOPES,
+        // Clients identify themselves with a Client ID Metadata Document URL (ADR 0006); no registration.
+        allowDynamicClientRegistration: false,
+        allowUnauthenticatedClientRegistration: false,
         clientRegistrationDefaultResources: [mcpResourceOf(env)],
+        resources: [{ identifier: mcpResourceOf(env), allowedScopes: PROVIDER_SCOPES }],
+        // Config is the source of truth; rows seeded with the old scopes must not linger.
+        resourceSeedMode: "overwrite",
         // Local dev and homelab http origins; production is https.
-        allowInsecureRedirectUri: (url) => url.hostname === "localhost",
+        allowInsecureRedirectUri: (url) => url.hostname === "localhost" || url.hostname === "127.0.0.1",
       }),
+      cimd({ metadataProfile: "mcp-2026-07-28", fetchClientMetadataResource: fetchMetadata }),
     ],
   });
 }

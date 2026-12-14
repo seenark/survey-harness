@@ -21,6 +21,7 @@ import { publishRoutes } from "./routes/publish";
 import { responsesRoutes } from "./routes/responses";
 import { tryRoutes } from "./routes/try";
 import { handleMcpRequest } from "./mcp/server";
+import { createMcpRateLimit } from "./rate-limit";
 import { createSessionWorkspace } from "./session";
 import { type Storage } from "./storage";
 
@@ -45,6 +46,7 @@ const CSRF_EXEMPT = [`${AUTH_BASE_PATH}/`, "/api/public/"];
 export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const env = { BETTER_AUTH_URL: baseUrl };
+  const limitMcp = createMcpRateLimit();
   const mcpDeps = { db, auth, baseUrl, storage };
   const authServerMetadata = oauthProviderAuthServerMetadata(auth, { headers: PUBLIC_CORS });
   const openIdMetadata = oauthProviderOpenIdConfigMetadata(auth, { headers: PUBLIC_CORS });
@@ -94,7 +96,7 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
       )
       .get("/.well-known/oauth-protected-resource", protectedResourceMetadata)
       .get(`/.well-known/oauth-protected-resource${MCP_PATH}`, protectedResourceMetadata)
-      .all(MCP_PATH, ({ request }) => handleMcpRequest(request, mcpDeps))
+      .all(MCP_PATH, ({ request }) => limitMcp(request) ?? handleMcpRequest(request, mcpDeps))
       .get("/api/me", async ({ request, status }) => {
         const current = await sessionWorkspace(request);
         if (!current) return status(401, { error: "Unauthorized" });
