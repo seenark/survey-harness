@@ -1,6 +1,7 @@
-import { cleanSubmission, TestCase } from "@survey-harness/engine";
+import { cleanSubmission, TestCase } from "@coforms/engine";
 import { Elysia, t } from "elysia";
 
+import { submissionErrors } from "../domain/partials";
 import { getDraftStatus } from "../domain/status";
 import { upsertTestCase } from "../domain/test-cases";
 import type { PreviewRouteDeps } from "./preview";
@@ -50,7 +51,7 @@ export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
         const draft = await getDraftStatus(db, params.id);
         if (!draft) return notFound();
         const cleaned = cleanSubmission(draft.document, body.answers);
-        if (!cleaned.ok) return status(422, { errors: cleaned.errors });
+        if (!cleaned.ok) return status(422, { errors: submissionErrors(cleaned) });
         const row = await db.testResponse.create({
           data: { formId: params.id, answers: cleaned.answers as object },
         });

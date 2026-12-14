@@ -1,10 +1,10 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { SparklesIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ConnectSteps } from "@/components/connect-steps";
-import { InlineError, SkeletonRows } from "@/components/states";
+import { EmptyState, InlineError, SkeletonRows } from "@/components/states";
 import { formatWhen } from "@/lib/format";
 import { fetchForms } from "@/lib/forms";
 import type { FormSummary } from "@/lib/forms";
@@ -109,7 +109,13 @@ function FormsPage() {
       ))}
 
       {forms.length === 0 ? (
-        <ConnectSteps />
+        <>
+          <EmptyState
+            title="ยังไม่มีฟอร์ม"
+            description="เชื่อมต่อผู้ช่วย AI ด้านล่าง แล้วบอกให้สร้างฟอร์มแรกของคุณ"
+          />
+          <ConnectSteps />
+        </>
       ) : (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
           {forms.map((form) => (

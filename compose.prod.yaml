@@ -1,6 +1,6 @@
 # Production stack, built and run on the host. See deploy/README.md.
 # Run: docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
-name: survey-harness
+name: coforms
 
 x-restart: &restart
   restart: unless-stopped
@@ -60,7 +60,7 @@ services:
     init: true
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/survey-harness
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/coforms
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?}
       CORS_ORIGIN: ${CORS_ORIGIN:?}
@@ -96,13 +96,13 @@ services:
     mem_limit: 1g
     image: postgres:18
     environment:
-      POSTGRES_DB: survey-harness
+      POSTGRES_DB: coforms
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d survey-harness"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d coforms"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -155,26 +155,25 @@ services:
     environment:
       PGHOST: postgres
       PGUSER: postgres
-      PGDATABASE: survey-harness
+      PGDATABASE: coforms
       PGPASSWORD: ${POSTGRES_PASSWORD:?}
     volumes:
-      - ${BACKUP_DIR:-/home/codesook/backups/survey-harness}:/backups
+      - ${BACKUP_DIR:-/home/codesook/backups/coforms}:/backups
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         while true; do
-          f=/backups/survey-harness-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz
+          f=/backups/coforms-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz
           if pg_dump --clean --if-exists | gzip > "$$f.tmp"; then
             mv "$$f.tmp" "$$f"; echo "backup ok: $$f"
           else
             rm -f "$$f.tmp"; echo "backup FAILED" >&2
           fi
-          find /backups -name 'survey-harness-*.sql.gz' -mtime +14 -delete
+          find /backups -name 'coforms-*.sql.gz' -mtime +14 -delete
           sleep 86400
         done
     healthcheck:
-      test:
-        ["CMD-SHELL", 'test -n "$$(find /backups -name ''survey-harness-*.sql.gz'' -mmin -1500)"']
+      test: ["CMD-SHELL", 'test -n "$$(find /backups -name ''coforms-*.sql.gz'' -mmin -1500)"']
       interval: 1h
       timeout: 10s
       retries: 1

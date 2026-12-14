@@ -1,5 +1,5 @@
-import { Button } from "@survey-harness/ui/components/button";
-import { cn } from "@survey-harness/ui/lib/utils";
+import { Button } from "@coforms/ui/components/button";
+import { cn } from "@coforms/ui/lib/utils";
 import { Link, Outlet, createFileRoute } from "@tanstack/react-router";
 import { ChevronLeftIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
@@ -7,18 +7,21 @@ import { useState } from "react";
 import { ReadinessSheet } from "@/components/preview/publish-panel";
 import { ReadinessLabel } from "@/components/preview/status-badges";
 import { NotFoundError, fetchForm } from "@/lib/forms";
+import { ErrorState } from "@/components/states";
 import { PreviewContext, usePreviewData } from "@/lib/preview";
 
 export const Route = createFileRoute("/_auth/forms/$id")({
   loader: ({ params }) => fetchForm(params.id),
   errorComponent: ({ error }) => (
     <div className="container mx-auto max-w-6xl px-4 py-6">
-      <p className="text-muted-foreground">
-        {error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดฟอร์มไม่สำเร็จ"}
-      </p>
-      <Link to="/forms" className="mt-4 inline-block underline">
-        กลับไปฟอร์ม
-      </Link>
+      <ErrorState
+        title={error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดฟอร์มไม่สำเร็จ"}
+        action={
+          <Link to="/forms" className="underline">
+            กลับไปฟอร์ม
+          </Link>
+        }
+      />
     </div>
   ),
   component: FormLayout,

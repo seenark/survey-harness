@@ -18,9 +18,9 @@ const CLIENTS = [
     ],
   },
   {
-    name: "Cursor",
+    name: "VS Code / Copilot",
     steps: [
-      "เปิด Settings > MCP แล้วเลือก Add new MCP server",
+      "เปิด Command Palette แล้วเลือก MCP: Add Server",
       "เลือกชนิด HTTP แล้ววาง URL ด้านบน",
       "ลงชื่อเข้าใช้ด้วย Google และกดอนุญาต",
     ],
@@ -54,6 +54,9 @@ export function ConnectSteps() {
           </details>
         ))}
       </div>
+      <p className="text-sm text-muted-foreground">
+        ยังใช้กับ Cursor, Windsurf และ Gemini CLI ไม่ได้ เพราะยังไม่รองรับการลงทะเบียนแบบ CIMD
+      </p>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { Database } from "@survey-harness/db";
+import type { Database } from "@coforms/db";
 import { Elysia, t } from "elysia";
 
 import {
@@ -10,25 +10,39 @@ import {
 } from "../domain/partials";
 import { getPublicForm } from "../domain/responses";
 import { completeUpload, deleteUpload, requestUpload } from "../domain/uploads";
+import type { SessionUserOf } from "../session";
 import type { Storage } from "../storage";
 
-export type PublicRouteDeps = { db: Database; storage: Storage };
+export type PublicRouteDeps = { db: Database; storage: Storage; sessionUser: SessionUserOf };
 
 const TOO_LARGE = { error: "Answers are too large" };
-const answersBody = t.Object({ answers: t.Record(t.String(), t.Unknown()) });
+const answersBody = t.Object({
+  answers: t.Record(t.String(), t.Unknown()),
+  sectionId: t.Optional(t.String()),
+});
 
-export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
+export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
   new Elysia()
     .get("/api/public/forms/:slug", async ({ params, status }) => {
       const form = await getPublicForm(db, params.slug);
       if (!form) return status(404, { error: "Form not found" });
       return form;
     })
-    .post("/api/public/forms/:slug/partials", async ({ params, status }) => {
-      const created = await createPartial(db, params.slug);
-      if (!created) return status(404, { error: "Form not found" });
-      return created;
-    })
+    // A signed-in Member's Partial response is linked to them and resumed on any device.
+    .post(
+      "/api/public/forms/:slug/partials",
+      async ({ request, params, body, status }) => {
+        const user = await sessionUser(request);
+        const created = await createPartial(
+          db,
+          params.slug,
+          user ? { userId: user.id, token: body?.token } : undefined,
+        );
+        if (!created) return status(404, { error: "Form not found" });
+        return created;
+      },
+      { body: t.Optional(t.Object({ token: t.Optional(t.String()) })) },
+    )
     .get("/api/public/partials/:token", async ({ params, status }) => {
       const result = await getPartial(db, params.token);
       if (result.ok) return result.view;
@@ -39,9 +53,10 @@ export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
     .put(
       "/api/public/partials/:token",
       async ({ params, body, status }) => {
-        const result = await savePartial(db, params.token, body.answers);
+        const result = await savePartial(db, params.token, body.answers, body.sectionId);
         if (result.ok) return { ok: true };
         if (result.kind === "too_large") return status(413, TOO_LARGE);
+        if (result.kind === "bad_section") return status(400, { error: "Unknown sectionId" });
         return result.kind === "expired"
           ? status(410, { error: "These saved answers have expired" })
           : status(404, { error: "Saved answers not found" });
@@ -55,9 +70,16 @@ export const publicRoutes = ({ db, storage }: PublicRouteDeps) =>
         ? status(410, { error: "These saved answers have expired" })
         : status(404, { error: "Saved answers not found" });
     })
-    .post("/api/public/partials/:token/submit", async ({ params, status }) => {
-      const result = await submitPartial(db, storage, params.token);
-      if (result.ok) return status(201, { responseId: result.responseId });
+    .post("/api/public/partials/:token/submit", async ({ request, params, status }) => {
+      const user = await sessionUser(request);
+      const result = await submitPartial(db, storage, params.token, user?.id);
+      if (result.ok) {
+        return status(201, {
+          responseId: result.responseId,
+          claimToken: result.claimToken,
+          claimExpiresAt: result.claimExpiresAt,
+        });
+      }
       if (result.kind === "invalid") return status(422, { errors: result.errors });
       if (result.kind === "too_large") return status(413, TOO_LARGE);
       return result.kind === "expired"

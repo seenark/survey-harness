@@ -11,7 +11,7 @@ export const carServiceForm: unknown = {
     {
       id: "s_vehicle",
       title: "Your vehicle",
-      questions: [
+      items: [
         {
           id: "q_fuel",
           type: "single_choice",
@@ -44,7 +44,7 @@ export const carServiceForm: unknown = {
     {
       id: "s_feedback",
       title: "Feedback",
-      questions: [
+      items: [
         {
           id: "q_rating",
           type: "rating",

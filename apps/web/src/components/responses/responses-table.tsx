@@ -1,4 +1,4 @@
-import { Card } from "@survey-harness/ui/components/card";
+import { Card } from "@coforms/ui/components/card";
 
 import {
   fileUrl,
@@ -16,7 +16,23 @@ const STICKY = [
   "sticky left-20 z-10 w-48 min-w-48 border-r bg-card group-hover/row:bg-muted",
 ];
 
+const URL_TEXT = /^https?:\/\/\S+$/;
+
 function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
+  if (URL_TEXT.test(cell.text) && !cell.files?.length) {
+    return (
+      <a
+        href={cell.text}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="text-primary underline-offset-4 hover:underline"
+      >
+        {cell.text}
+      </a>
+    );
+  }
   if (!cell.files?.length) return <>{cell.text}</>;
   return (
     <span className="flex flex-col gap-0.5">

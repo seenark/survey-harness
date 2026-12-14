@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import type { Database } from "@survey-harness/db";
+import type { Database } from "@coforms/db";
 import {
   cleanSubmission,
   walkQuestions,
+  type CleanSubmission,
   type Form,
   type SubmissionError,
-} from "@survey-harness/engine";
+} from "@coforms/engine";
 
 import { publishWorkspace } from "../events";
 import type { Storage } from "../storage";
@@ -33,6 +34,8 @@ export type LoadedPartial = {
   versionNumber: number;
   document: Form;
   answers: Record<string, unknown>;
+  sectionId: string | null;
+  memberUserId: string | null;
 };
 
 export type LoadPartialResult =
@@ -61,12 +64,61 @@ export async function loadPartial(
       versionNumber: row.version.number,
       document: loadVersionDocument(row.version.document),
       answers: (row.answers ?? {}) as Record<string, unknown>,
+      sectionId: row.currentSectionId,
+      memberUserId: row.memberUserId,
     },
   };
 }
 
-/** Starts a PartialResponse pinned to the latest Version; null when the Form was never published. */
-export async function createPartial(db: Database, slug: string, now: Date = new Date()) {
+/** Claim tokens stay valid for this long after submit. */
+export const CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A signed-in Member's unexpired PartialResponse for the Form, for resuming on any device. Only
+ * its hash is stored, so `token` is kept when it is already that PartialResponse's token and
+ * replaced otherwise. Null when the Member has none.
+ */
+export async function resumeMemberPartial(
+  db: Database,
+  slug: string,
+  member: { userId: string; token?: string },
+  now: Date = new Date(),
+) {
+  const existing = await db.partialResponse.findFirst({
+    where: { memberUserId: member.userId, form: { slug }, expiresAt: { gt: now } },
+    orderBy: { updatedAt: "desc" },
+    include: { version: true },
+  });
+  if (!existing) return null;
+  const keep = member.token !== undefined && hashToken(member.token) === existing.tokenHash;
+  const token = keep ? member.token! : randomBytes(32).toString("base64url");
+  if (!keep) {
+    await db.partialResponse.update({
+      where: { id: existing.id },
+      data: { tokenHash: hashToken(token) },
+    });
+  }
+  return {
+    token,
+    versionNumber: existing.version.number,
+    document: loadVersionDocument(existing.version.document),
+    sectionId: existing.currentSectionId,
+    answers: (existing.answers ?? {}) as Record<string, unknown>,
+  };
+}
+
+/**
+ * Starts a PartialResponse pinned to the latest Version, linked to the signed-in Member if any
+ * (who instead resumes their existing one); null when the Form was never published.
+ */
+export async function createPartial(
+  db: Database,
+  slug: string,
+  member?: { userId: string; token?: string },
+  now: Date = new Date(),
+) {
+  const resumed = member && (await resumeMemberPartial(db, slug, member, now));
+  if (resumed) return resumed;
   const version = await db.version.findFirst({
     where: { form: { slug } },
     orderBy: { number: "desc" },
@@ -79,6 +131,7 @@ export async function createPartial(db: Database, slug: string, now: Date = new 
       versionId: version.id,
       tokenHash: hashToken(token),
       answers: {},
+      memberUserId: member?.userId,
       expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
     },
   });
@@ -86,6 +139,8 @@ export async function createPartial(db: Database, slug: string, now: Date = new 
     token,
     versionNumber: version.number,
     document: loadVersionDocument(version.document),
+    sectionId: null,
+    answers: {} as Record<string, unknown>,
   };
 }
 
@@ -133,6 +188,7 @@ export type PartialView = {
   versionNumber: number;
   document: Form;
   answers: Record<string, unknown>;
+  sectionId: string | null;
   files: PartialFile[];
 };
 
@@ -156,6 +212,7 @@ export async function getPartial(
       versionNumber: partial.versionNumber,
       document: partial.document,
       answers: partial.answers,
+      sectionId: partial.sectionId,
       files: files.map((f) => ({
         fileId: f.id,
         questionId: f.questionId,
@@ -166,15 +223,27 @@ export async function getPartial(
   };
 }
 
-/** Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry. */
+/**
+ * Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry.
+ * `sectionId`, when given, is the Section the respondent is on; it must be a Section of the pinned Version.
+ */
 export async function savePartial(
   db: Database,
   token: string,
   answers: Record<string, unknown>,
+  sectionId?: string,
   now: Date = new Date(),
-): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" }> {
+): Promise<
+  { ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" | "bad_section" }
+> {
   const loaded = await loadPartial(db, token, now);
   if (!loaded.ok) return loaded;
+  if (
+    sectionId !== undefined &&
+    !loaded.partial.document.sections.some((s) => s.id === sectionId)
+  ) {
+    return { ok: false, kind: "bad_section" };
+  }
   const known = new Set<string>();
   walkQuestions(loaded.partial.document, (q) => known.add(q.id));
   const kept = Object.fromEntries(Object.entries(answers).filter(([id]) => known.has(id)));
@@ -183,6 +252,7 @@ export async function savePartial(
     where: { id: loaded.partial.id },
     data: {
       answers: kept as unknown as AnswersInput,
+      ...(sectionId === undefined ? {} : { currentSectionId: sectionId }),
       expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
     },
   });
@@ -190,9 +260,23 @@ export async function savePartial(
 }
 
 export type SubmitPartialResult =
-  | { ok: true; responseId: string }
+  | { ok: true; responseId: string; claimToken: string; claimExpiresAt: Date }
   | { ok: false; kind: "not_found" | "expired" | "too_large" }
   | { ok: false; kind: "invalid"; errors: SubmissionError[] };
+
+/** The refusal of a submission as one list of per-question messages (the wire format of 422 replies). */
+export function submissionErrors(
+  refused: Extract<CleanSubmission, { ok: false }>,
+): SubmissionError[] {
+  return [
+    ...refused.missing.map((questionId) => ({
+      questionId,
+      message: "This question is required",
+      code: "required" as const,
+    })),
+    ...refused.invalid,
+  ];
+}
 
 /**
  * Validates the saved answers against the pinned Version and stores the cleaned result as a
@@ -203,6 +287,8 @@ export async function submitPartial(
   db: Database,
   storage: Storage,
   token: string,
+  /** The signed-in Member submitting, linked unless the partial already belongs to one. */
+  memberUserId?: string,
   now: Date = new Date(),
 ): Promise<SubmitPartialResult> {
   const loaded = await loadPartial(db, token, now);
@@ -211,7 +297,7 @@ export async function submitPartial(
 
   if (answersTooLarge(partial.answers)) return { ok: false, kind: "too_large" };
   const cleaned = cleanSubmission(partial.document, partial.answers);
-  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: cleaned.errors };
+  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: submissionErrors(cleaned) };
 
   const files = await db.uploadedFile.findMany({
     where: { partialResponseId: partial.id },
@@ -229,12 +315,18 @@ export async function submitPartial(
     for (const id of value as string[]) {
       if (attachedTo.get(id) === q.id) used.add(id);
       else
-        errors.push({ questionId: q.id, message: "An uploaded file is missing. Upload it again" });
+        errors.push({
+          questionId: q.id,
+          message: "An uploaded file is missing. Upload it again",
+          code: "invalid",
+        });
     }
   });
   if (errors.length > 0) return { ok: false, kind: "invalid", errors };
 
   class LostRace extends Error {}
+  const claimToken = randomBytes(32).toString("base64url");
+  const claimExpiresAt = new Date(now.getTime() + CLAIM_TTL_MS);
   let responseId: string;
   try {
     responseId = await db.$transaction(async (tx) => {
@@ -244,6 +336,9 @@ export async function submitPartial(
           versionId: partial.versionId,
           // AnswerValue is JSON-serialisable; Prisma's input type cannot see through the record.
           answers: cleaned.answers as unknown as AnswersInput,
+          memberUserId: partial.memberUserId ?? memberUserId,
+          claimTokenHash: hashToken(claimToken),
+          claimExpiresAt,
         },
         select: { id: true },
       });
@@ -269,5 +364,5 @@ export async function submitPartial(
   if (form) {
     publishWorkspace(form.workspaceId, { type: "response_submitted", formId: partial.formId });
   }
-  return { ok: true, responseId };
+  return { ok: true, responseId, claimToken, claimExpiresAt };
 }

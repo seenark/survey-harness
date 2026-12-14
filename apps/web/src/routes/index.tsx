@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { HTML_ATTRS, Landing } from "@/components/landing/landing";
 import landingCss from "@/components/landing/landing.css?url";
 
-const TITLE = "Survey Harness: แบบสอบถามออนไลน์ที่สร้างผ่านแชตกับ AI สำหรับทีมธุรกิจ";
+const TITLE = "coforms: แบบสอบถามออนไลน์ที่สร้างผ่านแชตกับ AI สำหรับทีมธุรกิจ";
 const DESCRIPTION =
   "สร้างแบบสอบถามผ่านแชตกับ Claude, ChatGPT หรือ Cursor ที่คุณใช้อยู่ ระบบตรวจตรรกะและชุดทดสอบก่อนเผยแพร่ แล้วส่งลิงก์ให้ผู้ตอบ";
 

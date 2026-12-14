@@ -1,10 +1,20 @@
-import { cn } from "@survey-harness/ui/lib/utils";
+import { cn } from "@coforms/ui/lib/utils";
 
-/** Type-only wordmark. */
-export function Wordmark({ className }: { className?: string }) {
+import { Koala } from "@/components/koala";
+
+/** Koala head + lowercase type; `mark={false}` drops the koala. The koala is decorative; the name is "coforms". */
+export function Wordmark({ className, mark = true }: { className?: string; mark?: boolean }) {
   return (
-    <span className={cn("text-display font-semibold select-none", className)}>
-      Survey<span className="text-primary"> Harness</span>
+    <span
+      className={cn(
+        "inline-flex items-center gap-[0.3em] text-display font-semibold select-none",
+        className,
+      )}
+    >
+      {mark ? <Koala size={28} className="size-[1.25em]" /> : null}
+      <span>
+        co<span className="text-primary">forms</span>
+      </span>
     </span>
   );
 }

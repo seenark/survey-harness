@@ -1,4 +1,4 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,8 +9,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@survey-harness/ui/components/dropdown-menu";
-import { Skeleton } from "@survey-harness/ui/components/skeleton";
+} from "@coforms/ui/components/dropdown-menu";
+import { Skeleton } from "@coforms/ui/components/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { LogOutIcon } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -53,6 +53,8 @@ export default function UserMenu() {
           <DropdownMenuLabel className="font-normal text-muted-foreground">
             {session.user.email}
           </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/me/responses" />}>คำตอบของฉัน</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">ธีม</DropdownMenuLabel>
           <DropdownMenuRadioGroup

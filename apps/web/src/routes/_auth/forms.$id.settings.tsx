@@ -1,17 +1,18 @@
-import { defaultTheme, type Form } from "@survey-harness/engine";
-import { Button } from "@survey-harness/ui/components/button";
+import { defaultTheme, type Form } from "@coforms/engine";
+import { Button } from "@coforms/ui/components/button";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
+import { RichText } from "@/components/rich-text";
+import { ImageLibrary, IMAGE_TYPES, imageFileUrl } from "@/components/settings/images";
 import { themeStyle } from "@/components/form-renderer/theme";
 import { usePreview } from "@/lib/preview";
 
 export const Route = createFileRoute("/_auth/forms/$id/settings")({ component: SettingsPage });
 
-const LOGO_TYPES = "image/png,image/jpeg,image/webp";
-const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 const ROUNDNESS = {
   none: "เหลี่ยม",
   small: "มนเล็กน้อย",
@@ -22,7 +23,8 @@ const ROUNDNESS = {
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-3">
-      <h2 id={id} className="text-sm font-medium">
+      {/* scroll-mt clears the two sticky headers when a #hash lands here. */}
+      <h2 id={id} className="scroll-mt-40 text-sm font-medium">
         {title}
       </h2>
       {children}
@@ -34,9 +36,11 @@ function Screen({ screen }: { screen: { title: string; body?: string } | undefin
   if (!screen) return <p className="text-sm text-muted-foreground">ไม่มี</p>;
   return (
     <div className="rounded-lg border bg-card p-4">
-      <p className="font-medium">{screen.title}</p>
+      <p className="font-medium">
+        <RichText md={screen.title} mode="inline" />
+      </p>
       {screen.body ? (
-        <p className="mt-1 text-sm whitespace-pre-line text-muted-foreground">{screen.body}</p>
+        <RichText md={screen.body} mode="block" className="mt-1 text-sm text-muted-foreground" />
       ) : null}
     </div>
   );
@@ -51,7 +55,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
   async function upload(file: File) {
     setError(null);
     if (file.size > LOGO_MAX_BYTES) {
-      setError("โลโก้ต้องมีขนาดไม่เกิน 2 MB");
+      setError("โลโก้ต้องมีขนาดไม่เกิน 5 MB");
       return;
     }
     setBusy(true);
@@ -81,7 +85,9 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
       <div className="flex flex-wrap items-center gap-3">
         {document.logo ? (
           <img
-            src={`/api/public/logos/${document.logo.fileId}`}
+            src={imageFileUrl(
+              document.images?.find((i) => i.id === document.logo!.image)?.fileId ?? "",
+            )}
             alt="โลโก้ปัจจุบัน"
             className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
           />
@@ -94,7 +100,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
         <input
           ref={input}
           type="file"
-          accept={LOGO_TYPES}
+          accept={IMAGE_TYPES}
           className="sr-only"
           aria-label="อัปโหลดโลโก้"
           onChange={(event) => {
@@ -107,7 +113,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
           {busy ? "กำลังอัปโหลด…" : document.logo ? "เปลี่ยนโลโก้" : "อัปโหลดโลโก้"}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">PNG, JPEG หรือ WebP ขนาดไม่เกิน 2 MB</p>
+      <p className="text-xs text-muted-foreground">PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB</p>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -174,9 +180,9 @@ function SettingsPage() {
             <span
               className="px-4 py-1.5 text-sm font-medium"
               style={{
-                backgroundColor: "var(--sh-brand)",
-                color: "var(--sh-on-brand)",
-                borderRadius: "var(--sh-radius)",
+                backgroundColor: "var(--co-brand)",
+                color: "var(--co-on-brand)",
+                borderRadius: "var(--co-radius)",
               }}
             >
               ตัวอย่างปุ่ม
@@ -187,6 +193,10 @@ function SettingsPage() {
 
       <Section id="settings-logo" title="โลโก้">
         <Logo formId={form.id} document={document} />
+      </Section>
+
+      <Section id="images" title="รูปภาพของฟอร์ม">
+        <ImageLibrary formId={form.id} document={document} />
       </Section>
 
       <Section id="settings-welcome" title="หน้าต้อนรับ">

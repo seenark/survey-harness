@@ -12,6 +12,15 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const DATETIME = /^(\d{4}-\d{2}-\d{2})T(.+?)(Z|[+-][01]\d:[0-5]\d)?$/;
 
+function isHttpUrl(s: string): boolean {
+  try {
+    const { protocol } = new URL(s);
+    return (protocol === "http:" || protocol === "https:") && !/\s/.test(s);
+  } catch {
+    return false;
+  }
+}
+
 function isCalendarDate(s: string): boolean {
   const m = DATE.exec(s);
   if (!m) return false;
@@ -27,6 +36,59 @@ function isDatetimeValue(mode: "date" | "time" | "datetime", s: string): boolean
   return m !== null && isCalendarDate(m[1]!) && TIME.test(m[2]!);
 }
 
+/**
+ * Stable code of a respondent-facing answer error. Messages are English (they also serve the AI);
+ * clients translate by code and `params`. `invalid` covers tampered or stale input.
+ */
+export type AnswerErrorCode =
+  | "required"
+  | "invalid"
+  | "text_too_long"
+  | "not_a_number"
+  | "not_an_integer"
+  | "too_many_decimals"
+  | "number_min"
+  | "number_max"
+  | "email"
+  | "phone"
+  | "url"
+  | "date_format"
+  | "date_min"
+  | "date_max"
+  | "select_min"
+  | "select_max"
+  | "rating"
+  | "nps"
+  | "consent_required"
+  | "matrix_incomplete"
+  | "files_min"
+  | "files_max";
+
+export type AnswerErrorParams = Record<string, string | number>;
+
+/** A zod refine option that tags its issue with a code. */
+const bad = (code: AnswerErrorCode, message: string, params: AnswerErrorParams = {}) => ({
+  error: message,
+  params: { code, ...params },
+});
+
+/** The code and params of a zod issue raised by `answerSchema(q)`. */
+export function answerIssueCode(
+  q: Question,
+  issue: { code: string; params?: unknown },
+): { code: AnswerErrorCode; params?: AnswerErrorParams } {
+  const { code, ...params } = ((issue.code === "custom" ? issue.params : undefined) ?? {}) as {
+    code?: AnswerErrorCode;
+  } & AnswerErrorParams;
+  if (code) return Object.keys(params).length > 0 ? { code, params } : { code };
+  // Untagged issue: the answer has the wrong JSON type.
+  if (q.type === "number") return { code: "not_a_number" };
+  if (q.type === "rating")
+    return { code: "rating", params: { scale: q.scale ?? RATING_DEFAULT_SCALE } };
+  if (q.type === "nps") return { code: "nps" };
+  return { code: "invalid" };
+}
+
 function uniqueValuesOf(values: readonly string[], allowed: ReadonlySet<string>, what: string) {
   const unknown = values.filter((v) => !allowed.has(v));
   if (unknown.length > 0) {
@@ -40,10 +102,10 @@ function listOfOptions(q: Extract<Question, { options: unknown }>) {
   const allowed = new Set(q.options.map((o) => o.value));
   return z
     .array(z.string())
-    .min(1, "Select at least one option")
+    .refine((v) => v.length >= 1, bad("select_min", "Select at least one option", { min: 1 }))
     .superRefine((values, ctx) => {
       const problem = uniqueValuesOf(values, allowed, "option");
-      if (problem) ctx.addIssue({ code: "custom", message: problem });
+      if (problem) ctx.addIssue({ code: "custom", message: problem, params: { code: "invalid" } });
     });
 }
 
@@ -55,30 +117,71 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
   const q = question;
   switch (q.type) {
     case "text":
-      return z.string().max(TEXT_MAX_LENGTH, `Text must be at most ${TEXT_MAX_LENGTH} characters`);
+      return z.string().refine(
+        (v) => v.length <= TEXT_MAX_LENGTH,
+        bad("text_too_long", `Text must be at most ${TEXT_MAX_LENGTH} characters`, {
+          max: TEXT_MAX_LENGTH,
+        }),
+      );
     case "long_text":
-      return z
-        .string()
-        .max(LONG_TEXT_MAX_LENGTH, `Text must be at most ${LONG_TEXT_MAX_LENGTH} characters`);
+      return z.string().refine(
+        (v) => v.length <= LONG_TEXT_MAX_LENGTH,
+        bad("text_too_long", `Text must be at most ${LONG_TEXT_MAX_LENGTH} characters`, {
+          max: LONG_TEXT_MAX_LENGTH,
+        }),
+      );
     case "number": {
       let s = z
         .number({ error: "Answer must be a number" })
-        .finite("Answer must be a finite number");
-      if (q.integer) s = s.int("Answer must be a whole number");
-      if (q.min !== undefined) s = s.min(q.min, `Answer must be at least ${q.min}`);
-      if (q.max !== undefined) s = s.max(q.max, `Answer must be at most ${q.max}`);
+        .finite(bad("not_a_number", "Answer must be a finite number"));
+      if (q.decimals === 0) {
+        s = s.refine(Number.isInteger, bad("not_an_integer", "Answer must be a whole number"));
+      } else if (q.decimals !== undefined) {
+        const scale = 10 ** q.decimals;
+        // shortcut: toPrecision(12) absorbs float noise; upgrade if numbers beyond 12 significant digits matter.
+        s = s.refine(
+          (v) => Number.isInteger(Number((v * scale).toPrecision(12))),
+          bad("too_many_decimals", `Answer may have at most ${q.decimals} decimal place(s)`, {
+            decimals: q.decimals,
+          }),
+        );
+      }
+      if (q.min !== undefined) {
+        const min = q.min;
+        s = s.refine((v) => v >= min, bad("number_min", `Answer must be at least ${min}`, { min }));
+      }
+      if (q.max !== undefined) {
+        const max = q.max;
+        s = s.refine((v) => v <= max, bad("number_max", `Answer must be at most ${max}`, { max }));
+      }
       return s;
     }
     case "email":
-      return z.string().regex(EMAIL, "Enter a valid email address");
+      return z.string().refine((v) => EMAIL.test(v), bad("email", "Enter a valid email address"));
     case "phone":
       return z
         .string()
-        .regex(/^\+?[0-9 ()\-.]+$/, "Enter a valid phone number")
-        .refine((s) => {
-          const digits = s.replace(/\D/g, "").length;
-          return digits >= 6 && digits <= 15;
-        }, "Enter a valid phone number");
+        .refine((v) => /^\+?[0-9 ()\-.]+$/.test(v), bad("phone", "Enter a valid phone number"))
+        .refine(
+          (s) => {
+            const digits = s.replace(/\D/g, "").length;
+            return digits >= 6 && digits <= 15;
+          },
+          bad("phone", "Enter a valid phone number"),
+        );
+    case "url":
+      return z
+        .string()
+        .refine(
+          (v) => v.length <= TEXT_MAX_LENGTH,
+          bad("text_too_long", `URL must be at most ${TEXT_MAX_LENGTH} characters`, {
+            max: TEXT_MAX_LENGTH,
+          }),
+        )
+        .refine(
+          isHttpUrl,
+          bad("url", "Enter a full web address starting with http:// or https://"),
+        );
     case "datetime": {
       const mode = q.mode ?? "datetime";
       const hint = {
@@ -86,20 +189,43 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
         time: "a time as HH:MM",
         datetime: "a date and time as YYYY-MM-DDTHH:MM",
       }[mode];
-      return z.string().refine((s) => isDatetimeValue(mode, s), `Answer must be ${hint}`);
+      return z
+        .string()
+        .refine(
+          (s) => isDatetimeValue(mode, s),
+          bad("date_format", `Answer must be ${hint}`, { mode }),
+        )
+        .refine(
+          (s) => mode === "time" || q.minDate === undefined || s.slice(0, 10) >= q.minDate,
+          bad("date_min", `Date must be on or after ${q.minDate}`, { min: q.minDate ?? "" }),
+        )
+        .refine(
+          (s) => mode === "time" || q.maxDate === undefined || s.slice(0, 10) <= q.maxDate,
+          bad("date_max", `Date must be on or before ${q.maxDate}`, { max: q.maxDate ?? "" }),
+        );
     }
     case "single_choice":
     case "dropdown": {
       const allowed = new Set(q.options.map((o) => o.value));
-      return z.string().refine((v) => allowed.has(v), {
-        error: `Choose one of: ${[...allowed].join(", ")}`,
-      });
+      return z
+        .string()
+        .refine((v) => allowed.has(v), bad("invalid", `Choose one of: ${[...allowed].join(", ")}`));
     }
     case "multi_choice": {
       let s = listOfOptions(q);
       const { minSelections: lo, maxSelections: hi } = q;
-      if (lo !== undefined) s = s.min(lo, `Select at least ${lo} option(s)`);
-      if (hi !== undefined) s = s.max(hi, `Select at most ${hi} option(s)`);
+      if (lo !== undefined) {
+        s = s.refine(
+          (v) => v.length >= lo,
+          bad("select_min", `Select at least ${lo} option(s)`, { min: lo }),
+        );
+      }
+      if (hi !== undefined) {
+        s = s.refine(
+          (v) => v.length <= hi,
+          bad("select_max", `Select at most ${hi} option(s)`, { max: hi }),
+        );
+      }
       return s;
     }
     case "ranking":
@@ -108,16 +234,18 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
       const scale = q.scale ?? RATING_DEFAULT_SCALE;
       return z
         .number({ error: `Rating must be a whole number from 1 to ${scale}` })
-        .int(`Rating must be a whole number from 1 to ${scale}`)
-        .min(1, `Rating must be from 1 to ${scale}`)
-        .max(scale, `Rating must be from 1 to ${scale}`);
+        .refine(
+          (v) => Number.isInteger(v) && v >= 1 && v <= scale,
+          bad("rating", `Rating must be a whole number from 1 to ${scale}`, { scale }),
+        );
     }
     case "nps":
       return z
         .number({ error: "Score must be a whole number from 0 to 10" })
-        .int("Score must be a whole number from 0 to 10")
-        .min(0, "Score must be from 0 to 10")
-        .max(10, "Score must be from 0 to 10");
+        .refine(
+          (v) => Number.isInteger(v) && v >= 0 && v <= 10,
+          bad("nps", "Score must be a whole number from 0 to 10"),
+        );
     case "matrix": {
       const rows = new Set(q.rows.map((r) => r.value));
       const columns = new Set(q.columns.map((c) => c.value));
@@ -127,11 +255,13 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
             ctx.addIssue({
               code: "custom",
               message: `Unknown row "${row}". Valid rows: ${[...rows].join(", ")}`,
+              params: { code: "invalid" },
             });
           } else if (!columns.has(column)) {
             ctx.addIssue({
               code: "custom",
               message: `Row "${row}": unknown column "${column}". Valid columns: ${[...columns].join(", ")}`,
+              params: { code: "invalid" },
             });
           }
         }
@@ -142,16 +272,25 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
     case "signature":
       return z
         .string()
-        .max(SIGNATURE_MAX_LENGTH, "Signature image is too large")
+        .refine(
+          (s) => s.length <= SIGNATURE_MAX_LENGTH,
+          bad("invalid", "Signature image is too large"),
+        )
         .refine(
           (s) => SIGNATURE_DATA_URL.test(s) || fileId.safeParse(s).success,
-          "Signature must be an image data URL or an uploaded file id",
+          bad("invalid", "Signature must be an image data URL or an uploaded file id"),
         );
     case "file_upload":
       return z
         .array(fileId, { error: "Answer must be a list of uploaded file ids" })
-        .min(1, "Upload at least one file")
-        .max(q.maxFiles, `Upload at most ${q.maxFiles} file(s)`)
-        .refine((ids) => new Set(ids).size === ids.length, "Each file may be listed only once");
+        .refine((ids) => ids.length >= 1, bad("files_min", "Upload at least one file"))
+        .refine(
+          (ids) => ids.length <= q.maxFiles,
+          bad("files_max", `Upload at most ${q.maxFiles} file(s)`, { max: q.maxFiles }),
+        )
+        .refine(
+          (ids) => new Set(ids).size === ids.length,
+          bad("invalid", "Each file may be listed only once"),
+        );
   }
 }

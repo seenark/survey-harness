@@ -11,7 +11,10 @@ const car = load(carServiceForm);
 const errorsOf = (form: Form, answers: Record<string, unknown>) => {
   const r = cleanSubmission(form, answers);
   if (r.ok) throw new Error(`expected errors, got ${JSON.stringify(r.answers)}`);
-  return Object.fromEntries(r.errors.map((e) => [e.questionId, e.message]));
+  return {
+    ...Object.fromEntries(r.missing.map((id) => [id, "This question is required"])),
+    ...Object.fromEntries(r.invalid.map((e) => [e.questionId, e.message])),
+  };
 };
 
 describe("cleanSubmission", () => {
@@ -124,7 +127,7 @@ describe("cleanSubmission", () => {
         {
           id: "s_a",
           title: "A",
-          questions: [
+          items: [
             { id: "q_gate", type: "consent", title: "g", label: "ok" },
             {
               id: "q_m",
@@ -151,7 +154,7 @@ describe("cleanSubmission", () => {
         {
           id: "s_a",
           title: "A",
-          questions: [
+          items: [
             { id: "q_c", type: "consent", title: "c", label: "ok", required: true },
             {
               id: "q_mx",
@@ -184,7 +187,7 @@ describe("cleanSubmission", () => {
         {
           id: "s_a",
           title: "A",
-          questions: [{ id: "q_c", type: "consent", title: "c", label: "ok" }],
+          items: [{ id: "q_c", type: "consent", title: "c", label: "ok" }],
         },
       ],
     });

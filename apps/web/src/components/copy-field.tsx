@@ -1,4 +1,4 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";

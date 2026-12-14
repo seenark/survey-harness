@@ -1,4 +1,4 @@
-import { Toaster } from "@survey-harness/ui/components/sonner";
+import { Toaster } from "@coforms/ui/components/sonner";
 import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import { lazy, Suspense } from "react";
@@ -28,7 +28,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       { name: "theme-color", content: "#fafafa", media: "(prefers-color-scheme: light)" },
       { name: "theme-color", content: "#111111", media: "(prefers-color-scheme: dark)" },
       {
-        title: "Survey Harness",
+        title: "coforms",
       },
       {
         name: "description",
@@ -37,6 +37,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
     ],
     links: [
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       {
         rel: "stylesheet",
         href: appCss,

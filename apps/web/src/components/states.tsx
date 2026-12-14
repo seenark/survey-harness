@@ -1,4 +1,4 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import {
   Empty,
   EmptyContent,
@@ -6,11 +6,13 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@survey-harness/ui/components/empty";
-import { Skeleton } from "@survey-harness/ui/components/skeleton";
-import { cn } from "@survey-harness/ui/lib/utils";
+} from "@coforms/ui/components/empty";
+import { Skeleton } from "@coforms/ui/components/skeleton";
+import { cn } from "@coforms/ui/lib/utils";
 import { AlertCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
+
+import { Koala } from "@/components/koala";
 
 /** Paragraph-shaped placeholder; last line is shorter like real text. */
 export function SkeletonText({ lines = 3, className }: { lines?: number; className?: string }) {
@@ -64,12 +66,10 @@ export function SkeletonCard({ lines = 3, className }: { lines?: number; classNa
 
 /** Empty state with exactly one next step. */
 export function EmptyState({
-  icon,
   title,
   description,
   action,
 }: {
-  icon?: ReactNode;
   title: string;
   description?: string;
   action?: ReactNode;
@@ -77,7 +77,9 @@ export function EmptyState({
   return (
     <Empty>
       <EmptyHeader>
-        {icon ? <EmptyMedia variant="icon">{icon}</EmptyMedia> : null}
+        <EmptyMedia>
+          <Koala pose="empty" size={96} />
+        </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         {description ? <EmptyDescription>{description}</EmptyDescription> : null}
       </EmptyHeader>
@@ -110,5 +112,29 @@ export function InlineError({
         ลองใหม่
       </Button>
     </div>
+  );
+}
+
+/** Full-area failure or not-found: confused koala, a message, an optional action. */
+export function ErrorState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <Empty role="alert">
+      <EmptyHeader>
+        <EmptyMedia>
+          <Koala pose="confused" size={96} />
+        </EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        {description ? <EmptyDescription>{description}</EmptyDescription> : null}
+      </EmptyHeader>
+      {action ? <EmptyContent>{action}</EmptyContent> : null}
+    </Empty>
   );
 }

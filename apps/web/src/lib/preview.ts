@@ -1,5 +1,5 @@
-import type { Form, Issue, Question, TestDiff, UncoveredCondition } from "@survey-harness/engine";
-import { walkQuestions } from "@survey-harness/engine";
+import type { Form, Issue, Question, TestDiff, UncoveredCondition } from "@coforms/engine";
+import { walkQuestions } from "@coforms/engine";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { fetchForm, type FormDetail } from "@/lib/forms";
@@ -74,6 +74,29 @@ export const resolveComment = (id: string, commentId: string) =>
   request<CommentItem>(`${base(id)}/comments/${encodeURIComponent(commentId)}/resolve`, {
     method: "POST",
     body: JSON.stringify({}),
+  });
+
+export type TextEditInput = {
+  /** An item or section id, or `form`. */
+  id: string;
+  field:
+    | "title"
+    | "description"
+    | "body"
+    | "caption"
+    | "welcome.title"
+    | "welcome.body"
+    | "ending.title"
+    | "ending.body"
+    | "option";
+  optionValue?: string;
+  value: string;
+};
+/** Saves text edits as one admin Revision; the canvas updates through the live events. */
+export const patchText = (formId: string, edits: TextEditInput[]) =>
+  request<{ revision: number }>(`${base(formId)}/draft/text`, {
+    method: "PATCH",
+    body: JSON.stringify({ edits }),
   });
 
 /** Ids of questions that are new or differ (own fields, not children) between two documents. */

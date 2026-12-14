@@ -18,7 +18,7 @@ export default defineConfig({
     serverProxy([
       { target: "http://localhost:3000", prefixes: ["/api", "/mcp", "/.well-known"] },
       // Presigned storage URLs are signed for this origin; RustFS from docker-compose.yml.
-      { target: "http://localhost:9100", prefixes: ["/survey-harness"] },
+      { target: "http://localhost:9100", prefixes: ["/coforms"] },
     ]),
     varlockVitePlugin({ ssrInjectMode: "auto-load" }),
     tailwindcss(),

@@ -1,4 +1,5 @@
-import { Sheet } from "@survey-harness/ui/components/sheet";
+import { stripRichText } from "@coforms/engine";
+import { Sheet } from "@coforms/ui/components/sheet";
 import { useEffect, useState } from "react";
 
 import { SkeletonText, InlineError } from "@/components/states";
@@ -14,7 +15,7 @@ function Answer({ a }: { a: ResponseAnswer }) {
   const files = a.files ?? [];
   return (
     <div className="flex flex-col gap-1" style={{ paddingLeft: `${a.depth * 16}px` }}>
-      <dt className="text-xs text-muted-foreground">{a.title}</dt>
+      <dt className="text-xs text-muted-foreground">{stripRichText(a.title)}</dt>
       <dd className="text-sm break-words whitespace-pre-wrap">
         {a.text}
         {files.length ? (
@@ -61,7 +62,7 @@ function Detail({ detail }: { detail: ResponseDetail }) {
     <div className="flex flex-col gap-5">
       {groups.map((g, i) => (
         <section key={i} className="flex flex-col gap-3">
-          {g.title ? <h3 className="text-sm font-medium">{g.title}</h3> : null}
+          {g.title ? <h3 className="text-sm font-medium">{stripRichText(g.title)}</h3> : null}
           <dl className="flex flex-col gap-3">
             {g.items.map((a) => (
               <Answer key={a.questionId} a={a} />

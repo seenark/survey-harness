@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { Koala } from "@/components/koala";
 import { authClient } from "@/lib/auth-client";
 import { fetchMe } from "@/lib/me";
 
@@ -113,7 +114,7 @@ function ConnectorDialog() {
       </div>
       <div className="lp-dialog__label">URL ของเซิร์ฟเวอร์</div>
       <div className="lp-field lp-dialog__url">{url}</div>
-      <div className="lp-dialog__label">Survey Harness จะทำได้</div>
+      <div className="lp-dialog__label">coforms จะทำได้</div>
       <ul className="lp-can">
         <li>
           <i className="lp-can__ok">✓</i>
@@ -165,7 +166,7 @@ export function Landing() {
           </a>
           <a className="nav__logo" href="#top">
             <span className="mark" data-mark="ring" aria-hidden="true" />
-            Survey Harness
+            coforms
           </a>
           <nav className="nav__links" aria-label="เมนูหลัก">
             {NAV.map(([href, label]) => (
@@ -208,9 +209,23 @@ export function Landing() {
                     ดูวิธีเชื่อมต่อ
                   </a>
                 </div>
-                <p className="hero__proof">
-                  ตรวจ 3 แบบ: ช่องว่างของเงื่อนไข เงื่อนไขที่วนกลับ และข้อที่ไม่มีวันแสดง
-                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                  <Koala
+                    pose="waving"
+                    size={88}
+                    style={{
+                      flex: "none",
+                      ["--koala-fur" as string]: "#9ca3af",
+                      ["--koala-muzzle" as string]: "#f3f4f6",
+                      ["--koala-ink" as string]: "#171717",
+                      ["--koala-eye" as string]: "#171717",
+                      ["--koala-accent" as string]: "#0f766e",
+                    }}
+                  />
+                  <p className="hero__proof">
+                    ตรวจ 3 แบบ: ช่องว่างของเงื่อนไข เงื่อนไขที่วนกลับ และข้อที่ไม่มีวันแสดง
+                  </p>
+                </div>
               </div>
               <div
                 className="hero__art span-6 start-7"
@@ -342,7 +357,7 @@ export function Landing() {
           <div className="wrap">
             <div className="section-head">
               <h2 id="connect-h">
-                เชื่อม AI กับ Survey Harness ด้วย URL เดียว.{" "}
+                เชื่อม AI กับ coforms ด้วย URL เดียว.{" "}
                 <span className="muted">AI สร้างและแก้ แต่เผยแพร่เองไม่ได้</span>
               </h2>
             </div>
@@ -392,7 +407,7 @@ export function Landing() {
               <SignInButton />
             </div>
             <p className="close__word" aria-hidden="true">
-              Survey Harness
+              coforms
             </p>
           </div>
           <div className="closing__links">
@@ -400,7 +415,7 @@ export function Landing() {
               <div className="span-4 stack-4">
                 <a className="nav__logo" href="#top">
                   <span className="mark" data-mark="ring" aria-hidden="true" />
-                  Survey Harness
+                  coforms
                 </a>
                 <p className="footer__lede">สร้างแบบสอบถามออนไลน์ผ่านแชตกับ AI ของคุณเอง</p>
               </div>
@@ -428,7 +443,7 @@ export function Landing() {
               </div>
             </div>
             <div className="footer__legal">
-              <span>© 2026 Survey Harness</span>
+              <span>© 2026 coforms</span>
               <div className="socials" />
               <span>ชื่อผลิตภัณฑ์และโลโก้เป็นเครื่องหมายการค้าของเจ้าของ</span>
             </div>

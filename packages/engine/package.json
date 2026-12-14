@@ -1,5 +1,5 @@
 {
-  "name": "@survey-harness/engine",
+  "name": "@coforms/engine",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -12,11 +12,13 @@
     "@bufbuild/cel": "^0.6.2",
     "@bufbuild/cel-spec": "0.6.2",
     "@bufbuild/protobuf": "^2.6.2",
+    "mdast-util-from-markdown": "^2.1.0",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
+    "@types/mdast": "^4.0.4",
     "typescript": "catalog:"
   }
 }

@@ -10,7 +10,7 @@ export function HeroWindow() {
             <i />
             <i />
           </span>
-          <span>Survey Harness · แบบสอบถามหลังใช้บริการ</span>
+          <span>coforms · แบบสอบถามหลังใช้บริการ</span>
         </div>
         <div className="lp-win__body">
           <div className="lp-chat">

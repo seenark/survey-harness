@@ -16,7 +16,7 @@ const matches = (url: string, prefix: string) =>
 export function serverProxy(routes: readonly ProxyRoute[]): Plugin {
   const upstreams = routes.map((route) => ({ ...route, url: new URL(route.target) }));
   return {
-    name: "survey-harness:server-proxy",
+    name: "coforms:server-proxy",
     enforce: "pre",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {

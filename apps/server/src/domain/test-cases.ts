@@ -1,5 +1,5 @@
-import { walkQuestions, type Form, type TestCase } from "@survey-harness/engine";
-import type { Database } from "@survey-harness/db";
+import { walkQuestions, type Form, type TestCase } from "@coforms/engine";
+import type { Database } from "@coforms/db";
 
 import { publish } from "../events";
 import { recordActivity } from "./activity";
@@ -34,6 +34,7 @@ function referenceCheck(
     unknown(expect.visible ?? [], "expect.visible") ??
     unknown(expect.hidden ?? [], "expect.hidden") ??
     unknown(expect.required ?? [], "expect.required") ??
+    unknown(expect.invalid ?? [], "expect.invalid") ??
     unknown(Object.keys(expect.options ?? {}), "expect.options") ??
     Object.entries(expect.options ?? {}).reduce<{ message: string; suggested_fix: string } | null>(
       (found, [id, values]) => {

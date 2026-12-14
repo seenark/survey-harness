@@ -1,4 +1,4 @@
-import { cn } from "@survey-harness/ui/lib/utils";
+import { cn } from "@coforms/ui/lib/utils";
 import * as React from "react";
 
 function MessageGroup({ className, ...props }: React.ComponentProps<"div">) {

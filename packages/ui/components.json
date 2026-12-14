@@ -12,11 +12,11 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@survey-harness/ui/components",
-    "utils": "@survey-harness/ui/lib/utils",
-    "hooks": "@survey-harness/ui/hooks",
-    "lib": "@survey-harness/ui/lib",
-    "ui": "@survey-harness/ui/components"
+    "components": "@coforms/ui/components",
+    "utils": "@coforms/ui/lib/utils",
+    "hooks": "@coforms/ui/hooks",
+    "lib": "@coforms/ui/lib",
+    "ui": "@coforms/ui/components"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

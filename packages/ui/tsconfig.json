@@ -1,11 +1,11 @@
 {
-  "extends": "@survey-harness/config/tsconfig.base.json",
+  "extends": "@coforms/config/tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": [],
     "paths": {
-      "@survey-harness/ui/*": ["./src/*"]
+      "@coforms/ui/*": ["./src/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],

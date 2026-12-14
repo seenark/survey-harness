@@ -15,14 +15,15 @@ const opts = [
 ];
 const base = { id: "q_x", title: "X" };
 
-const form = (...questions: unknown[]) =>
-  ({ schemaVersion: 1, title: "T", sections: [{ id: "s_a", title: "A", questions }] }) as unknown;
-const load = (...questions: unknown[]): Form => {
-  const r = parseForm(form(...questions));
+const form = (...items: unknown[]) =>
+  ({ schemaVersion: 1, title: "T", sections: [{ id: "s_a", title: "A", items }] }) as unknown;
+const load = (...items: unknown[]): Form => {
+  const r = parseForm(form(...items));
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
   return r.form;
 };
-const question = (def: object): Question => load({ ...base, ...def }).sections[0]!.questions[0]!;
+const question = (def: object): Question =>
+  load({ ...base, ...def }).sections[0]!.items[0]! as Question;
 
 type Case = {
   def: object;
@@ -40,7 +41,7 @@ const cases: Record<string, Case> = {
     bad: [[], "x".repeat(20_001)],
   },
   number: {
-    def: { type: "number", min: 1, max: 10, integer: true },
+    def: { type: "number", min: 1, max: 10, decimals: 0 },
     kind: "number",
     good: [1, 10, 5],
     bad: ["5", 0, 11, 2.5, Number.NaN],
@@ -181,8 +182,8 @@ describe("question types: parse, answerKind and answer validation", () => {
 });
 
 describe("question types: schema rules", () => {
-  const errorsOf = (...questions: unknown[]) => {
-    const r = parseForm(form(...questions));
+  const errorsOf = (...items: unknown[]) => {
+    const r = parseForm(form(...items));
     return r.ok ? [] : r.errors;
   };
 
@@ -199,7 +200,7 @@ describe("question types: schema rules", () => {
       const { [field]: _omit, ...rest } = full as Record<string, unknown>;
       const errs = errorsOf(rest);
       expect(errs.length).toBe(1);
-      expect(errs[0]!.path).toBe(`sections[0].questions[0].${field}`);
+      expect(errs[0]!.path).toBe(`sections[0].items[0].${field}`);
       expect(errs[0]!.message).toContain(`Add "${field}"`);
     }
   });
@@ -336,7 +337,7 @@ describe("Form branding", () => {
           roundness: "large",
           background: "#ffffff",
         },
-        logo: { fileId: "file_logo01" },
+        logo: { image: "img_logo", size: "small", align: "center" },
         welcome: { title: "Hi", body: "Welcome", buttonLabel: "Start" },
         ending: { title: "Thanks", body: "Bye" },
       }),

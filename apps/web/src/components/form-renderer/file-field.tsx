@@ -6,7 +6,7 @@ export type UploadFile = (
 ) => Promise<{ fileId: string; filename: string }>;
 
 /** fileId -> metadata of files already attached (e.g. after resuming saved answers). */
-export type FileMeta = Record<string, { filename: string; size?: number }>;
+export type FileMeta = Record<string, { filename: string; size?: number; url?: string }>;
 export type RemoveFile = (questionId: string, fileId: string) => Promise<void>;
 type Props = {
   id: string;
@@ -20,6 +20,8 @@ type Props = {
   describedBy?: string;
   files?: FileMeta;
   removeFile?: RemoveFile;
+  /** Show the attached files as download links; nothing can be added or removed. */
+  readOnly?: boolean;
 };
 
 function matchesType(file: File, allowed: string[]): boolean {
@@ -33,7 +35,7 @@ function matchesType(file: File, allowed: string[]): boolean {
 }
 
 const btn =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-4 text-sm font-medium disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
 
 export function FileField({
   id,
@@ -47,6 +49,7 @@ export function FileField({
   describedBy,
   files,
   removeFile,
+  readOnly,
 }: Props) {
   const [names, setNames] = React.useState<Record<string, string>>({});
   const [uploading, setUploading] = React.useState(0);
@@ -58,13 +61,40 @@ export function FileField({
 
   const nameOf = (fileId: string) => names[fileId] ?? files?.[fileId]?.filename ?? fileId;
 
+  if (readOnly) {
+    return value.length === 0 ? (
+      <p id={id} className="text-base text-[color:var(--co-muted)]">
+        ไม่มีไฟล์
+      </p>
+    ) : (
+      <ul id={id} className="space-y-2">
+        {value.map((fileId) => (
+          <li key={fileId} className="text-base">
+            {files?.[fileId]?.url ? (
+              <a
+                href={files[fileId].url}
+                className="underline underline-offset-4"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {nameOf(fileId)}
+              </a>
+            ) : (
+              nameOf(fileId)
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   if (!uploadFile) {
     return (
       <div>
         <input id={id} type="file" disabled className="sr-only" aria-describedby={`${id}-na`} />
         <p
           id={`${id}-na`}
-          className="rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] p-4 text-sm text-[color:var(--sh-muted)]"
+          className="rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] p-4 text-sm text-[color:var(--co-muted)]"
         >
           ไม่สามารถอัปโหลดไฟล์ได้ที่นี่
         </p>
@@ -141,7 +171,7 @@ export function FileField({
       >
         {uploading > 0 ? "กำลังอัปโหลด…" : "เลือกไฟล์"}
       </label>
-      <p className="text-sm text-[color:var(--sh-muted)]">
+      <p className="text-sm text-[color:var(--co-muted)]">
         {allowedTypes.join(", ")} · ไฟล์ละไม่เกิน {maxSizeMb} MB · สูงสุด {maxFiles} ไฟล์
       </p>
       {value.length > 0 ? (
@@ -149,7 +179,7 @@ export function FileField({
           {value.map((fileId) => (
             <li
               key={fileId}
-              className="flex items-center justify-between gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] pl-3"
+              className="flex items-center justify-between gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] pl-3"
             >
               <span className="min-w-0 truncate text-sm">{nameOf(fileId)}</span>
               <button
@@ -165,7 +195,7 @@ export function FileField({
         </ul>
       ) : null}
       {problems.length > 0 ? (
-        <ul role="alert" className="space-y-1 text-sm text-[color:var(--sh-error)]">
+        <ul role="alert" className="space-y-1 text-sm text-[color:var(--co-error)]">
           {problems.map((p) => (
             <li key={p}>{p}</li>
           ))}

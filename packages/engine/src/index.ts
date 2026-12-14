@@ -1,16 +1,29 @@
 export {
   Form,
+  Item,
   Question,
   Section,
   Theme,
+  Welcome,
+  Ending,
+  isQuestion,
+  validationRule,
   answerKind,
   defaultTheme,
   type AnswerKind,
   type Answers,
   type AnswerValue,
+  type FormImage,
+  type Group,
+  type ImageItem,
+  type ItemType,
   type QuestionType,
+  type Row,
+  type RowCell,
+  type TextBlock,
+  type ValidationRule,
 } from "./schema";
-export { answerSchema } from "./answers";
+export { answerSchema, type AnswerErrorCode, type AnswerErrorParams } from "./answers";
 export { parseForm, type FormError, type ParseResult } from "./parse-form";
 export {
   compileCondition,
@@ -24,14 +37,16 @@ export {
 export { simulate, type ConditionSite, type Simulation } from "./simulate";
 export {
   applyOperation,
+  applyOperations,
   Operation,
+  type BatchResult,
   publishedIdsOf,
   type OperationContext,
   type OperationError,
   type OperationResult,
   type PublishedIds,
 } from "./operations";
-export { walkQuestions } from "./tree";
+export { walkItems, walkQuestions, type ItemContext } from "./tree";
 export { cleanSubmission, type CleanSubmission, type SubmissionError } from "./submission";
 export {
   runTests,
@@ -48,3 +63,5 @@ export {
   type ConditionNode,
   type ConditionOp,
 } from "./describe-condition";
+export * from "./rich-text";
+export { prefillFromMember, prefillFromParams } from "./prefill";

@@ -20,13 +20,37 @@ _Thai_: การแก้ไข (การแก้ไขครั้งที�
 An immutable, published snapshot of a Form (v1, v2, ...). The Form's link serves its latest Version. Editing a Form that has Responses never changes an existing Version; the edits go into the Draft and become the next Version when published.
 _Thai_: เวอร์ชัน
 
+**Section**
+A titled part of a Form that holds its questions. When the Form is laid out in pages, each Section is one page, and a hidden Section is skipped.
+_Thai_: ส่วน
+_Avoid_: page (as a separate thing)
+
+**Group**
+A heading inside a Section with the questions and text under it. A Group can hold smaller Groups and can be hidden by a Condition, which hides everything inside it.
+_Thai_: กลุ่ม
+_Avoid_: sub-section
+
+**Text block**
+Formatted text in a Form that nobody answers, such as instructions or notes.
+_Thai_: บล็อกข้อความ
+_Avoid_: text-only question, static question
+
 **Publish**
 Turning the Draft into the next Version. Only the admin can publish; an AI client can only request it.
 _Thai_: เผยแพร่
 
+**Skill**
+A guide built into coforms that an AI client reads before and while building a Form: how the Form is described, the steps to work in, and common Form patterns. Only the user's own request ranks above a Skill.
+_Thai_: สกิล
+_Avoid_: prompt, help, manual (for this AI-facing guide)
+
 **Condition**
 A rule over earlier answers that decides whether a question or an option is shown, or whether a question is required.
 _Thai_: เงื่อนไข
+
+**Validation rule**
+A rule a question's answer must meet before it is accepted, with the message the respondent sees when it fails (for example "must not exceed the total staff count"). Unlike a Condition, it never shows or hides anything.
+_Thai_: กฎตรวจคำตอบ
 
 ## Checking
 
@@ -53,3 +77,8 @@ _Thai_: คำตอบที่ยังไม่ส่ง
 **Test response**
 Answers entered by the admin in try mode against the Draft. It never appears among real Responses and is discarded when the Draft is published.
 _Thai_: คำตอบทดสอบ
+
+**Member**
+A respondent who has a coforms account. A Member can link their Responses to the account and read them later, but never change them. The Form's admin does not see who the Member is.
+_Thai_: สมาชิก
+_Avoid_: user (alone), customer

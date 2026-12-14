@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { Form, questionTypes, type Question } from "./schema";
+import { Form, isQuestion, itemTypes, MAX_GROUP_DEPTH, rowCellTypes, type Item } from "./schema";
+import { childSlots } from "./tree";
 
 export type FormError = {
-  /** Where the problem is, e.g. `sections[0].questions[1].options[2].value`. Empty for the document root. */
+  /** Where the problem is, e.g. `sections[0].items[1].options[2].value`. Empty for the document root. */
   path: string;
   message: string;
 };
@@ -19,7 +20,8 @@ export function zodIssues(error: z.ZodError): FormError[] {
   return error.issues.map((i) => {
     let message = i.message;
     if (i.code === "invalid_union" && "note" in i) {
-      message = `Unknown question type. Valid types: ${questionTypes.join(", ")}`;
+      const valid = i.path.includes("columns") ? rowCellTypes : itemTypes;
+      message = `Unknown item type. Valid types: ${valid.join(", ")}`;
     } else if (i.code === "unrecognized_keys") {
       message = `Unknown key(s) ${i.keys.map((k) => `"${k}"`).join(", ")}. Remove them or fix the spelling`;
     }
@@ -27,93 +29,119 @@ export function zodIssues(error: z.ZodError): FormError[] {
   });
 }
 
-/** Duplicate ids/values anywhere inside `questions` (a subtree or a whole form). */
+type SectionLike = { id: string; items: readonly Item[] };
+
+/** Calls `visit` for every item with its path, document order. */
+function eachItem(
+  items: readonly Item[],
+  path: string,
+  visit: (item: Item, here: string) => void,
+): void {
+  items.forEach((item, i) => {
+    const here = `${path}[${i}]`;
+    visit(item, here);
+    for (const slot of childSlots(item)) eachItem(slot.items, `${here}.${slot.path}`, visit);
+  });
+}
+
+/** Duplicate ids/values anywhere inside `sections` (a subtree or a whole form). Section and item ids share one namespace. */
 export function duplicateIdErrors(
-  sections: readonly { id: string; questions: readonly Question[] }[],
+  sections: readonly SectionLike[],
   basePath: (sectionIndex: number) => string = (i) => `sections[${i}]`,
   taken: ReadonlySet<string> = new Set(),
 ): FormError[] {
   const errors: FormError[] = [];
-  const seenQ = new Map<string, string>(Array.from(taken, (id) => [id, "(existing)"]));
-  const seenS = new Map<string, string>();
-  const go = (questions: readonly Question[], path: string) => {
-    questions.forEach((q, i) => {
-      const here = `${path}[${i}]`;
-      if (seenQ.has(q.id)) {
-        errors.push({
-          path: `${here}.id`,
-          message: `Duplicate question id "${q.id}". Ids must be unique across the whole Form; rename one of them`,
-        });
-      } else seenQ.set(q.id, here);
-      if ("options" in q) {
+  const seen = new Set<string>(taken);
+  const claim = (id: string, path: string) => {
+    if (seen.has(id)) {
+      errors.push({
+        path,
+        message: `Duplicate id "${id}". Ids must be unique across the whole Form (sections, questions, groups, text blocks, images and rows); rename one of them`,
+      });
+    } else seen.add(id);
+  };
+  sections.forEach((s, i) => {
+    const sp = basePath(i);
+    claim(s.id, `${sp}.id`);
+    eachItem(s.items, `${sp}.items`, (item, here) => {
+      claim(item.id, `${here}.id`);
+      if ("options" in item) {
         const vals = new Set<string>();
-        q.options.forEach((o, j) => {
+        item.options.forEach((o, j) => {
           if (vals.has(o.value)) {
             errors.push({
               path: `${here}.options[${j}].value`,
-              message: `Duplicate option value "${o.value}" in question ${q.id}. Option values must be unique within a question`,
+              message: `Duplicate option value "${o.value}" in question ${item.id}. Option values must be unique within a question`,
             });
           }
           vals.add(o.value);
         });
       }
-      if (q.children) go(q.children, `${here}.children`);
     });
-  };
-  sections.forEach((s, i) => {
-    const sp = basePath(i);
-    if (seenS.has(s.id)) {
-      errors.push({
-        path: `${sp}.id`,
-        message: `Duplicate section id "${s.id}". Section ids must be unique`,
-      });
-    } else seenS.set(s.id, sp);
-    go(s.questions, `${sp}.questions`);
   });
   return errors;
 }
-/** Cross-field limits that the object schemas cannot express (min <= max and the like). */
+
+/** Cross-field limits that the object schemas cannot express (min <= max, group depth and the like). */
 export function constraintErrors(
-  sections: readonly { questions: readonly Question[] }[],
+  sections: readonly SectionLike[],
   basePath: (sectionIndex: number) => string = (i) => `sections[${i}]`,
 ): FormError[] {
   const errors: FormError[] = [];
-  const go = (questions: readonly Question[], path: string) => {
-    questions.forEach((q, i) => {
+  const go = (items: readonly Item[], path: string, groupDepth: number) => {
+    items.forEach((item, i) => {
       const here = `${path}[${i}]`;
       const bad = (field: string, message: string) =>
-        errors.push({ path: `${here}.${field}`, message: `${q.id}: ${message}` });
-      if (q.type === "number" && q.min !== undefined && q.max !== undefined && q.min > q.max) {
-        bad("min", `min (${q.min}) is greater than max (${q.max}). Swap them or lower min`);
+        errors.push({ path: `${here}.${field}`, message: `${item.id}: ${message}` });
+      const depth = item.type === "group" ? groupDepth + 1 : groupDepth;
+      if (item.type === "group" && depth > MAX_GROUP_DEPTH) {
+        bad(
+          "type",
+          `groups are nested ${depth} deep; at most ${MAX_GROUP_DEPTH} are allowed. Flatten the groups`,
+        );
       }
-      if (q.type === "multi_choice") {
-        const { minSelections: lo, maxSelections: hi } = q;
-        if (lo !== undefined && hi !== undefined && lo > hi) {
-          bad("minSelections", `minSelections (${lo}) is greater than maxSelections (${hi})`);
+      if (isQuestion(item)) {
+        const q = item;
+        if (q.type === "number" && q.min !== undefined && q.max !== undefined && q.min > q.max) {
+          bad("min", `min (${q.min}) is greater than max (${q.max}). Swap them or lower min`);
         }
-        if (lo !== undefined && lo > q.options.length) {
-          bad("minSelections", `minSelections (${lo}) exceeds the ${q.options.length} option(s)`);
+        if (
+          q.type === "datetime" &&
+          q.minDate !== undefined &&
+          q.maxDate !== undefined &&
+          q.minDate > q.maxDate
+        ) {
+          bad("minDate", `minDate (${q.minDate}) is later than maxDate (${q.maxDate})`);
         }
-        if (hi !== undefined && hi < 1) bad("maxSelections", "maxSelections must be at least 1");
+        if (q.type === "multi_choice") {
+          const { minSelections: lo, maxSelections: hi } = q;
+          if (lo !== undefined && hi !== undefined && lo > hi) {
+            bad("minSelections", `minSelections (${lo}) is greater than maxSelections (${hi})`);
+          }
+          if (lo !== undefined && lo > q.options.length) {
+            bad("minSelections", `minSelections (${lo}) exceeds the ${q.options.length} option(s)`);
+          }
+          if (hi !== undefined && hi < 1) bad("maxSelections", "maxSelections must be at least 1");
+        }
+        if (q.type === "matrix") {
+          for (const key of ["rows", "columns"] as const) {
+            const seen = new Set<string>();
+            q[key].forEach((m, j) => {
+              if (seen.has(m.value)) {
+                errors.push({
+                  path: `${here}.${key}[${j}].value`,
+                  message: `Duplicate ${key.slice(0, -1)} value "${m.value}" in question ${q.id}. Values must be unique within ${key}`,
+                });
+              }
+              seen.add(m.value);
+            });
+          }
+        }
       }
-      if (q.type === "matrix") {
-        for (const key of ["rows", "columns"] as const) {
-          const seen = new Set<string>();
-          q[key].forEach((item, j) => {
-            if (seen.has(item.value)) {
-              errors.push({
-                path: `${here}.${key}[${j}].value`,
-                message: `Duplicate ${key.slice(0, -1)} value "${item.value}" in question ${q.id}. Values must be unique within ${key}`,
-              });
-            }
-            seen.add(item.value);
-          });
-        }
-      }
-      if (q.children) go(q.children, `${here}.children`);
+      for (const slot of childSlots(item)) go(slot.items, `${here}.${slot.path}`, depth);
     });
   };
-  sections.forEach((s, i) => go(s.questions, `${basePath(i)}.questions`));
+  sections.forEach((s, i) => go(s.items, `${basePath(i)}.items`, 0));
   return errors;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyOperation,
+  applyOperations,
   conditionReferences,
   parseForm,
   publishedIdsOf,
@@ -48,11 +49,11 @@ const ids = (form: Form) => {
   return out;
 };
 
-describe("update_question", () => {
+describe("update_item", () => {
   test("patches fields, keeps id and children, and null removes a field", () => {
     const r = ok(car, {
-      type: "update_question",
-      questionId: "q_complaint",
+      type: "update_item",
+      id: "q_complaint",
       patch: { title: "Details", required_if: null },
     });
     const q = find(r.form, "q_complaint");
@@ -64,8 +65,8 @@ describe("update_question", () => {
 
   test("type change is allowed when the result parses, with leftovers nulled", () => {
     const r = ok(car, {
-      type: "update_question",
-      questionId: "q_problems",
+      type: "update_item",
+      id: "q_problems",
       patch: { type: "ranking", minSelections: null },
     });
     expect(find(r.form, "q_problems").type).toBe("ranking");
@@ -74,8 +75,8 @@ describe("update_question", () => {
 
   test("type change is refused when the result does not parse", () => {
     const e = refused(car, {
-      type: "update_question",
-      questionId: "q_complaint",
+      type: "update_item",
+      id: "q_complaint",
       patch: { type: "single_choice" },
     });
     expect(e.message).toContain("options");
@@ -84,45 +85,43 @@ describe("update_question", () => {
 
   test("refuses id/children patches, unknown questions and invalid values", () => {
     expect(
-      refused(car, { type: "update_question", questionId: "q_fuel", patch: { id: "q_new" } })
-        .suggested_fix,
+      refused(car, { type: "update_item", id: "q_fuel", patch: { id: "q_new" } }).suggested_fix,
     ).toContain("rename_id");
-    refused(car, { type: "update_question", questionId: "q_fuel", patch: { children: [] } });
+    refused(car, { type: "update_item", id: "q_fuel", patch: { children: [] } });
     expect(
-      refused(car, { type: "update_question", questionId: "q_nope", patch: { title: "x" } })
-        .message,
+      refused(car, { type: "update_item", id: "q_nope", patch: { title: "x" } }).message,
     ).toContain("q_nope");
-    refused(car, { type: "update_question", questionId: "q_photos", patch: { maxFiles: 99 } });
-    refused(car, { type: "update_question", questionId: "q_photos", patch: { maxFiles: null } });
+    refused(car, { type: "update_item", id: "q_photos", patch: { maxFiles: 99 } });
+    refused(car, { type: "update_item", id: "q_photos", patch: { maxFiles: null } });
     refused(car, {
-      type: "update_question",
-      questionId: "q_problems",
+      type: "update_item",
+      id: "q_problems",
       patch: { minSelections: 3, maxSelections: 1 },
     });
   });
 });
 
-describe("move", () => {
+describe("move_item", () => {
   test("moves between sections, into a question and within the same parent", () => {
     const toSection = ok(car, {
-      type: "move",
-      questionId: "q_comment",
+      type: "move_item",
+      id: "q_comment",
       newParentId: "s_vehicle",
       index: 0,
     });
-    expect(toSection.form.sections[0]!.questions[0]!.id).toBe("q_comment");
-    expect(toSection.form.sections[1]!.questions.map((q) => q.id)).toEqual(["q_rating"]);
+    expect(toSection.form.sections[0]!.items[0]!.id).toBe("q_comment");
+    expect(toSection.form.sections[1]!.items.map((q) => q.id)).toEqual(["q_rating"]);
 
-    const intoQuestion = ok(car, { type: "move", questionId: "q_comment", newParentId: "q_fuel" });
+    const intoQuestion = ok(car, { type: "move_item", id: "q_comment", newParentId: "q_fuel" });
     expect(find(intoQuestion.form, "q_fuel").children?.map((c) => c.id)).toEqual(["q_comment"]);
 
     const within = ok(car, {
-      type: "move",
-      questionId: "q_fuel",
+      type: "move_item",
+      id: "q_fuel",
       newParentId: "s_vehicle",
       index: 2,
     });
-    expect(within.form.sections[0]!.questions.map((q) => q.id)).toEqual([
+    expect(within.form.sections[0]!.items.map((q) => q.id)).toEqual([
       "q_service",
       "q_non_ev_tip",
       "q_fuel",
@@ -130,51 +129,51 @@ describe("move", () => {
   });
 
   test("a parent left without children loses the empty children array", () => {
-    const r = ok(car, { type: "move", questionId: "q_photos", newParentId: "s_vehicle" });
+    const r = ok(car, { type: "move_item", id: "q_photos", newParentId: "s_vehicle" });
     expect(find(r.form, "q_problems").children).toBeUndefined();
   });
 
   test("refuses unknown ids, cycles and out of range index", () => {
-    refused(car, { type: "move", questionId: "q_nope", newParentId: "s_vehicle" });
+    refused(car, { type: "move_item", id: "q_nope", newParentId: "s_vehicle" });
     expect(
-      refused(car, { type: "move", questionId: "q_nope2", newParentId: "s_vehicle" }).message,
+      refused(car, { type: "move_item", id: "q_nope2", newParentId: "s_vehicle" }).message,
     ).toContain("q_nope2");
-    refused(car, { type: "move", questionId: "q_fuel", newParentId: "s_nope" });
+    refused(car, { type: "move_item", id: "q_fuel", newParentId: "s_nope" });
     expect(
-      refused(car, { type: "move", questionId: "q_rating", newParentId: "q_photos" }).message,
+      refused(car, { type: "move_item", id: "q_rating", newParentId: "q_photos" }).message,
     ).toContain("itself");
-    refused(car, { type: "move", questionId: "q_rating", newParentId: "q_rating" });
-    refused(car, { type: "move", questionId: "q_comment", newParentId: "s_vehicle", index: 9 });
+    refused(car, { type: "move_item", id: "q_rating", newParentId: "q_rating" });
+    refused(car, { type: "move_item", id: "q_comment", newParentId: "s_vehicle", index: 9 });
   });
 });
 
-describe("delete_question", () => {
+describe("delete_item", () => {
   test("deletes an unreferenced question", () => {
-    const r = ok(car, { type: "delete_question", questionId: "q_non_ev_tip" });
+    const r = ok(car, { type: "delete_item", id: "q_non_ev_tip" });
     expect(ids(r.form)).not.toContain("q_non_ev_tip");
     expect(r.ok && r.notes).toBeUndefined();
   });
 
   test("deleting a subtree is fine when only its own members read each other", () => {
-    const r = ok(car, { type: "delete_question", questionId: "q_complaint" });
+    const r = ok(car, { type: "delete_item", id: "q_complaint" });
     expect(ids(r.form)).not.toContain("q_photos");
     expect(find(r.form, "q_rating").children).toBeUndefined();
   });
 
   test("refuses while other Conditions read the question, listing them", () => {
-    const e = refused(car, { type: "delete_question", questionId: "q_fuel" });
+    const e = refused(car, { type: "delete_item", id: "q_fuel" });
     expect(e.message).toContain("q_non_ev_tip.show_if");
     expect(e.message).toContain("q_service.options[oil_change].show_if");
     expect(e.suggested_fix).toContain("force");
   });
 
   test("refuses when a descendant is read from outside", () => {
-    const e = refused(car, { type: "delete_question", questionId: "q_rating" });
+    const e = refused(car, { type: "delete_item", id: "q_rating" });
     expect(e.message).toContain("q_comment.show_if");
   });
 
   test("force clears the reading Conditions and reports them", () => {
-    const r = ok(car, { type: "delete_question", questionId: "q_fuel", force: true });
+    const r = ok(car, { type: "delete_item", id: "q_fuel", force: true });
     expect(ids(r.form)).not.toContain("q_fuel");
     expect(find(r.form, "q_non_ev_tip").show_if).toBeUndefined();
     const service = find(r.form, "q_service");
@@ -185,7 +184,7 @@ describe("delete_question", () => {
   });
 
   test("refuses an unknown question", () => {
-    refused(car, { type: "delete_question", questionId: "q_nope" });
+    refused(car, { type: "delete_item", id: "q_nope" });
   });
 });
 
@@ -215,7 +214,7 @@ describe("rename_id", () => {
         {
           id: "s_a",
           title: "A",
-          questions: [
+          items: [
             { id: "q_a", type: "text", title: "a" },
             { id: "q_a2", type: "text", title: "a2" },
             {
@@ -248,16 +247,16 @@ describe("rename_id", () => {
     const e = refused(car, { type: "rename_id", from: "q_fuel", to: "q_power" }, ctx);
     expect(e.message).toContain("published");
     const draft = ok(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: { id: "q_new", type: "text", title: "n" },
+      item: { id: "q_new", type: "text", title: "n" },
     }).form;
     ok(draft, { type: "rename_id", from: "q_new", to: "q_newer" }, ctx);
     refused(draft, { type: "rename_id", from: "q_fuel", to: "q_power" }, ctx);
   });
 });
 
-describe("rename_option_value", () => {
+describe("rename_id", () => {
   const f = load({
     schemaVersion: 1,
     title: "T",
@@ -265,7 +264,7 @@ describe("rename_option_value", () => {
       {
         id: "s_a",
         title: "A",
-        questions: [
+        items: [
           {
             id: "q_pick",
             type: "multi_choice",
@@ -299,7 +298,7 @@ describe("rename_option_value", () => {
 
   test("rewrites only literals compared against that question", () => {
     const r = ok(f, {
-      type: "rename_option_value",
+      type: "rename_id",
       questionId: "q_pick",
       from: "red",
       to: "crimson",
@@ -315,7 +314,7 @@ describe("rename_option_value", () => {
 
   test("handles ==, !=, in-list and either operand order", () => {
     const r = ok(f, {
-      type: "rename_option_value",
+      type: "rename_id",
       questionId: "q_one",
       from: "red",
       to: "crimson",
@@ -327,7 +326,7 @@ describe("rename_option_value", () => {
 
   test("rewrites inside option show_if of other questions too", () => {
     const g = ok(car, {
-      type: "rename_option_value",
+      type: "rename_id",
       questionId: "q_fuel",
       from: "ev",
       to: "electric",
@@ -338,41 +337,38 @@ describe("rename_option_value", () => {
   });
 
   test("refusals: unknown question/option, no options, malformed, taken, published", () => {
-    refused(f, { type: "rename_option_value", questionId: "q_nope", from: "red", to: "x" });
-    refused(f, { type: "rename_option_value", questionId: "q_pick", from: "green", to: "x" });
-    refused(f, { type: "rename_option_value", questionId: "q_t", from: "red", to: "x" });
-    refused(f, { type: "rename_option_value", questionId: "q_pick", from: "red", to: "Not Valid" });
-    refused(f, { type: "rename_option_value", questionId: "q_pick", from: "red", to: "blue" });
-    refused(f, { type: "rename_option_value", questionId: "q_pick", from: "red", to: "red" });
+    refused(f, { type: "rename_id", questionId: "q_nope", from: "red", to: "x" });
+    refused(f, { type: "rename_id", questionId: "q_pick", from: "green", to: "x" });
+    refused(f, { type: "rename_id", questionId: "q_t", from: "red", to: "x" });
+    refused(f, { type: "rename_id", questionId: "q_pick", from: "red", to: "Not Valid" });
+    refused(f, { type: "rename_id", questionId: "q_pick", from: "red", to: "blue" });
+    refused(f, { type: "rename_id", questionId: "q_pick", from: "red", to: "red" });
     const ctx = { publishedIds: publishedIdsOf([f]) };
     expect(
-      refused(
-        f,
-        { type: "rename_option_value", questionId: "q_pick", from: "red", to: "crimson" },
-        ctx,
-      ).message,
+      refused(f, { type: "rename_id", questionId: "q_pick", from: "red", to: "crimson" }, ctx)
+        .message,
     ).toContain("published");
     // another question's published option does not block this one
     const v2 = ok(f, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_a",
-      question: {
+      item: {
         id: "q_new",
         type: "dropdown",
         title: "n",
         options: [{ value: "red", label: "R" }],
       },
     }).form;
-    ok(v2, { type: "rename_option_value", questionId: "q_new", from: "red", to: "crimson" }, ctx);
+    ok(v2, { type: "rename_id", questionId: "q_new", from: "red", to: "crimson" }, ctx);
   });
 });
 
 describe("publishedIdsOf", () => {
   test("unions questions and options across versions", () => {
     const v2 = ok(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: {
+      item: {
         id: "q_new",
         type: "dropdown",
         title: "n",
@@ -392,21 +388,21 @@ describe("set_condition", () => {
   test("sets, replaces and clears show_if / required_if", () => {
     const set = ok(car, {
       type: "set_condition",
-      questionId: "q_comment",
+      id: "q_comment",
       field: "show_if",
       condition: "q_rating >= 3",
     });
     expect(find(set.form, "q_comment").show_if).toBe("q_rating >= 3");
     const req = ok(car, {
       type: "set_condition",
-      questionId: "q_comment",
+      id: "q_comment",
       field: "required_if",
       condition: "q_rating == 1",
     });
     expect(find(req.form, "q_comment").required_if).toBe("q_rating == 1");
     const cleared = ok(car, {
       type: "set_condition",
-      questionId: "q_comment",
+      id: "q_comment",
       field: "show_if",
       condition: null,
     });
@@ -416,7 +412,7 @@ describe("set_condition", () => {
   test("targets an option's show_if", () => {
     const r = ok(car, {
       type: "set_condition",
-      questionId: "q_service",
+      id: "q_service",
       optionValue: "tyre_rotation",
       field: "show_if",
       condition: "has(q_fuel)",
@@ -425,7 +421,7 @@ describe("set_condition", () => {
     expect("options" in service && service.options[2]!.show_if).toBe("has(q_fuel)");
     const cleared = ok(car, {
       type: "set_condition",
-      questionId: "q_service",
+      id: "q_service",
       optionValue: "oil_change",
       field: "show_if",
       condition: null,
@@ -438,7 +434,7 @@ describe("set_condition", () => {
     expect(
       refused(car, {
         type: "set_condition",
-        questionId: "q_comment",
+        id: "q_comment",
         field: "show_if",
         condition: "q_rating <=",
       }).message,
@@ -446,34 +442,34 @@ describe("set_condition", () => {
     expect(
       refused(car, {
         type: "set_condition",
-        questionId: "q_comment",
+        id: "q_comment",
         field: "show_if",
         condition: "q_ghost == 1",
       }).message,
     ).toContain("q_ghost");
     refused(car, {
       type: "set_condition",
-      questionId: "q_nope",
+      id: "q_nope",
       field: "show_if",
       condition: "has(q_fuel)",
     });
     refused(car, {
       type: "set_condition",
-      questionId: "q_service",
+      id: "q_service",
       optionValue: "oil_change",
       field: "required_if",
       condition: "has(q_fuel)",
     });
     refused(car, {
       type: "set_condition",
-      questionId: "q_service",
+      id: "q_service",
       optionValue: "ghost",
       field: "show_if",
       condition: "has(q_fuel)",
     });
     refused(car, {
       type: "set_condition",
-      questionId: "q_comment",
+      id: "q_comment",
       optionValue: "x",
       field: "show_if",
       condition: "has(q_fuel)",
@@ -481,46 +477,223 @@ describe("set_condition", () => {
   });
 });
 
-describe("document operations", () => {
-  test("set_title", () => {
-    expect(ok(car, { type: "set_title", title: "New" }).form.title).toBe("New");
+describe("set_form", () => {
+  test("sets the title, language and layout; null removes", () => {
+    let f = ok(car, { type: "set_form", title: "New", language: "en", layout: "paged" }).form;
+    expect([f.title, f.language, f.layout]).toEqual(["New", "en", "paged"]);
+    f = ok(f, { type: "set_form", language: null }).form;
+    expect(f.layout).toBe("paged");
+    expect("language" in f).toBe(false);
   });
 
-  test("set_theme merges over the existing theme, starting from defaults", () => {
-    const first = ok(car, { type: "set_theme", theme: { brandColor: "#ff0000" } });
+  test("theme merges over the existing theme, starting from defaults", () => {
+    const first = ok(car, { type: "set_form", theme: { brandColor: "#ff0000" } });
     expect(first.form.theme).toEqual({
       brandColor: "#ff0000",
       textColor: "#1c1c1e",
       roundness: "medium",
       background: "#ffffff",
     });
-    const second = ok(first.form, { type: "set_theme", theme: { roundness: "none" } });
+    const second = ok(first.form, { type: "set_form", theme: { roundness: "none" } });
     expect(second.form.theme?.brandColor).toBe("#ff0000");
     expect(second.form.theme?.roundness).toBe("none");
+    expect(ok(second.form, { type: "set_form", theme: null }).form.theme).toBeUndefined();
   });
 
-  test("set_logo, set_welcome, set_ending set and clear", () => {
-    let f = ok(car, { type: "set_logo", fileId: "file_logo01" }).form;
-    expect(f.logo).toEqual({ fileId: "file_logo01" });
-    f = ok(f, { type: "set_logo", fileId: null }).form;
+  test("logo, cover, welcome and ending set and clear", () => {
+    let f = ok(car, { type: "set_form", logo: { image: "img_logo", size: "large" } }).form;
+    expect(f.logo).toEqual({ image: "img_logo", size: "large" });
+    f = ok(f, { type: "set_form", logo: null }).form;
     expect(f.logo).toBeUndefined();
 
-    f = ok(f, { type: "set_welcome", welcome: { title: "Hi", buttonLabel: "Go" } }).form;
+    f = ok(f, { type: "set_form", cover: { image: "img_cover", alt: "Shop" } }).form;
+    expect(f.cover?.alt).toBe("Shop");
+
+    f = ok(f, { type: "set_form", welcome: { title: "Hi", buttonLabel: "Go" } }).form;
     expect(f.welcome).toEqual({ title: "Hi", buttonLabel: "Go" });
-    f = ok(f, { type: "set_welcome", welcome: null }).form;
+    f = ok(f, { type: "set_form", welcome: null }).form;
     expect("welcome" in f).toBe(false);
 
-    f = ok(f, { type: "set_ending", ending: { title: "Bye", body: "Thanks" } }).form;
+    f = ok(f, { type: "set_form", ending: { title: "Bye", body: "Thanks" } }).form;
     expect(f.ending).toEqual({ title: "Bye", body: "Thanks" });
-    f = ok(f, { type: "set_ending", ending: null }).form;
+    f = ok(f, { type: "set_form", ending: null }).form;
     expect("ending" in f).toBe(false);
   });
 
-  test("the Operation schema rejects malformed document operations", () => {
+  test("the Operation schema rejects malformed set_form and removed operations", () => {
     const parse = (op: unknown) => Operation.safeParse(op).success;
-    expect(parse({ type: "set_theme", theme: { brandColor: "red" } })).toBe(false);
-    expect(parse({ type: "set_logo", fileId: "x" })).toBe(false);
-    expect(parse({ type: "set_title", title: "" })).toBe(false);
-    expect(parse({ type: "delete_question", questionId: "q_a", force: true })).toBe(true);
+    expect(parse({ type: "set_form", theme: { brandColor: "red" } })).toBe(false);
+    expect(parse({ type: "set_form", title: "" })).toBe(false);
+    expect(parse({ type: "set_title", title: "x" })).toBe(false);
+    expect(parse({ type: "delete_item", id: "q_a", force: true })).toBe(true);
+  });
+});
+
+describe("set_validations", () => {
+  test("stores rules on a question and null removes them", () => {
+    const rules = [{ rule: "value > 0", message: "Positive please" }];
+    const set = ok(car, { type: "set_validations", questionId: "q_comment", validations: rules });
+    expect(find(set.form, "q_comment").validations).toEqual(rules);
+    const cleared = ok(set.form, {
+      type: "set_validations",
+      questionId: "q_comment",
+      validations: null,
+    });
+    expect(find(cleared.form, "q_comment").validations).toBeUndefined();
+    refused(car, { type: "set_validations", questionId: "q_nope", validations: rules });
+  });
+});
+
+describe("items and sections", () => {
+  const text = (id: string) => ({ id, type: "text" as const, title: id });
+
+  test("groups, text blocks, images and rows can be added, moved and deleted", () => {
+    let f = ok(car, {
+      type: "add_item",
+      parentId: "s_vehicle",
+      item: { type: "group", id: "g_extra", title: "Extra", items: [] },
+    }).form;
+    f = ok(f, { type: "add_item", parentId: "g_extra", item: text("q_in_group") }).form;
+    f = ok(f, {
+      type: "add_item",
+      parentId: "g_extra",
+      item: { type: "row", id: "r_pair", columns: [[], []] },
+    }).form;
+    f = ok(f, { type: "add_item", parentId: "r_pair", column: 1, item: text("q_cell") }).form;
+    expect(ids(f)).toContain("q_cell");
+    f = ok(f, { type: "move_item", id: "q_cell", newParentId: "r_pair", column: 0 }).form;
+    const row = f.sections[0]!.items.find((i) => i.id === "g_extra");
+    expect(JSON.stringify(row)).toContain('"columns":[[{"id":"q_cell"');
+    f = ok(f, { type: "delete_item", id: "g_extra" }).form;
+    expect(ids(f)).not.toContain("q_in_group");
+  });
+
+  test("a row cell is never a group or a row, and a question only holds questions", () => {
+    const withRow = ok(car, {
+      type: "add_item",
+      parentId: "s_vehicle",
+      item: { type: "row", id: "r_a", columns: [[], []] },
+    }).form;
+    refused(withRow, {
+      type: "add_item",
+      parentId: "r_a",
+      column: 0,
+      item: { type: "group", id: "g_x", title: "x", items: [] },
+    });
+    refused(car, {
+      type: "add_item",
+      parentId: "q_fuel",
+      item: { type: "text_block", id: "t_x", body: "x" },
+    });
+    refused(withRow, { type: "add_item", parentId: "r_a", item: text("q_no_column") });
+  });
+
+  test("groups nest at most 5 deep", () => {
+    let f = car;
+    let parent = "s_vehicle";
+    for (let n = 1; n <= 5; n++) {
+      f = ok(f, {
+        type: "add_item",
+        parentId: parent,
+        item: { type: "group", id: `g_${n}`, title: "g", items: [] },
+      }).form;
+      parent = `g_${n}`;
+    }
+    refused(f, {
+      type: "add_item",
+      parentId: "g_5",
+      item: { type: "group", id: "g_6", title: "g", items: [] },
+    });
+  });
+
+  test("sections are added, reordered, updated, renamed and deleted like items", () => {
+    let f = ok(car, {
+      type: "add_item",
+      item: { id: "s_extra", title: "Extra", items: [text("q_extra")] },
+      index: 0,
+    }).form;
+    expect(f.sections.map((s) => s.id)).toEqual(["s_extra", "s_vehicle", "s_feedback"]);
+    f = ok(f, { type: "move_item", id: "s_extra" }).form;
+    expect(f.sections.at(-1)!.id).toBe("s_extra");
+    f = ok(f, { type: "update_item", id: "s_extra", patch: { title: "More" } }).form;
+    expect(f.sections.at(-1)!.title).toBe("More");
+    f = ok(f, {
+      type: "set_condition",
+      id: "s_extra",
+      field: "show_if",
+      condition: "has(q_fuel)",
+    }).form;
+    f = ok(f, { type: "rename_id", from: "q_fuel", to: "q_engine" }).form;
+    expect(f.sections.at(-1)!.show_if).toBe("has(q_engine)");
+    f = ok(f, { type: "rename_id", from: "s_extra", to: "s_more" }).form;
+    expect(f.sections.at(-1)!.id).toBe("s_more");
+    refused(f, {
+      type: "add_item",
+      parentId: "s_vehicle",
+      item: { id: "s_in", title: "x", items: [] },
+    });
+    f = ok(f, { type: "delete_item", id: "s_more" }).form;
+    expect(f.sections).toHaveLength(2);
+  });
+
+  test("deleting a question read by a section Condition needs force", () => {
+    const gated = ok(car, {
+      type: "set_condition",
+      id: "s_feedback",
+      field: "show_if",
+      condition: "has(q_fuel)",
+    }).form;
+    refused(gated, { type: "delete_item", id: "q_fuel" });
+    const forced = ok(gated, { type: "delete_item", id: "q_fuel", force: true });
+    expect(forced.form.sections[1]!.show_if).toBeUndefined();
+  });
+
+  test("a group cannot change type into a question", () => {
+    const f = ok(car, {
+      type: "add_item",
+      parentId: "s_vehicle",
+      item: { type: "group", id: "g_a", title: "A", items: [] },
+    }).form;
+    refused(f, { type: "update_item", id: "g_a", patch: { type: "text" } });
+  });
+});
+
+describe("applyOperations", () => {
+  const add = (id: string) =>
+    ({
+      type: "add_item",
+      parentId: "s_vehicle",
+      item: { id, type: "text", title: id },
+    }) as const;
+
+  test("applies every operation in order and returns one Form", () => {
+    const r = applyOperations(car, [
+      add("q_one"),
+      { type: "set_condition", id: "q_one", field: "show_if", condition: "has(q_fuel)" },
+      { type: "rename_id", from: "q_one", to: "q_first" },
+    ]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(find(r.form, "q_first").show_if).toBe("has(q_fuel)");
+  });
+
+  test("is atomic: the failing index is reported and nothing is applied", () => {
+    const before = structuredClone(car);
+    const r = applyOperations(car, [add("q_one"), add("q_two"), add("q_fuel"), add("q_three")]);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.index).toBe(2);
+    expect(r.error.message).toContain("q_fuel");
+    expect(car).toEqual(before);
+  });
+
+  test("honours published ids across the batch", () => {
+    const ctx = { publishedIds: publishedIdsOf([car]) };
+    const r = applyOperations(
+      car,
+      [add("q_one"), { type: "rename_id", from: "q_fuel", to: "q_x" }],
+      ctx,
+    );
+    expect(!r.ok && r.index).toBe(1);
   });
 });

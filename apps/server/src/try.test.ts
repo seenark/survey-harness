@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { createApp } from "./app";
+import { mcpClient } from "./mcp/test-client";
 import { getDraftStatus } from "./domain/status";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
@@ -13,10 +12,6 @@ const app = createApp({ db, auth, storage, baseUrl });
 
 beforeEach(() => resetDb(db));
 
-type Tool = { content: { type: string; text?: string }[]; isError?: boolean };
-const payload = (result: unknown) =>
-  JSON.parse((result as Tool).content[0]!.text!) as Record<string, any>;
-
 async function user(name: string, email: string) {
   const signedIn = await createSignedInUser(auth, { name, email });
   const { accessToken } = await issueMcpAccessToken(app, db, {
@@ -24,27 +19,20 @@ async function user(name: string, email: string) {
     clientName: `${name}'s AI`,
     baseUrl,
   });
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      fetch: (input, init) =>
-        Promise.resolve(app.handle(new Request(input instanceof URL ? input.href : input, init))),
-      requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
-    }),
-  );
-  const created = payload(
-    await client.callTool({ name: "create_form", arguments: { title: `${name}'s form` } }),
-  );
-  const formId = created.formId as string;
-  const added = await client.callTool({
-    name: "add_question",
-    arguments: {
-      formId,
-      parentId: "s_main",
-      question: { id: "q_name", type: "text", title: "Name", required: true },
-    },
+  const client = mcpClient(app, baseUrl, accessToken);
+  const created = await client.call("create_form", { title: `${name}'s form` });
+  const formId = created.data.formId as string;
+  const added = await client.call("edit_form", {
+    formId,
+    ops: [
+      {
+        type: "add_item",
+        parentId: "s_main",
+        item: { id: "q_name", type: "text", title: "Name", required: true },
+      },
+    ],
   });
-  expect((added as Tool).isError).toBeFalsy();
+  expect(added.isError).toBe(false);
   return { ...signedIn, client, formId };
 }
 
@@ -113,10 +101,10 @@ describe("save as test", () => {
     const status = await getDraftStatus(db, a.formId);
     expect(status!.tests.results.map((r) => [r.name, r.passed])).toEqual([["name is asked", true]]);
 
-    const run = payload(
-      await a.client.callTool({ name: "run_tests", arguments: { formId: a.formId } }),
-    );
-    expect(JSON.stringify(run)).toContain("name is asked");
+    const run = (await a.client.call("manage_tests", { formId: a.formId })).data;
+    expect(run.tests).toMatchObject({ passing: 1, total: 1 });
+    const listed = (await a.client.call("get_form", { formId: a.formId, include: ["tests"] })).data;
+    expect(listed.tests.map((t: any) => t.name)).toEqual(["name is asked"]);
 
     const activity = (await (await api(`/api/forms/${a.formId}/activity`, a.cookie)).json()) as any;
     expect(activity.entries.map((e: any) => e.message)).toContain(

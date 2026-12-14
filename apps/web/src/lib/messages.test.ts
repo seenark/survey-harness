@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ISSUE_CODES, parseForm, type Form } from "@survey-harness/engine";
+import { ISSUE_CODES, parseForm, type Form } from "@coforms/engine";
 import { readFileSync } from "node:fs";
 
 import {
@@ -12,6 +12,9 @@ import {
   formatCondition,
   formatOperation,
   formatIssue,
+  NO_WORKSPACE_CODE,
+  NO_WORKSPACE_MCP_MESSAGE,
+  NO_WORKSPACE_MESSAGE,
 } from "./messages";
 
 const THAI = /[฀-๿]/;
@@ -47,12 +50,20 @@ describe("catalogue coverage", () => {
   });
 });
 
+describe("account errors", () => {
+  test("the no-workspace code has Thai text for the admin shell and for MCP consent", () => {
+    expect(NO_WORKSPACE_CODE).toBe("no_workspace");
+    expect(NO_WORKSPACE_MESSAGE).toMatch(THAI);
+    expect(NO_WORKSPACE_MCP_MESSAGE).toMatch(THAI);
+  });
+});
+
 describe("question titles", () => {
   const titles = new Map([["q_a", "ให้คะแนนบริการ"]]);
-  const add = { type: "add_question", ids: ["q_a"] };
+  const add = { type: "add_item", ids: ["q_a"] };
   test("uses the title when known, the id otherwise", () => {
     expect(formatOperation(add, titles)).toBe("เพิ่มคำถาม “ให้คะแนนบริการ”");
-    expect(formatOperation({ type: "add_question", ids: ["q_gone"] }, titles)).toBe("เพิ่มข้อ q_gone");
+    expect(formatOperation({ type: "add_item", ids: ["q_gone"] }, titles)).toBe("เพิ่มข้อ q_gone");
     expect(formatOperation(add)).toBe("เพิ่มข้อ q_a");
   });
   test("activity falls back the same way", () => {
@@ -69,7 +80,7 @@ const parsed = parseForm({
     {
       id: "s_a",
       title: "A",
-      questions: [
+      items: [
         {
           id: "q_fuel",
           type: "single_choice",

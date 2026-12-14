@@ -1,6 +1,5 @@
-import { issuerOf, mcpResourceOf, type Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { issuerOf, mcpResourceOf, type Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { APIError, isAPIError } from "better-auth/api";
 import { requestToResourceInput, verifyAccessTokenRequest } from "better-auth/oauth2";
@@ -9,7 +8,7 @@ import { publishClientUsed } from "../events";
 import type { Principal } from "./context";
 
 export type McpAuthResult =
-  | { ok: true; token: string; principal: Principal }
+  | { ok: true; token: string; principal: Principal; scopes: string[] }
   | { ok: false; response: Response };
 
 const jwksCacheKey = {};
@@ -26,6 +25,24 @@ export async function authenticateMcpRequest(
   const { db, auth, baseUrl } = deps;
   const env = { BETTER_AUTH_URL: baseUrl };
   const resource = mcpResourceOf(env);
+  // DPoP is not supported: tokens are plain bearer tokens, so the DPoP scheme is refused outright.
+  if (/^DPoP\s/i.test(request.headers.get("authorization") ?? "")) {
+    return {
+      ok: false,
+      response: Response.json(
+        {
+          error: "invalid_token",
+          error_description: "The DPoP scheme is not supported; use Bearer",
+        },
+        {
+          status: 401,
+          headers: {
+            "www-authenticate": `Bearer error="invalid_token", resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`,
+          },
+        },
+      ),
+    };
+  }
   try {
     const payload = await verifyAccessTokenRequest(requestToResourceInput(request), {
       verifyOptions: {
@@ -47,26 +64,40 @@ export async function authenticateMcpRequest(
       });
     }
     const clientId = payload.azp as string;
-    // One indexed lookup doubles as the revocation check: the user must still have a consent or a
-    // live refresh token for this client, so revoking takes effect on already-issued JWTs.
+    // Revocation check: the user must still hold a consent or live refresh token for this client,
+    // and the token must not predate that grant (revoking deletes the grant, so a re-consent is a
+    // new row) nor exceed its scopes. Otherwise an old token would revive when the user re-consents.
+    const tokenScopes = typeof payload.scope === "string" ? payload.scope.split(" ") : [];
+    const issuedAt = typeof payload.iat === "number" ? payload.iat : 0;
+    const within = (granted: string[]) => tokenScopes.every((sc) => granted.includes(sc));
     const [workspace, client] = await Promise.all([
-      getOrCreateWorkspace(db, user.id),
+      db.workspace.findUnique({ where: { ownerId: user.id } }),
       db.oauthClient.findFirst({
-        where: {
-          clientId,
-          OR: [
-            { oauthconsents: { some: { userId: user.id } } },
-            {
-              oauthrefreshtokens: {
-                some: { userId: user.id, revoked: null, expiresAt: { gt: new Date() } },
-              },
-            },
-          ],
+        where: { clientId },
+        select: {
+          name: true,
+          oauthconsents: { where: { userId: user.id }, select: { scopes: true, createdAt: true } },
+          oauthrefreshtokens: {
+            where: { userId: user.id, revoked: null, expiresAt: { gt: new Date() } },
+            select: { scopes: true },
+          },
         },
-        select: { name: true },
       }),
     ]);
-    if (!client) {
+    if (!workspace) {
+      throw new APIError("FORBIDDEN", {
+        error: "access_denied",
+        error_description: "This account cannot build Forms yet",
+      });
+    }
+    const granted =
+      client !== null &&
+      (client.oauthconsents.some(
+        // JWT iat has second precision, so compare against the consent's second.
+        (c) => within(c.scopes) && issuedAt >= Math.floor(c.createdAt.getTime() / 1000),
+      ) ||
+        client.oauthrefreshtokens.some((r) => within(r.scopes)));
+    if (!client || !granted) {
       throw new APIError("UNAUTHORIZED", {
         error: "invalid_token",
         error_description: "access for this client was revoked",
@@ -76,6 +107,7 @@ export async function authenticateMcpRequest(
     return {
       ok: true,
       token: request.headers.get("authorization")!.replace(/^Bearer\s+/i, ""),
+      scopes: tokenScopes,
       principal: {
         userId: user.id,
         workspaceId: workspace.id,

@@ -81,8 +81,8 @@ describe("simulate: car service fixture", () => {
 });
 
 describe("simulate: semantics", () => {
-  const form = (questions: unknown[]) =>
-    load({ schemaVersion: 1, title: "T", sections: [{ id: "s_a", title: "A", questions }] });
+  const form = (items: unknown[]) =>
+    load({ schemaVersion: 1, title: "T", sections: [{ id: "s_a", title: "A", items }] });
   const t = (id: string, extra: object = {}) => ({ id, type: "text", title: id, ...extra });
 
   test("a hidden question's answer is unset for later conditions", () => {

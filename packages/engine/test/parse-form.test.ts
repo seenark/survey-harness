@@ -3,10 +3,10 @@ import { answerKind, parseForm } from "../src/index";
 import { carServiceForm } from "./fixtures/car-service";
 
 const text = (id: string, extra: object = {}) => ({ id, type: "text", title: id, ...extra });
-const wrap = (...questions: unknown[]) => ({
+const wrap = (...items: unknown[]) => ({
   schemaVersion: 1,
   title: "T",
-  sections: [{ id: "s_a", title: "A", questions }],
+  sections: [{ id: "s_a", title: "A", items }],
 });
 
 describe("parseForm", () => {
@@ -26,11 +26,11 @@ describe("parseForm", () => {
     const r = parseForm(wrap(text("q_ok"), text("Q_Bad")));
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const e = r.errors.find((e) => e.path === "sections[0].questions[1].id");
+      const e = r.errors.find((e) => e.path === "sections[0].items[1].id");
       expect(e).toBeDefined();
       expect(e?.message).toContain("q_");
     }
-    const s = parseForm({ ...wrap(), sections: [{ id: "x_a", title: "A", questions: [] }] });
+    const s = parseForm({ ...wrap(), sections: [{ id: "x_a", title: "A", items: [] }] });
     expect(s.ok).toBe(false);
   });
 
@@ -38,7 +38,7 @@ describe("parseForm", () => {
     const r = parseForm(wrap({ id: "q_a", type: "hologram", title: "x" }));
     expect(r.ok).toBe(false);
     if (!r.ok) {
-      const e = r.errors.find((e) => e.path.startsWith("sections[0].questions[0]"));
+      const e = r.errors.find((e) => e.path.startsWith("sections[0].items[0]"));
       expect(e?.message).toContain("single_choice");
     }
   });
@@ -67,7 +67,7 @@ describe("parseForm", () => {
   test("rejects invalid nested children with the nested path", () => {
     const r = parseForm(wrap(text("q_a", { children: [text("bad")] })));
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors[0]?.path).toBe("sections[0].questions[0].children[0].id");
+    if (!r.ok) expect(r.errors[0]?.path).toBe("sections[0].items[0].children[0].id");
   });
 
   test("rejects duplicate question ids, including across nesting and sections", () => {
@@ -77,8 +77,8 @@ describe("parseForm", () => {
     const two = parseForm({
       ...wrap(text("q_a")),
       sections: [
-        { id: "s_a", title: "A", questions: [text("q_a")] },
-        { id: "s_b", title: "B", questions: [text("q_a")] },
+        { id: "s_a", title: "A", items: [text("q_a")] },
+        { id: "s_b", title: "B", items: [text("q_a")] },
       ],
     });
     expect(two.ok).toBe(false);
@@ -88,8 +88,8 @@ describe("parseForm", () => {
     const sec = parseForm({
       ...wrap(),
       sections: [
-        { id: "s_a", title: "A", questions: [] },
-        { id: "s_a", title: "B", questions: [] },
+        { id: "s_a", title: "A", items: [] },
+        { id: "s_a", title: "B", items: [] },
       ],
     });
     expect(sec.ok).toBe(false);

@@ -109,19 +109,19 @@ export function SignaturePad({
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={{ height: HEIGHT, touchAction: "none" }}
-        className="block w-full cursor-crosshair rounded-[var(--sh-radius)] border border-dashed border-[color:var(--sh-border)] bg-white text-black aria-invalid:border-[color:var(--sh-error)]"
+        className="block w-full cursor-crosshair rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] bg-white text-black aria-invalid:border-[color:var(--co-error)]"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={end}
         onPointerCancel={end}
       />
-      <div className="mt-2 flex items-center justify-between text-sm text-[color:var(--sh-muted)]">
+      <div className="mt-2 flex items-center justify-between text-sm text-[color:var(--co-muted)]">
         <span>{hasFileRef ? "บันทึกลายเซ็นแล้ว" : value ? "ลงชื่อแล้ว" : "ลงชื่อด้านบน"}</span>
         <button
           type="button"
           onClick={clear}
           disabled={value === undefined}
-          className="inline-flex min-h-11 items-center rounded-[var(--sh-radius)] px-3 underline underline-offset-4 disabled:opacity-40"
+          className="inline-flex min-h-11 items-center rounded-[var(--co-radius)] px-3 underline underline-offset-4 disabled:opacity-40"
         >
           ล้าง
         </button>

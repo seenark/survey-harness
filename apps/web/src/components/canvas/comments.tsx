@@ -1,6 +1,6 @@
-import { Button } from "@survey-harness/ui/components/button";
-import { Sheet } from "@survey-harness/ui/components/sheet";
-import { Textarea } from "@survey-harness/ui/components/textarea";
+import { Button } from "@coforms/ui/components/button";
+import { Sheet } from "@coforms/ui/components/sheet";
+import { Textarea } from "@coforms/ui/components/textarea";
 import { CheckIcon, PlayIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 

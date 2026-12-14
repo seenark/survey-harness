@@ -1,4 +1,4 @@
-import type { Database } from "@survey-harness/db";
+import type { Database } from "@coforms/db";
 
 import type { Storage } from "../storage";
 

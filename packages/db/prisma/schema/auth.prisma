@@ -9,6 +9,8 @@ model User {
   sessions      Session[]
   accounts      Account[]
   workspace     Workspace?
+  responses        Response[]
+  partialResponses PartialResponse[]
 
   oauthclients       OauthClient[]
   oauthrefreshtokens OauthRefreshToken[]

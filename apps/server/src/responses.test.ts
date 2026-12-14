@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 import ExcelJS from "exceljs";
 
 import { createApp } from "./app";
-import { applyDraftOperation, createForm } from "./domain/forms";
+import { applyDraftOperations, createForm } from "./domain/forms";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, resetDb } from "./test-support";
@@ -18,16 +18,16 @@ async function setup(email = "a@example.com") {
   const workspace = await getOrCreateWorkspace(db, signedIn.user.id);
   const form = await createForm(db, { workspaceId: workspace.id, title: "Survey" });
   const op = async (op: Record<string, unknown>) => {
-    const r = await applyDraftOperation(db, {
+    const r = await applyDraftOperations(db, {
       workspaceId: workspace.id,
       formId: form.id,
-      op: op as never,
+      ops: [op as never],
       actor: { kind: "admin", label: "test" },
     });
     expect(r.ok).toBe(true);
   };
   const add = (question: Record<string, unknown>) =>
-    op({ type: "add_question", parentId: "s_main", question });
+    op({ type: "add_item", parentId: "s_main", item: question });
   const req = (path: string, cookie: string | null = signedIn.cookie, init?: RequestInit) =>
     app.handle(
       new Request(`${baseUrl}${path}`, {
@@ -146,10 +146,10 @@ async function twoVersions() {
   });
 
   // v2: delete q_old, relabel red, retitle q_name in Thai, add q_new.
-  await s.op({ type: "delete_question", questionId: "q_old" });
+  await s.op({ type: "delete_item", id: "q_old" });
   await s.op({
-    type: "update_question",
-    questionId: "q_color",
+    type: "update_item",
+    id: "q_color",
     patch: {
       options: [
         { value: "red", label: "Crimson" },
@@ -157,7 +157,7 @@ async function twoVersions() {
       ],
     },
   });
-  await s.op({ type: "update_question", questionId: "q_name", patch: { title: "ชื่อ" } });
+  await s.op({ type: "update_item", id: "q_name", patch: { title: "ชื่อ" } });
   await s.add({ id: "q_new", type: "text", title: "New question" });
   await s.publish();
   const r2 = await submitResponse(db, {
@@ -391,7 +391,7 @@ describe("responses table", () => {
       liveVersion: null,
       draftDiffers: true,
       responseCount: 0,
-      latestActivity: { kind: "add_question", message: "added q_name" },
+      latestActivity: { kind: "add_item", message: "added q_name" },
     });
 
     await s.publish();

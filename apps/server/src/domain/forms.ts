@@ -1,13 +1,15 @@
 import {
   parseForm,
-  applyOperation,
+  applyOperations,
   publishedIdsOf,
   validate,
+  walkItems,
   type Form,
+  type FormImage,
   type Issue,
   type Operation,
-} from "@survey-harness/engine";
-import type { Database } from "@survey-harness/db";
+} from "@coforms/engine";
+import type { Database } from "@coforms/db";
 
 import { publish, publishWorkspace } from "../events";
 import { toActivity, type ActivityParams } from "./activity";
@@ -39,7 +41,7 @@ function emptyForm(title: string): Form {
   return {
     schemaVersion: 1,
     title,
-    sections: [{ id: "s_main", title: "Main", questions: [] }],
+    sections: [{ id: "s_main", title: "Main", items: [] }],
   };
 }
 
@@ -139,10 +141,19 @@ export type ApplyResult =
       notes: string[];
     }
   | { ok: false; kind: "not_found" }
-  | { ok: false; kind: "operation"; message: string; suggested_fix: string };
+  | {
+      ok: false;
+      kind: "operation";
+      /** Position in `ops` of the operation that was refused. Nothing was applied. */
+      index: number;
+      message: string;
+      suggested_fix: string;
+      /** Set when `removeImages` named an image that is still in use; `items` are the ids that use it. */
+      inUse?: { imageId: string; items: string[] };
+    };
 
-const optionPath = (op: { questionId: string; optionValue?: string }) =>
-  op.optionValue ? `${op.questionId}.options[${op.optionValue}]` : op.questionId;
+const optionPath = (op: { id: string; optionValue?: string }) =>
+  op.optionValue ? `${op.id}.options[${op.optionValue}]` : op.id;
 
 /** What an Operation touched: stored on the Revision (`ids`, `detail`) and, as `detail`, on its activity entry. */
 function describeOperation(op: Operation): Required<RevisionOperation> {
@@ -152,39 +163,52 @@ function describeOperation(op: Operation): Required<RevisionOperation> {
     detail,
   });
   switch (op.type) {
-    case "add_question":
-      return of([op.question.id], { questionId: op.question.id, parentId: op.parentId });
-    case "update_question":
-      return of([op.questionId], { questionId: op.questionId, fields: Object.keys(op.patch) });
-    case "move":
-      return of([op.questionId], {
-        questionId: op.questionId,
-        newParentId: op.newParentId,
+    case "add_item":
+      return of([op.item.id], {
+        id: op.item.id,
+        ...(op.parentId === undefined ? {} : { parentId: op.parentId }),
+      });
+    case "update_item":
+      return of([op.id], { id: op.id, fields: Object.keys(op.patch) });
+    case "move_item":
+      return of([op.id], {
+        id: op.id,
+        ...(op.newParentId === undefined ? {} : { newParentId: op.newParentId }),
         ...(op.index === undefined ? {} : { index: op.index }),
       });
-    case "delete_question":
-      return of([op.questionId], { questionId: op.questionId, force: Boolean(op.force) });
+    case "delete_item":
+      return of([op.id], { id: op.id, force: Boolean(op.force) });
     case "rename_id":
-      return of([op.to], { from: op.from, to: op.to });
-    case "rename_option_value":
-      return of([op.questionId], { questionId: op.questionId, from: op.from, to: op.to });
+      return op.questionId === undefined
+        ? of([op.to], { from: op.from, to: op.to })
+        : of([op.questionId], { questionId: op.questionId, from: op.from, to: op.to });
     case "set_condition":
-      return of([op.questionId], {
+      return of([op.id], {
+        id: op.id,
         field: op.field,
         path: optionPath(op),
         set: Boolean(op.condition),
       });
-    case "set_theme":
-      return of([], { fields: Object.keys(op.theme) });
-    case "set_logo":
-      return of([], { set: Boolean(op.fileId) });
-    case "set_welcome":
-      return of([], { set: Boolean(op.welcome) });
-    case "set_ending":
-      return of([], { set: Boolean(op.ending) });
-    case "set_title":
-      return of([], { title: op.title });
+    case "set_validations":
+      return of([op.questionId], { id: op.questionId, set: Boolean(op.validations?.length) });
+    case "set_form": {
+      const { type: _type, ...fields } = op;
+      return of([], { fields: Object.keys(fields) });
+    }
   }
+}
+
+/** Ids of everything in the Form that points at an image: `logo`, `cover`, image items and questions with option images. */
+export function imageUsers(form: Form, imageId: string): string[] {
+  const users: string[] = [];
+  if (form.logo?.image === imageId) users.push("logo");
+  if (form.cover?.image === imageId) users.push("cover");
+  walkItems(form, (item) => {
+    if (item.type === "image" && item.image === imageId) users.push(item.id);
+    else if ("options" in item && item.options.some((o) => o.image === imageId))
+      users.push(item.id);
+  });
+  return users;
 }
 
 const issueKey = (i: Issue) => `${i.code}\u0000${JSON.stringify(i.location)}\u0000${i.message}`;
@@ -200,17 +224,27 @@ function issueParams(issue: Issue): ActivityParams {
 }
 
 /**
- * Applies one engine Operation to the Draft. Draft, Revision and ActivityEntries are written in one
- * transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
+ * Applies engine Operations to the Draft as one unit: one Revision whose `operations` lists each of them,
+ * one activity entry (plus one per new issue) and one `draft_changed` event. If any operation is refused
+ * nothing is written and the failing index is returned. `images` are added to the Form's image library
+ * first (for ops that point at them); `removeImages` are dropped from it last, and refused with `inUse`
+ * while something still points at them. Library changes are recorded in the same Revision. Draft, Revision and ActivityEntries are written
+ * in one transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
  * Ids that a published Version already used cannot be renamed. Returns the validation issues of the
- * result and logs the error/warning issues this write introduced. Publishes `draft_changed` (and
- * `activity` per line) after the commit.
+ * result and logs the error/warning issues this write introduced.
  */
-export async function applyDraftOperation(
+export async function applyDraftOperations(
   db: Database,
-  input: { workspaceId: string; formId: string; op: Operation; actor: Actor },
+  input: {
+    workspaceId: string;
+    formId: string;
+    ops: readonly Operation[];
+    actor: Actor;
+    images?: readonly FormImage[];
+    removeImages?: readonly string[];
+  },
 ): Promise<ApplyResult> {
-  const { workspaceId, formId, op, actor } = input;
+  const { workspaceId, formId, ops, actor } = input;
   const lines: { kind: string; params: ActivityParams }[] = [];
   const result = await db.$transaction(async (tx): Promise<ApplyResult> => {
     const owned = await tx.form.findFirst({
@@ -224,33 +258,76 @@ export async function applyDraftOperation(
 
     const versions = await tx.version.findMany({ where: { formId }, select: { document: true } });
     const publishedIds = publishedIdsOf(versions.map((v) => loadDocument(v.document)));
-    const before = loadDocument(rows[0]!.document);
-    const applied = applyOperation(before, op, { publishedIds });
+    const stored = loadDocument(rows[0]!.document);
+    const before: Form = input.images?.length
+      ? { ...stored, images: [...(stored.images ?? []), ...input.images] }
+      : stored;
+    const applied = applyOperations(before, ops, { publishedIds });
     if (!applied.ok) {
-      return { ok: false, kind: "operation", ...applied.error };
+      return { ok: false, kind: "operation", index: applied.index, ...applied.error };
     }
+    for (const imageId of input.removeImages ?? []) {
+      if (!applied.form.images?.some((i) => i.id === imageId)) {
+        return {
+          ok: false,
+          kind: "operation",
+          index: 0,
+          message: `There is no image ${imageId} in the image library`,
+          suggested_fix: "List the images of the Form and use one of their ids",
+        };
+      }
+      const items = imageUsers(applied.form, imageId);
+      if (items.length > 0) {
+        return {
+          ok: false,
+          kind: "operation",
+          index: 0,
+          message: `Image ${imageId} is still used by ${items.join(", ")}`,
+          suggested_fix: "Remove the image from those items first, then remove it from the library",
+          inUse: { imageId, items },
+        };
+      }
+    }
+    const gone = new Set(input.removeImages);
+    const form: Form = gone.size
+      ? { ...applied.form, images: applied.form.images!.filter((i) => !gone.has(i.id)) }
+      : applied.form;
 
-    const issues = validate(applied.form);
+    const issues = validate(form);
     const known = new Set(validate(before).map(issueKey));
     const fresh = issues.filter((i) => i.severity !== "suggestion" && !known.has(issueKey(i)));
 
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
     const number = (last._max.number ?? 0) + 1;
-    const operation = describeOperation(op);
-    await tx.draft.update({ where: { formId }, data: { document: applied.form } });
+    const library = (type: string, ids: readonly string[]): Required<RevisionOperation>[] =>
+      ids.map((id) => ({ type, ids: [id], detail: { id } }));
+    const operations = [
+      ...library(
+        "add_image",
+        (input.images ?? []).map((i) => i.id),
+      ),
+      ...ops.map(describeOperation),
+      ...library("remove_image", input.removeImages ?? []),
+    ];
+    await tx.draft.update({ where: { formId }, data: { document: form } });
     const revision = await tx.revision.create({
       data: {
         formId,
         number,
-        document: applied.form,
+        document: form,
         authorKind: actor.kind,
         authorClientId: actor.kind === "ai" ? actor.clientId : null,
         authorLabel: actor.label,
-        operations: [operation],
+        operations,
       },
     });
     const entries = [
-      { kind: op.type, params: operation.detail },
+      operations.length === 1
+        ? { kind: operations[0]!.type, params: operations[0]!.detail }
+        : {
+            kind: "operations_applied",
+            params: { count: operations.length, ids: operations.flatMap((o) => o.ids) },
+          },
       ...fresh.map((issue) => ({ kind: issue.code, params: issueParams(issue) })),
     ];
     for (const entry of entries) {
@@ -259,7 +336,7 @@ export async function applyDraftOperation(
     }
     return {
       ok: true,
-      document: applied.form,
+      document: form,
       revision: number,
       issues,
       notes: applied.notes ?? [],

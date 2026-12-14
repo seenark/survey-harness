@@ -1,4 +1,4 @@
-import type { Form } from "@survey-harness/engine";
+import type { Form } from "@coforms/engine";
 
 export type FormActivity = {
   id: string;
@@ -39,3 +39,38 @@ export const fetchForms = async () => (await getJson<{ forms: FormSummary[] }>("
 
 export const fetchForm = (id: string) =>
   getJson<FormDetail>(`/api/forms/${encodeURIComponent(id)}`);
+
+/** Thrown by removeImage when the image is still used; `items` are the ids that use it (`logo`, `cover`, item ids). */
+export class ImageInUseError extends Error {
+  constructor(readonly items: string[]) {
+    super("image in use");
+  }
+}
+
+async function errorMessage(res: Response, fallback: string) {
+  return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? fallback;
+}
+
+/** Adds an image to the Form's image library (a Revision by the admin). */
+export async function uploadImage(formId: string, file: File): Promise<void> {
+  const body = new FormData();
+  body.set("file", file);
+  const res = await fetch(`/api/forms/${encodeURIComponent(formId)}/images`, {
+    method: "POST",
+    body,
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw new Error(await errorMessage(res, `อัปโหลดไม่สำเร็จ (${res.status})`));
+}
+
+export async function removeImage(formId: string, imageId: string): Promise<void> {
+  const res = await fetch(
+    `/api/forms/${encodeURIComponent(formId)}/images/${encodeURIComponent(imageId)}`,
+    { method: "DELETE", credentials: "same-origin" },
+  );
+  if (res.status === 409) {
+    const { items } = (await res.json()) as { items: string[] };
+    throw new ImageInUseError(items);
+  }
+  if (!res.ok) throw new Error(await errorMessage(res, `ลบรูปไม่สำเร็จ (${res.status})`));
+}

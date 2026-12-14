@@ -232,7 +232,7 @@ Features behave as they do today. The redesign may show data the system already 
 - Type is IBM Plex Sans Thai with IBM Plex Sans for Latin and IBM Plex Mono for IDs and Conditions, self-hosted through fontsource. Display sizes get tighter tracking and leading; body text stays near zero tracking.
 - Theme preference is light, dark or system, default system, set from the account menu.
 - The stack stays Tailwind v4, shadcn components in the shared UI package, and lucide icons. Components are restyled and extended in place; no second component library.
-- The wordmark is redrawn as type only. The name stays "Survey Harness".
+- The wordmark is redrawn as type only. The name stays "Survey Harness" (later renamed to coforms).
 
 ### Motion
 

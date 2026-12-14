@@ -1,5 +1,5 @@
 {
-  "name": "survey-harness",
+  "name": "coforms",
   "private": true,
   "license": "Elastic-2.0",
   "workspaces": {
@@ -37,10 +37,10 @@
     "hooks:setup": "vp config",
     "dev:web": "vp run --filter web dev",
     "dev:server": "vp run --filter server dev",
-    "db:push": "vp run --filter @survey-harness/db db:push",
-    "db:studio": "vp run --filter @survey-harness/db db:studio",
-    "db:generate": "vp run --filter @survey-harness/db db:generate",
-    "db:migrate": "vp run --filter @survey-harness/db db:migrate",
+    "db:push": "vp run --filter @coforms/db db:push",
+    "db:studio": "vp run --filter @coforms/db db:studio",
+    "db:generate": "vp run --filter @coforms/db db:generate",
+    "db:migrate": "vp run --filter @coforms/db db:migrate",
     "db:start": "docker compose up -d postgres",
     "db:watch": "docker compose up postgres",
     "db:stop": "docker compose stop postgres",
@@ -57,7 +57,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
     "rolldown": "1.3.4",
     "typescript": "catalog:",

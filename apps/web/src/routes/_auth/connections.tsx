@@ -1,5 +1,5 @@
-import { Button } from "@survey-harness/ui/components/button";
-import { Card, CardContent } from "@survey-harness/ui/components/card";
+import { Button } from "@coforms/ui/components/button";
+import { Card, CardContent } from "@coforms/ui/components/card";
 import { createFileRoute } from "@tanstack/react-router";
 import { BotIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";

@@ -1,40 +1,41 @@
-import type { Database } from "@survey-harness/db";
+import type { Database } from "@coforms/db";
 
 import { publish } from "../events";
 
 export type ActivityParams = Record<string, string | number | boolean | string[]>;
 
 const str = (v: unknown) => String(v ?? "");
+const list = (v: unknown) => (Array.isArray(v) ? v.join(", ") : str(v));
 
 /** English line for an activity entry; the web localises from kind + params, MCP shows this. */
 export function renderActivity(kind: string, p: Record<string, unknown>): string {
   switch (kind) {
     case "form_created":
       return `created form "${str(p.title)}"`;
-    case "add_question":
-      return `added ${str(p.questionId)}`;
-    case "update_question":
-      return `updated ${str(p.questionId)}`;
-    case "move":
-      return `moved ${str(p.questionId)}`;
-    case "delete_question":
-      return `deleted ${str(p.questionId)}`;
+    case "add_item":
+      return `added ${str(p.id)}`;
+    case "update_item":
+      return `updated ${str(p.id)}`;
+    case "move_item":
+      return `moved ${str(p.id)}`;
+    case "delete_item":
+      return `deleted ${str(p.id)}`;
     case "rename_id":
-      return `renamed ${str(p.from)} to ${str(p.to)}`;
-    case "rename_option_value":
-      return `renamed option ${str(p.questionId)}.${str(p.from)} to ${str(p.to)}`;
+      return p.questionId
+        ? `renamed option ${str(p.questionId)}.${str(p.from)} to ${str(p.to)}`
+        : `renamed ${str(p.from)} to ${str(p.to)}`;
     case "set_condition":
       return `${p.set ? "set" : "removed"} ${str(p.field)} of ${str(p.path)}`;
-    case "set_theme":
-      return "changed theme";
-    case "set_logo":
-      return p.set ? "set logo" : "removed logo";
-    case "set_welcome":
-      return p.set ? "set welcome card" : "removed welcome card";
-    case "set_ending":
-      return p.set ? "set ending card" : "removed ending card";
-    case "set_title":
-      return `set title to "${str(p.title)}"`;
+    case "set_validations":
+      return `${p.set ? "set" : "removed"} validation rules of ${str(p.id)}`;
+    case "set_form":
+      return `changed form settings (${list(p.fields)})`;
+    case "add_image":
+      return `added image ${str(p.id)} to the image library`;
+    case "remove_image":
+      return `removed image ${str(p.id)} from the image library`;
+    case "operations_applied":
+      return `applied ${str(p.count)} changes`;
     case "revert":
       return `reverted to revision ${str(p.toRevision)}`;
     case "test_added":

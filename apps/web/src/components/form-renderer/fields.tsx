@@ -1,7 +1,18 @@
-import type { Answers, AnswerValue, Question } from "@survey-harness/engine";
+import {
+  stripRichText,
+  type Answers,
+  type AnswerValue,
+  type Form,
+  type Question,
+} from "@coforms/engine";
+import { DatePicker } from "@coforms/ui/components/date-picker";
+import { Listbox } from "@coforms/ui/components/listbox";
 import * as React from "react";
 
+import { RichText } from "@/components/rich-text";
+
 import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
+import { formImageUrl } from "./images";
 import { SignaturePad } from "./signature-pad";
 
 /** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
@@ -24,14 +35,21 @@ export type FieldProps<Q extends Question = Question> = {
   removeFile?: RemoveFile;
   /** Design-time notes beside a choice option; absent for respondents. */
   optionExtras?: (option: Choice) => React.ReactNode;
+  /** The Form, for its image library and language. */
+  form?: Form;
+  /** Answers are shown, never edited (a Member reading what they sent). */
+  readOnly?: boolean;
 };
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-export const inputClass = `block min-h-12 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
-const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--sh-brand)] has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
-const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
-const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--sh-brand)] disabled:opacity-40 ${focusRing}`;
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
+const fieldSurface = `min-h-12 w-full rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--co-muted)] aria-invalid:border-[color:var(--co-error)] ${focusRing}`;
+export const inputClass = `block ${fieldSurface}`;
+/** Dropdown and date triggers are flex buttons: `block` would stack their icon under the text. */
+const pickerClass = `flex ${fieldSurface}`;
+const chipClass = `group/opt flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--co-brand)] has-[:checked]:border-[color:var(--co-brand)] has-[:checked]:bg-[var(--co-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)] has-[:disabled]:opacity-50`;
+const nativeControl = "size-5 shrink-0 accent-[var(--co-brand)]";
+const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--co-brand)] disabled:opacity-40 ${focusRing}`;
 
 const asString = (v: Answers[string]) => (typeof v === "string" ? v : "");
 const asNumber = (v: Answers[string]) => (typeof v === "number" ? v : undefined);
@@ -41,6 +59,40 @@ const asRecord = (v: Answers[string]): Record<string, string> =>
     ? { ...(v as Record<string, string>) }
     : {};
 
+const STRINGS = {
+  th: { search: "ค้นหา", empty: "ไม่พบตัวเลือก", choose: "เลือก...", today: "วันนี้", clear: "ล้าง" },
+  en: {
+    search: "Search",
+    empty: "No options found",
+    choose: "Choose...",
+    today: "Today",
+    clear: "Clear",
+  },
+} as const;
+const langOf = (form: Form | undefined) => (form?.language === "en" ? "en" : "th");
+
+function optionImage(form: Form | undefined, q: Question, value: string): string | undefined {
+  const id = "options" in q ? q.options.find((o) => o.value === value)?.image : undefined;
+  return form && id ? formImageUrl(form, id) : undefined;
+}
+
+/** Option label with its image (~48px) to the left; the label is inline rich text. */
+function OptionLabel({ form, q, option }: { form?: Form; q: Question; option: Choice }) {
+  const src = optionImage(form, q, option.value);
+  // One option with an image reserves the thumbnail column for all, so the labels line up.
+  const anyImage = "options" in q && q.options.some((o) => optionImage(form, q, o.value));
+  return (
+    <>
+      {src ? (
+        <img src={src} alt="" className="size-12 shrink-0 rounded object-cover" />
+      ) : anyImage ? (
+        <span aria-hidden className="size-12 shrink-0" />
+      ) : null}
+      <RichText md={option.label} mode="inline" />
+    </>
+  );
+}
+
 function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps) {
   const props = {
     id,
@@ -48,6 +100,7 @@ function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps)
     "aria-invalid": invalid || undefined,
     "aria-describedby": describedBy,
     className: inputClass,
+    placeholder: "placeholder" in q ? q.placeholder : undefined,
   };
   const set = (s: string) => onChange(s === "" ? undefined : s);
   if (q.type === "long_text") {
@@ -63,9 +116,10 @@ function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps)
   const kind = {
     email: { type: "email", autoComplete: "email", inputMode: "email" },
     phone: { type: "tel", autoComplete: "tel", inputMode: "tel" },
+    url: { type: "url", autoComplete: "url", inputMode: "url" },
     text: { type: "text" },
   } as const;
-  const k = kind[q.type as "email" | "phone" | "text"];
+  const k = kind[q.type as "email" | "phone" | "url" | "text"];
   return <input {...props} {...k} onChange={(e) => set(e.target.value)} />;
 }
 
@@ -83,10 +137,10 @@ function NumberField({ q, id, value, onChange, invalid, describedBy }: FieldProp
     <input
       id={id}
       type="number"
-      inputMode={q.integer ? "numeric" : "decimal"}
+      inputMode={q.decimals === 0 ? "numeric" : "decimal"}
       min={q.min}
       max={q.max}
-      step={q.integer ? 1 : "any"}
+      step={q.decimals === undefined ? "any" : q.decimals === 0 ? 1 : 10 ** -q.decimals}
       value={draft}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
@@ -106,18 +160,62 @@ function DatetimeField({
   onChange,
   invalid,
   describedBy,
+  form,
 }: FieldProps<Of<"datetime">>) {
-  const type = { date: "date", time: "time", datetime: "datetime-local" }[q.mode ?? "datetime"];
-  return (
-    <input
+  const mode = q.mode ?? "datetime";
+  const lang = langOf(form);
+  const s = STRINGS[lang];
+  const text = asString(value);
+  const [timeDraft, setTimeDraft] = React.useState("");
+  const date = mode === "time" ? "" : text.slice(0, 10);
+  const time = mode === "time" ? text : text.slice(11, 16) || timeDraft;
+  if (mode === "time") {
+    return (
+      <input
+        id={id}
+        type="time"
+        value={text}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={`${inputClass} sm:max-w-xs`}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      />
+    );
+  }
+  const picker = (
+    <DatePicker
       id={id}
-      type={type}
-      value={asString(value)}
-      aria-invalid={invalid || undefined}
+      value={date || undefined}
+      onChange={(d) =>
+        onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)
+      }
+      min={q.minDate}
+      max={q.maxDate}
+      calendar={lang === "th" ? "buddhist" : "gregorian"}
+      language={lang}
+      todayLabel={s.today}
+      clearLabel={s.clear}
+      aria-invalid={invalid}
       aria-describedby={describedBy}
-      className={`${inputClass} sm:max-w-xs`}
-      onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      className={mode === "date" ? pickerClass : `${pickerClass} sm:w-auto sm:min-w-52 sm:flex-1`}
     />
+  );
+  if (mode === "date") return picker;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {picker}
+      <input
+        type="time"
+        aria-label={q.title}
+        value={time}
+        disabled={!date}
+        className={`${inputClass} sm:max-w-36`}
+        onChange={(e) => {
+          setTimeDraft(e.target.value);
+          if (date) onChange(`${date}T${e.target.value || "00:00"}`);
+        }}
+      />
+    </div>
   );
 }
 
@@ -127,14 +225,14 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
     <button
       type="button"
       onClick={onClick}
-      className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--sh-muted)] underline underline-offset-4"
+      className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--co-muted)] underline underline-offset-4"
     >
       ล้างตัวเลือก
     </button>
   );
 }
 
-function SingleChoice({ q, id, value, onChange, options, optionExtras }: FieldProps) {
+function SingleChoice({ q, id, value, onChange, options, optionExtras, form }: FieldProps) {
   const current = asString(value);
   return (
     <div>
@@ -148,7 +246,7 @@ function SingleChoice({ q, id, value, onChange, options, optionExtras }: FieldPr
               checked={current === o.value}
               onChange={() => onChange(o.value)}
             />
-            {o.label}
+            <OptionLabel form={form} q={q} option={o} />
             {optionExtras?.(o)}
           </label>
         ))}
@@ -165,6 +263,7 @@ function MultiChoice({
   onChange,
   options,
   optionExtras,
+  form,
 }: FieldProps<Of<"multi_choice">>) {
   const current = asList(value);
   const toggle = (v: string, on: boolean) => {
@@ -185,7 +284,7 @@ function MultiChoice({
           : null;
   return (
     <div>
-      {hint ? <p className="mb-2 text-sm text-[color:var(--sh-muted)]">{hint}</p> : null}
+      {hint ? <p className="mb-2 text-sm text-[color:var(--co-muted)]">{hint}</p> : null}
       <div className="space-y-2">
         {options.map((o) => {
           const checked = current.includes(o.value);
@@ -199,7 +298,7 @@ function MultiChoice({
                 disabled={!checked && hi !== undefined && current.length >= hi}
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
-              {o.label}
+              <OptionLabel form={form} q={q} option={o} />
               {optionExtras?.(o)}
             </label>
           );
@@ -209,32 +308,30 @@ function MultiChoice({
   );
 }
 
-function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldProps) {
+function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form }: FieldProps) {
+  const s = STRINGS[langOf(form)];
   return (
-    <div className="relative">
-      <select
-        id={id}
-        value={asString(value)}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        className={`${inputClass} cursor-pointer appearance-none pr-10`}
-        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
-      >
-        <option value="">เลือก…</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <svg
-        aria-hidden
-        viewBox="0 0 24 24"
-        className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 fill-none stroke-current stroke-2 text-[color:var(--sh-muted)]"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
+    <Listbox
+      id={id}
+      value={asString(value) || undefined}
+      onChange={(v) => onChange(v)}
+      options={options.map((o) => {
+        const src = optionImage(form, q, o.value);
+        return {
+          value: o.value,
+          label: <RichText md={o.label} mode="inline" />,
+          searchText: o.label,
+          image: src ? { src } : undefined,
+        };
+      })}
+      placeholder={s.choose}
+      searchPlaceholder={s.search}
+      emptyText={s.empty}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      className={pickerClass}
+      sheetTitle={stripRichText(q.title)}
+    />
   );
 }
 
@@ -277,10 +374,10 @@ function Scale({
               {stars ? (
                 <span
                   aria-hidden
-                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] text-3xl leading-none transition-transform hover:scale-110 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)] ${
+                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--co-radius)] text-3xl leading-none transition-transform hover:scale-110 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--co-brand)] ${
                     value !== undefined && n <= value
-                      ? "text-[color:var(--sh-brand)]"
-                      : "text-[color:var(--sh-border)]"
+                      ? "text-[color:var(--co-brand)]"
+                      : "text-[color:var(--co-border)]"
                   }`}
                 >
                   ★
@@ -288,7 +385,7 @@ function Scale({
               ) : (
                 <span
                   aria-hidden
-                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] text-base transition-colors hover:border-[color:var(--sh-brand)] peer-checked:border-[color:var(--sh-brand)] peer-checked:bg-[var(--sh-brand)] peer-checked:text-[color:var(--sh-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)]"
+                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] text-base transition-colors hover:border-[color:var(--co-brand)] peer-checked:border-[color:var(--co-brand)] peer-checked:bg-[var(--co-brand)] peer-checked:text-[color:var(--co-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--co-brand)]"
                 >
                   {n}
                 </span>
@@ -298,7 +395,7 @@ function Scale({
         })}
       </div>
       {labels ? (
-        <div className="mt-1 flex justify-between gap-4 text-xs text-[color:var(--sh-muted)]">
+        <div className="mt-1 flex justify-between gap-4 text-xs text-[color:var(--co-muted)]">
           <span>{labels[0]}</span>
           <span className="text-right">{labels[1]}</span>
         </div>
@@ -356,13 +453,13 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
           </thead>
           <tbody>
             {q.rows.map((r) => (
-              <tr key={r.value} className="border-t border-[color:var(--sh-border)]">
+              <tr key={r.value} className="border-t border-[color:var(--co-border)]">
                 <th scope="row" className="py-1 pr-3 text-left font-normal">
                   {r.label}
                 </th>
                 {q.columns.map((c) => (
                   <td key={c.value} className="p-0 text-center">
-                    <label className="flex min-h-11 cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)]">
+                    <label className="flex min-h-11 cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)]">
                       <input
                         type="radio"
                         name={`${id}-${r.value}-t`}
@@ -405,7 +502,7 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
   );
 }
 
-function Ranking({ id, value, onChange, options }: FieldProps) {
+function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
   const answered = Array.isArray(value);
   const chosen = asList(value);
   const known = new Set(options.map((o) => o.value));
@@ -423,19 +520,21 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
   };
   return (
     <div>
-      <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--sh-muted)]">
+      <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--co-muted)]">
         ใช้ปุ่มลูกศรเรียงตัวเลือกตามลำดับของคุณ โดยให้ข้อที่ชอบที่สุดอยู่บนสุด
       </p>
       <ol className="space-y-2" aria-describedby={`${id}-hint`}>
         {order.map((v, i) => (
           <li
             key={v}
-            className="flex items-center gap-2 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] py-1 pl-3 pr-1"
+            className="flex items-center gap-2 rounded-[var(--co-radius)] border border-[color:var(--co-border)] py-1 pl-3 pr-1"
           >
-            <span aria-hidden className="w-5 text-sm text-[color:var(--sh-muted)]">
+            <span aria-hidden className="w-5 text-sm text-[color:var(--co-muted)]">
               {i + 1}.
             </span>
-            <span className="min-w-0 flex-1 text-lg">{labelOf.get(v)}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-3 text-lg">
+              <OptionLabel form={form} q={q} option={{ value: v, label: labelOf.get(v) ?? v }} />
+            </span>
             <button
               type="button"
               className={smallButton}
@@ -502,6 +601,7 @@ function Upload({
   uploadFile,
   files,
   removeFile,
+  readOnly,
 }: FieldProps<Of<"file_upload">>) {
   return (
     <FileField
@@ -515,6 +615,7 @@ function Upload({
       uploadFile={uploadFile}
       files={files}
       removeFile={removeFile}
+      readOnly={readOnly}
       describedBy={describedBy}
     />
   );
@@ -540,6 +641,7 @@ export function Field(props: FieldProps) {
     case "long_text":
     case "email":
     case "phone":
+    case "url":
       return <TextField {...props} />;
     case "number":
       return <NumberField {...(props as FieldProps<Of<"number">>)} q={q} />;

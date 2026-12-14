@@ -2,7 +2,7 @@
 // if missing, and apply migrations. Runs before any module reads DATABASE_URL.
 import path from "node:path";
 
-const TEST_DB = "survey_harness_test";
+const TEST_DB = "coforms_test";
 const BASE = "postgresql://postgres:password@localhost:5442";
 
 process.env.DATABASE_URL = `${BASE}/${TEST_DB}`;

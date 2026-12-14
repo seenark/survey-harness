@@ -1,4 +1,14 @@
-import { celEnv, isCelError, parse, plan, type CelInput } from "@bufbuild/cel";
+import {
+  CelScalar,
+  celEnv,
+  celFunc,
+  isCelError,
+  listType,
+  parse,
+  plan,
+  type CelFunc,
+  type CelInput,
+} from "@bufbuild/cel";
 import { create } from "@bufbuild/protobuf";
 import { Expr_IdentSchema, type Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import type { Answers } from "./schema";
@@ -55,8 +65,48 @@ export function walkExpr(expr: Expr, visit: (node: Expr) => void): void {
   }
 }
 
-const env = celEnv();
 const HAS_PREFIX = "__has_";
+
+/**
+ * Validation rules do arithmetic over answers, which are JS numbers and therefore CEL doubles.
+ * CEL refuses double + int, so rules run with every number as a double: int literals become
+ * doubles and `size()` is replaced by `__size`, which returns a double.
+ */
+const SIZE = "__size";
+const nums = (n: number) => Array<typeof CelScalar.DOUBLE>(n).fill(CelScalar.DOUBLE);
+const rangeFuncs = (name: "max" | "min", pick: (...v: number[]) => number): CelFunc[] =>
+  [2, 3, 4, 5, 6].map((n) =>
+    celFunc(name, nums(n), CelScalar.DOUBLE, ((...v: number[]) => pick(...v)) as never),
+  );
+const ruleFuncs: CelFunc[] = [
+  celFunc(SIZE, [CelScalar.STRING], CelScalar.DOUBLE, (s) => [...s].length),
+  celFunc(SIZE, [listType(CelScalar.DYN)], CelScalar.DOUBLE, (l) => l.size),
+  ...rangeFuncs("max", Math.max),
+  ...rangeFuncs("min", Math.min),
+];
+const envs = { condition: celEnv(), rule: celEnv({ funcs: ruleFuncs }) };
+
+/** Rewrites a parsed rule in place into the all-double form described above; `a.f(b)` and `f(a, b)` both reach `f`. */
+function normalizeRule(expr: Expr): void {
+  walkExpr(expr, (n) => {
+    const k = n.exprKind;
+    if (k.case === "constExpr") {
+      const c = k.value.constantKind;
+      if (c.case === "int64Value" || c.case === "uint64Value") {
+        k.value.constantKind = { case: "doubleValue", value: Number(c.value) };
+      }
+    } else if (k.case === "callExpr") {
+      const call = k.value;
+      if (call.function === "size") {
+        if (call.target) call.args.unshift(call.target);
+        call.target = undefined;
+        call.function = SIZE;
+      } else if (call.function === "matches" && !call.target && call.args.length === 2) {
+        call.target = call.args.shift();
+      }
+    }
+  });
+}
 
 type Compiled = {
   condition: Condition;
@@ -64,10 +114,8 @@ type Compiled = {
   hasRefs: readonly string[];
 };
 
-const cache = new Map<
-  string,
-  { ok: true; compiled: Compiled } | { ok: false; error: ConditionError }
->();
+type Cached = { ok: true; compiled: Compiled } | { ok: false; error: ConditionError };
+const caches = { condition: new Map<string, Cached>(), rule: new Map<string, Cached>() };
 
 function toError(e: unknown): ConditionError {
   const raw = e instanceof Error ? e.message : String(e);
@@ -76,10 +124,12 @@ function toError(e: unknown): ConditionError {
   return { line: 0, column: 0, message: raw };
 }
 
-function compile(source: string) {
+function compile(source: string, mode: "condition" | "rule" = "condition"): Cached {
+  const cache = caches[mode];
   const hit = cache.get(source);
   if (hit) return hit;
-  let result: { ok: true; compiled: Compiled } | { ok: false; error: ConditionError };
+  const env = envs[mode];
+  let result: Cached;
   try {
     const ast = parse(source).expr;
     const references: string[] = [];
@@ -110,6 +160,7 @@ function compile(source: string) {
         value: create(Expr_IdentSchema, { name: HAS_PREFIX + name }),
       };
     });
+    if (mode === "rule") normalizeRule(evalAst.expr);
     const planned = plan(env, evalAst);
     result = {
       ok: true,
@@ -132,6 +183,41 @@ export function compileCondition(source: string): CompileResult {
   return r.ok ? { ok: true, condition: r.compiled.condition } : r;
 }
 
+/**
+ * Parses a Validation rule once (cached): the Condition grammar plus `+ - * /`, `size()`, `matches()`,
+ * `max()` and `min()`. A `matches()` pattern that is not valid RE2 is reported as a syntax error.
+ */
+export function compileRule(source: string): CompileResult {
+  const r = compile(source, "rule");
+  if (!r.ok) return r;
+  let bad: ConditionError | undefined;
+  walkExpr(r.compiled.condition.ast, (n) => {
+    const k = n.exprKind;
+    if (bad || k.case !== "callExpr" || k.value.function !== "matches") return;
+    const pattern = (k.value.target ? k.value.args[0] : k.value.args[1])?.exprKind;
+    if (pattern?.case !== "constExpr" || pattern.value.constantKind.case !== "stringValue") return;
+    const literal = JSON.stringify(pattern.value.constantKind.value);
+    const out = compile(`"".matches(${literal})`, "rule");
+    const probe = out.ok ? out.compiled.run({}) : undefined;
+    if (isCelError(probe)) bad = { line: 0, column: 0, message: probe.message };
+  });
+  return bad ? { ok: false, error: bad } : { ok: true, condition: r.compiled.condition };
+}
+
+/**
+ * True when `answers` satisfy the rule. A rule that reads an unset question, or cannot be
+ * evaluated, passes: only a rule that evaluates to `false` fails. Never throws.
+ */
+export function evaluateRule(source: string, answers: Answers): boolean {
+  const r = compile(source, "rule");
+  if (!r.ok) return true;
+  try {
+    return r.compiled.run(bindingsFor(r.compiled, answers)) !== false;
+  } catch {
+    return true;
+  }
+}
+
 /** Question IDs (identifiers) a Condition reads. Empty when it does not parse. */
 export function conditionReferences(source: string): readonly string[] {
   const r = compile(source);
@@ -147,6 +233,19 @@ export function isAnswered(v: Answers[string]): boolean {
   return true;
 }
 
+function bindingsFor({ condition, hasRefs }: Compiled, answers: Answers): Record<string, CelInput> {
+  const bindings: Record<string, CelInput> = {};
+  for (const name of condition.references) {
+    const v = answers[name];
+    // Maps (matrix answers) are only visible to has(); reading them is an error, so the Condition is false.
+    if (isAnswered(v) && (typeof v !== "object" || Array.isArray(v))) {
+      bindings[name] = v as CelInput;
+    }
+  }
+  for (const name of hasRefs) bindings[HAS_PREFIX + name] = isAnswered(answers[name]);
+  return bindings;
+}
+
 /**
  * Evaluates a Condition with the spec semantics: an unset question is a CEL error that
  * `&&`/`||` absorb when the other side decides; a final error (or non-boolean) is `false`.
@@ -156,17 +255,7 @@ export function evaluateCondition(source: string, answers: Answers): boolean {
   const r = compile(source);
   if (!r.ok) return false;
   try {
-    const { condition, hasRefs, run } = r.compiled;
-    const bindings: Record<string, CelInput> = {};
-    for (const name of condition.references) {
-      const v = answers[name];
-      // Maps (matrix answers) are only visible to has(); reading them is an error, so the Condition is false.
-      if (isAnswered(v) && (typeof v !== "object" || Array.isArray(v))) {
-        bindings[name] = v as CelInput;
-      }
-    }
-    for (const name of hasRefs) bindings[HAS_PREFIX + name] = isAnswered(answers[name]);
-    const out = run(bindings);
+    const out = r.compiled.run(bindingsFor(r.compiled, answers));
     return !isCelError(out) && out === true;
   } catch {
     return false;
