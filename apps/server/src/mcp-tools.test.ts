@@ -405,6 +405,32 @@ describe("feedback, revert, request_publish", () => {
     expect(done.unknownCommentIds).toEqual(["nope"]);
   });
 
+  test("a comment the admin pins on a Group reaches the AI with that Group and shows as openComments", async () => {
+    const { client, formId, cookie } = await user("Ada", "ada@example.com");
+    await client.call("edit_form", {
+      formId,
+      ops: [addItem({ type: "group", id: "g_intro", title: "**Intro**", items: [] })],
+    });
+    const res = await app.handle(
+      new Request(`${baseUrl}/api/forms/${formId}/comments`, {
+        method: "POST",
+        headers: { cookie, origin: baseUrl, "content-type": "application/json" },
+        body: JSON.stringify({ body: "Shorter heading", questionId: "g_intro" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+
+    expect((await client.call("check_form", { formId })).data.openComments).toBe(1);
+    const edited = await client.call("edit_form", {
+      formId,
+      ops: [{ type: "update_item", id: "g_intro", patch: { title: "Intro" } }],
+    });
+    expect(edited.data.ready.openComments).toBe(1);
+    expect((await client.call("feedback", { formId })).data.open).toMatchObject([
+      { body: "Shorter heading", item: { id: "g_intro", type: "group", title: "Intro" } },
+    ]);
+  });
+
   test("revert restores an earlier Revision as a new one; an unknown Revision is an error", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
     await client.call("edit_form", { formId, ops: [addItem(question("q_a"))] });
