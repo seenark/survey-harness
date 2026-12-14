@@ -13,6 +13,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@better-auth/core": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "@coforms/auth": "workspace:*",
     "@coforms/db": "workspace:*",

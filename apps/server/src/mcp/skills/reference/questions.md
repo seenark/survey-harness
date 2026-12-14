@@ -33,6 +33,7 @@ summary: Which question type fits, answer shapes for tests and conditions, and t
 - Changing a question type: update_item with `patch:{type:"dropdown"}`; null out fields the new type lacks (e.g. `minSelections: null`).
 - required means the respondent must answer it. Use `required_if` when the question can be hidden (see reference/conditions).
 - Set `prefill_from_url: true` to fill a question from `?q_id=value` on the public link.
+- Set `prefill_from_member: "email"` on an email question, or `"name"` on a text question, to fill it from the signed-in member's profile.
 - Titles and option labels are inline Markdown; description is block Markdown (reference/rich_text).
 
 Example, multi-choice limited to two:

@@ -1,10 +1,10 @@
+import { isPublicRoutableHost } from "@better-auth/core/utils/host";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { createApp } from "./app";
 import {
   contrastWarning,
   fetchImage,
-  isForbiddenAddress,
   imageFetchOptions,
   type ImageFetchOptions,
 } from "./domain/branding";
@@ -105,7 +105,20 @@ describe("branding tools", () => {
     expect(await db.revision.count({ where: { formId, authorKind: "ai" } })).toBe(2);
   });
 
-  // REGRESSION vs v1: set_theme returned this warning to the AI; v2 edit_form no longer calls contrastWarning.
+  test("edit_form with a low-contrast theme warns the AI in its result", async () => {
+    const { client, formId } = await user("Ada", "ada@example.com");
+    const low = await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { textColor: "#777777", background: "#888888" } }],
+    });
+    expect(low.data.notes.join(" ")).toContain("Low contrast");
+    const ok = await client.call("edit_form", {
+      formId,
+      ops: [{ type: "set_form", theme: { textColor: "#000000", background: "#ffffff" } }],
+    });
+    expect(ok.data.notes).toBeUndefined();
+  });
+
   test("contrastWarning flags text that is hard to read on its background", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
     await client.call("edit_form", {
@@ -225,11 +238,17 @@ describe("add_image network guard", () => {
       "ff02::1",
       "::ffff:10.0.0.1",
       "::ffff:7f00:1",
+      "198.18.0.1",
+      "192.0.0.1",
+      "2002:0a00:0001::1",
+      "2001::1",
+      "64:ff9b:1::1",
+      "fec0::1",
     ]) {
-      expect(isForbiddenAddress(a), a).toBe(true);
+      expect(isPublicRoutableHost(a), a).toBe(false);
     }
     for (const a of ["8.8.8.8", "93.184.216.34", "172.32.0.1", "100.63.0.1", "2606:4700::1111"]) {
-      expect(isForbiddenAddress(a), a).toBe(false);
+      expect(isPublicRoutableHost(a), a).toBe(true);
     }
   });
 
@@ -255,6 +274,33 @@ describe("add_image network guard", () => {
 
     const ok = await fetchImage("http://cdn.test/ok.png", options);
     expect(ok.ok).toBe(true);
+  });
+
+  test("pins https to the vetted address with the hostname as TLS server name, one resolution", async () => {
+    let lookups = 0;
+    const calls: { href: string; init: any }[] = [];
+    const result = await fetchImage("https://cdn.test/ok.png", {
+      resolve: async () => (lookups++, ["93.184.216.34"]),
+      fetch: (async (target: URL, init: any) => {
+        calls.push({ href: target.href, init });
+        return new Response(png(), { headers: { "content-type": "image/png" } });
+      }) as unknown as typeof fetch,
+    });
+    expect(result.ok).toBe(true);
+    expect(lookups).toBe(1);
+    expect(calls[0]!.href).toBe("https://93.184.216.34/ok.png");
+    expect(calls[0]!.init.tls).toEqual({ serverName: "cdn.test" });
+    expect(calls[0]!.init.headers.get("host")).toBe("cdn.test");
+  });
+
+  test("refuses a host when any resolved address is non-public", async () => {
+    const result = await fetchImage("https://cdn.test/a.png", {
+      resolve: async () => ["93.184.216.34", "198.18.0.5"],
+      fetch: (async () => {
+        throw new Error("must not connect");
+      }) as unknown as typeof fetch,
+    });
+    expect(result.ok).toBe(false);
   });
 
   test("gives up after 3 redirects", async () => {

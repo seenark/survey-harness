@@ -75,22 +75,21 @@ export async function applyTextEdits(
   });
 
   const ops: Operation[] = [];
+  // Option label edits accumulate per question and become one update_item each.
+  const edited = new Map<string, { value: string; label: string }[]>();
   // Card edits in one request merge into one set_form per card.
   const cards: { welcome?: Record<string, unknown>; ending?: Record<string, unknown> } = {};
   for (const e of input.edits) {
     const field = e.field as TextField;
     if (field === "option") {
-      const list = options.get(e.id);
+      const list = edited.get(e.id) ?? options.get(e.id);
       if (!list || !list.some((o) => o.value === e.optionValue)) {
         return refused("text_target_unknown", `${e.id} has no option "${e.optionValue}"`);
       }
-      ops.push({
-        type: "update_item",
-        id: e.id,
-        patch: {
-          options: list.map((o) => (o.value === e.optionValue ? { ...o, label: e.value } : o)),
-        },
-      });
+      edited.set(
+        e.id,
+        list.map((o) => (o.value === e.optionValue ? { ...o, label: e.value } : o)),
+      );
     } else if (e.id === "form") {
       if (field === "title") ops.push({ type: "set_form", title: e.value });
       else if (field.includes(".")) {
@@ -111,6 +110,7 @@ export async function applyTextEdits(
       });
     }
   }
+  for (const [id, list] of edited) ops.push({ type: "update_item", id, patch: { options: list } });
   for (const [card, value] of Object.entries(cards)) {
     ops.push({ type: "set_form", [card]: value } as Operation);
   }

@@ -127,6 +127,35 @@ describe("create_form, list_forms, get_form", () => {
     expect(items.map((i: any) => i.admin)).toEqual([undefined, true]);
   });
 
+  test("another AI client's later Revision does not hide an admin edit from this client", async () => {
+    const { client, formId } = await user("Ada", "ada@example.com");
+    await client.call("edit_form", { formId, ops: [addItem(question("q_a"))] });
+    const document = (await db.draft.findUniqueOrThrow({ where: { formId } })).document as object;
+    await db.revision.create({
+      data: {
+        formId,
+        number: 2,
+        document,
+        authorKind: "admin",
+        authorLabel: "Ada",
+        operations: [{ type: "update_item", ids: ["q_a"] }],
+      },
+    });
+    await db.revision.create({
+      data: {
+        formId,
+        number: 3,
+        document,
+        authorKind: "ai",
+        authorLabel: "Other AI",
+        authorClientId: "https://other.example.com/client.json",
+        operations: [{ type: "update_item", ids: ["q_other"] }],
+      },
+    });
+    const items = (await client.call("get_form", { formId })).data.sections[0].items;
+    expect(items.map((i: any) => i.admin)).toEqual([true]);
+  });
+
   test("unknown formId is not_found on every Form tool", async () => {
     const { client } = await user("Ada", "ada@example.com");
     const formId = "nope";

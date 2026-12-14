@@ -78,6 +78,9 @@ function ConsentPage() {
         </div>
         <ul className="space-y-1.5 text-sm">
           {(scope?.split(" ") ?? [])
+            // forms:write includes everything forms:read allows, so show the read line too.
+            .flatMap((s) => (s === "forms:write" ? ["forms:read", s] : [s]))
+            .filter((s, i, all) => all.indexOf(s) === i)
             .flatMap((s) => (SCOPE_LABELS[s] ? [SCOPE_LABELS[s]] : []))
             .map((label) => (
               <li key={label} className="flex items-start gap-2">

@@ -93,6 +93,45 @@ describe("connected AI clients", () => {
     expect((await mcpInitialize(bob.accessToken)).status).toBe(200);
   });
 
+  test("after revoking and re-consenting read-only, the old write token stays refused", async () => {
+    const ada = await user("Ada", "ada@example.com", "Claude Desktop");
+    const oldWriteToken = ada.accessToken;
+    await api(`/api/oauth-clients/${encodeURIComponent(ada.clientId)}`, ada.cookie, "DELETE");
+    expect((await mcpInitialize(oldWriteToken)).status).toBe(401);
+
+    // Re-consent, read-only: the client row and a fresh consent come back.
+    const userId = (await db.user.findFirstOrThrow({ where: { email: "ada@example.com" } })).id;
+    await db.oauthClient.upsert({
+      where: { clientId: ada.clientId },
+      update: {},
+      create: {
+        id: crypto.randomUUID(),
+        clientId: ada.clientId,
+        name: "Claude Desktop",
+        redirectUris: [],
+      },
+    });
+    const consent = await db.oauthConsent.create({
+      data: {
+        id: crypto.randomUUID(),
+        clientId: ada.clientId,
+        userId,
+        scopes: ["forms:read"],
+        resources: [],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    expect((await mcpInitialize(oldWriteToken)).status).toBe(401);
+
+    // A token that predates the consent is refused even within its scopes.
+    await db.oauthConsent.update({
+      where: { id: consent.id },
+      data: { scopes: ["forms:read", "forms:write"], createdAt: new Date(Date.now() + 3_600_000) },
+    });
+    expect((await mcpInitialize(oldWriteToken)).status).toBe(401);
+  });
+
   test("a user cannot revoke another user's client", async () => {
     const ada = await user("Ada", "ada@example.com", "Claude Desktop");
     const bob = await user("Bob", "bob@example.com", "Bob's AI");

@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { runCleanup } from "./jobs/cleanup";
 import { setupForm } from "./public-test-support";
 import { db, storage } from "./services";
-import { resetDb } from "./test-support";
+import { auth } from "./services";
+import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
+import { createApp } from "./app";
+import { ENV } from "./env.server";
 
 beforeEach(() => resetDb(db));
 
@@ -115,5 +118,32 @@ describe("runCleanup", () => {
     expect(await storage.size(stray)).toBeNull();
     expect(await storage.size(kept)).not.toBeNull();
     expect(await storage.size("logos/orphan-image")).toBeNull();
+  });
+
+  test("drops CIMD clients nobody consented to after 24 h; keeps consented and fresh ones", async () => {
+    const baseUrl = ENV.BETTER_AUTH_URL.replace(/\/+$/, "");
+    const app = createApp({ db, auth, storage, baseUrl });
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+    const { clientId: consented } = await issueMcpAccessToken(app, db, {
+      cookie: ada.cookie,
+      clientName: "Claude",
+      baseUrl,
+    });
+    const stray = (clientId: string, createdAt: Date) =>
+      db.oauthClient.create({
+        data: { id: crypto.randomUUID(), clientId, name: clientId, redirectUris: [], createdAt },
+      });
+    await stray("old-stray", new Date(Date.now() - 2 * DAY));
+    await stray("fresh-stray", new Date());
+    await db.oauthClient.update({
+      where: { clientId: consented },
+      data: { createdAt: new Date(Date.now() - 2 * DAY) },
+    });
+
+    await runCleanup({ db, storage, now: new Date() });
+    const left = (await db.oauthClient.findMany({ select: { clientId: true } })).map(
+      (c) => c.clientId,
+    );
+    expect(left.sort()).toEqual([consented, "fresh-stray"].sort());
   });
 });

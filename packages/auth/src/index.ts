@@ -132,9 +132,9 @@ export function createAuth(
         resources: [{ identifier: mcpResourceOf(env), allowedScopes: PROVIDER_SCOPES }],
         // Config is the source of truth; rows seeded with the old scopes must not linger.
         resourceSeedMode: "overwrite",
-        // Local dev and homelab http origins; production is https.
-        allowInsecureRedirectUri: (url) =>
-          url.hostname === "localhost" || url.hostname === "127.0.0.1",
+        // Clients exist only as CIMD rows (ADR 0006). Refuse the create/update/rotate/delete
+        // endpoints for every user; CIMD persistence and /oauth2/public-client skip this hook.
+        clientPrivileges: () => false,
       }),
       cimd({ metadataProfile: "mcp-2026-07-28", fetchClientMetadataResource: fetchMetadata }),
     ],

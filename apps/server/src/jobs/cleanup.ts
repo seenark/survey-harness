@@ -26,6 +26,7 @@ async function deleteFiles(
  * Housekeeping: expired PartialResponses with their files, uploads that never completed within
  * 24 h, attached files that belong to no PartialResponse, Response or TestResponse, and objects
  * under `uploads/` with no UploadedFile row older than 1 h (a replayed or abandoned presigned PUT).
+ * CIMD OAuth clients with no consent or refresh token are dropped after 24 h.
  * Image files are kept while the Draft, any Revision or any Version lists them in `images`.
  */
 export async function runCleanup({
@@ -101,6 +102,17 @@ export async function runCleanup({
     await Promise.all(gone.map((o) => storage.delete(o.key)));
     images = gone.length;
   }
+
+  // Anonymous /oauth2/authorize calls persist a CIMD client row before login; drop the ones nobody
+  // ever consented to or got a refresh token for.
+  await db.oauthClient.deleteMany({
+    where: {
+      userId: null,
+      createdAt: { lt: new Date(now.getTime() - PENDING_UPLOAD_MAX_AGE_MS) },
+      oauthconsents: { none: {} },
+      oauthrefreshtokens: { none: {} },
+    },
+  });
 
   return {
     partials: expired.length,

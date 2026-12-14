@@ -1,4 +1,6 @@
 import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { isPublicRoutableHost } from "@better-auth/core/utils/host";
 import type { Form } from "@coforms/engine";
 
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
@@ -51,93 +53,6 @@ export function checkImageBytes(
   return { ok: true, type };
 }
 
-/** Parses a textual IPv4 or IPv6 address into 16 bytes (IPv4 as ::ffff:a.b.c.d); null if neither. */
-function ipBytes(address: string): Uint8Array | null {
-  const out = new Uint8Array(16);
-  const v4 = (text: string, at: number) => {
-    const parts = text.split(".");
-    if (parts.length !== 4) return false;
-    for (const [i, part] of parts.entries()) {
-      if (!/^\d{1,3}$/.test(part) || Number(part) > 255) return false;
-      out[at + i] = Number(part);
-    }
-    return true;
-  };
-  if (!address.includes(":")) {
-    out[10] = 0xff;
-    out[11] = 0xff;
-    return v4(address, 12) ? out : null;
-  }
-  const noZone = address.split("%")[0]!;
-  const halves = noZone.split("::");
-  if (halves.length > 2) return null;
-  const groups = (text: string) => (text === "" ? [] : text.split(":"));
-  const head = groups(halves[0]!);
-  const tail = halves.length === 2 ? groups(halves[1]!) : [];
-  const words: number[] = [];
-  const push = (list: string[], sink: number[]) => {
-    for (const [i, g] of list.entries()) {
-      if (i === list.length - 1 && g.includes(".")) {
-        const tmp = new Uint8Array(16);
-        const parts = g.split(".").map(Number);
-        if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
-          return false;
-        tmp.set(parts, 0);
-        sink.push((tmp[0]! << 8) | tmp[1]!, (tmp[2]! << 8) | tmp[3]!);
-      } else {
-        if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return false;
-        sink.push(parseInt(g, 16));
-      }
-    }
-    return true;
-  };
-  const headWords: number[] = [];
-  const tailWords: number[] = [];
-  if (!push(head, headWords) || !push(tail, tailWords)) return null;
-  if (halves.length === 1) {
-    if (headWords.length !== 8) return null;
-    words.push(...headWords);
-  } else {
-    const fill = 8 - headWords.length - tailWords.length;
-    if (fill < 1) return null;
-    words.push(...headWords, ...Array.from({ length: fill }, () => 0), ...tailWords);
-  }
-  for (const [i, w] of words.entries()) {
-    out[i * 2] = w >> 8;
-    out[i * 2 + 1] = w & 0xff;
-  }
-  return out;
-}
-
-/** True for addresses an image fetch must never reach: loopback, private, link-local, CGNAT, etc. */
-export function isForbiddenAddress(address: string): boolean {
-  const b = ipBytes(address);
-  if (!b) return true;
-  const first10Zero = b.subarray(0, 10).every((x) => x === 0);
-  const mapped = first10Zero && b[10] === 0xff && b[11] === 0xff;
-  if (mapped) {
-    const [a, c] = [b[12]!, b[13]!];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && c >= 64 && c <= 127) ||
-      (a === 169 && c === 254) ||
-      (a === 172 && c >= 16 && c <= 31) ||
-      (a === 192 && c === 168) ||
-      a >= 224 // multicast, reserved, broadcast
-    );
-  }
-  // :: and ::1, and the deprecated IPv4-compatible ::a.b.c.d
-  if (b.subarray(0, 12).every((x) => x === 0)) return true;
-  // NAT64 64:ff9b::/96 can reach IPv4 private space
-  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return true;
-  if ((b[0]! & 0xfe) === 0xfc) return true; // fc00::/7 unique-local
-  if (b[0] === 0xfe && (b[1]! & 0xc0) === 0x80) return true; // fe80::/10 link-local
-  if (b[0] === 0xff) return true; // multicast
-  return false;
-}
-
 export type ImageFetchOptions = {
   /** Tests only: skips every network restriction so images can be served from localhost. */
   allowPrivateNetwork?: boolean;
@@ -158,7 +73,7 @@ const systemResolve = async (hostname: string) =>
 /**
  * Downloads an image with a 5 s timeout and a 5 MB cap (enforced while streaming). Only public
  * http(s) hosts on ports 80/443 are reachable; every redirect hop is vetted again and the
- * connection goes to the vetted address (http) so DNS cannot change between check and fetch.
+ * connection goes to the vetted address (http and https) so DNS cannot change between check and fetch.
  */
 export async function fetchImage(
   imageUrl: string,
@@ -181,6 +96,7 @@ export async function fetchImage(
         return fail("imageUrl must be http(s).");
       let target = url;
       const headers = new Headers();
+      const init: Record<string, unknown> = {};
       if (!options.allowPrivateNetwork) {
         if (url.port !== "" && url.port !== "80" && url.port !== "443")
           return fail("imageUrl must use port 80 or 443.");
@@ -191,19 +107,21 @@ export async function fetchImage(
         } catch {
           return fail("Could not resolve the imageUrl host.");
         }
-        if (addresses.length === 0 || addresses.some(isForbiddenAddress)) {
+        if (addresses.length === 0 || !addresses.every(isPublicRoutableHost)) {
           return fail(
             "imageUrl points to a private, loopback or otherwise non-public address, which is not allowed.",
           );
         }
-        if (url.protocol === "http:") {
-          // Connect to the vetted address; the Host header keeps virtual hosting working.
-          target = new URL(url);
-          target.hostname = addresses[0]!.includes(":") ? `[${addresses[0]}]` : addresses[0]!;
-          headers.set("host", url.host);
+        // Connect to the vetted address so DNS cannot change between check and fetch. The Host
+        // header keeps virtual hosting working; https verifies the cert against the hostname.
+        target = new URL(url);
+        target.hostname = addresses[0]!.includes(":") ? `[${addresses[0]}]` : addresses[0]!;
+        headers.set("host", url.host);
+        if (url.protocol === "https:" && isIP(host) === 0) {
+          init.tls = { serverName: host };
         }
       }
-      res = await doFetch(target, { signal, redirect: "manual", headers });
+      res = await doFetch(target, { signal, redirect: "manual", headers, ...init });
       if (res.status < 300 || res.status >= 400) break;
       const location = res.headers.get("location");
       await res.body?.cancel();
@@ -322,5 +240,5 @@ export function contrastWarning(document: Form): string | null {
   if (!theme) return null;
   const ratio = contrastRatio(theme.textColor, theme.background);
   if (ratio >= 4.5) return null;
-  return `Low contrast: text colour ${theme.textColor} on background ${theme.background} has a contrast ratio of ${ratio.toFixed(2)}:1 (needs at least 4.5:1 to be readable). Pick a darker text colour on a light background, or a lighter one on a dark background, with set_theme.`;
+  return `Low contrast: text colour ${theme.textColor} on background ${theme.background} has a contrast ratio of ${ratio.toFixed(2)}:1 (needs at least 4.5:1 to be readable). Pick a darker text colour on a light background, or a lighter one on a dark background, with an edit_form set_form theme op.`;
 }

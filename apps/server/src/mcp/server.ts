@@ -3,6 +3,7 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { McpDeps, Principal } from "./context";
 import { SERVER_INSTRUCTIONS, TOOLS, type ToolDefinition } from "./definitions";
 import { runTool } from "./handlers";
+import type { McpLimits } from "../rate-limit";
 import { authenticateMcpRequest } from "./verify";
 
 /** `forms:write` includes everything `forms:read` allows. */
@@ -60,9 +61,20 @@ export async function serveMcp(request: Request, deps: McpDeps, auth: Served): P
   });
 }
 
-/** Stateless streamable-HTTP MCP endpoint: verify the bearer token, then serve per its scopes. */
-export async function handleMcpRequest(request: Request, deps: McpDeps): Promise<Response> {
+/** Stateless streamable-HTTP MCP endpoint: verify the bearer token, rate-limit by identity, then serve per its scopes. */
+export async function handleMcpRequest(
+  request: Request,
+  deps: McpDeps,
+  limits: McpLimits,
+): Promise<Response> {
+  const blocked = limits.beforeAuth(request);
+  if (blocked) return blocked;
   const authed = await authenticateMcpRequest(request, deps);
-  if (!authed.ok) return authed.response;
+  if (!authed.ok) {
+    limits.failedAuth(request);
+    return authed.response;
+  }
+  const over = limits.verified(authed.principal.userId, authed.principal.clientId);
+  if (over) return over;
   return serveMcp(request, deps, authed);
 }

@@ -84,6 +84,21 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     ]);
   });
 
+  test("two option edits on one question in one PATCH both apply", async () => {
+    const s = await setup();
+    const res = await s.patch({
+      edits: [
+        { id: "q_pick", field: "option", optionValue: "a", value: "Ay" },
+        { id: "q_pick", field: "option", optionValue: "b", value: "Bee" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect((await s.draft()).sections[0].items[0].options).toEqual([
+      { value: "a", label: "Ay" },
+      { value: "b", label: "Bee" },
+    ]);
+  });
+
   test("a non-text field is refused with a code and nothing is written", async () => {
     const s = await setup();
     const before = (await s.revisions()).length;

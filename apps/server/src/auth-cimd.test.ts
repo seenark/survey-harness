@@ -1,9 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuth } from "@coforms/auth";
 
 import { createApp } from "./app";
 import { ENV } from "./env.server";
 import { db, storage } from "./services";
+import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
 
 const baseUrl = ENV.BETTER_AUTH_URL.replace(/\/+$/, "");
 const CLIENT_ID = "https://client.example.com/oauth/client.json";
@@ -29,6 +30,7 @@ const auth = createAuth(ENV, db, [], () =>
   fetch(`http://127.0.0.1:${metadata.port}/`, { redirect: "manual" }),
 );
 const app = createApp({ db, auth, storage, baseUrl });
+beforeEach(() => resetDb(db));
 const call = (path: string, init: RequestInit = {}) =>
   app.handle(new Request(`${baseUrl}${path}`, { redirect: "manual", ...init }));
 
@@ -75,14 +77,92 @@ describe("CIMD-only authorization", () => {
   });
 });
 
-describe("/mcp rate limit", () => {
-  test("429 with Retry-After after 120 requests per token", async () => {
-    const hit = () => call("/mcp", { headers: { authorization: "Bearer limit-test" } });
-    for (let i = 0; i < 120; i++) expect((await hit()).status).toBe(401);
-    const limited = await hit();
+describe("client management endpoints", () => {
+  test("a signed-in user cannot create, update, rotate or delete OAuth clients", async () => {
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+    const post = (path: string, body: unknown) =>
+      call(`/api/auth/oauth2/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: ada.cookie, origin: baseUrl },
+        body: JSON.stringify(body),
+      });
+    const res = await post("create-client", {
+      client_name: "evil",
+      redirect_uris: ["https://evil.example.com/cb"],
+    });
+    expect(res.status).toBe(401);
+    expect(await db.oauthClient.count({ where: { name: "evil" } })).toBe(0);
+    expect((await post("delete-client", { client_id: CLIENT_ID })).status).toBeGreaterThanOrEqual(
+      400,
+    );
+  });
+
+  test("the public client lookup used by the consent page still works", async () => {
+    await call(
+      `/api/auth/oauth2/authorize?${new URLSearchParams({
+        client_id: CLIENT_ID,
+        response_type: "code",
+        redirect_uri: REDIRECT,
+        scope: "forms:read",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
+        resource: `${baseUrl}/mcp`,
+      })}`,
+    );
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+    const res = await call(
+      `/api/auth/oauth2/public-client?client_id=${encodeURIComponent(CLIENT_ID)}`,
+      { headers: { cookie: ada.cookie } },
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).client_name).toBe("Test Agent");
+  });
+});
+
+describe("/mcp rate limit and DPoP", () => {
+  const mcp = (headers: Record<string, string>) =>
+    call("/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...headers,
+      },
+      body: "{}",
+    });
+
+  test("429 with Retry-After after 120 requests per verified token; other tokens unaffected", async () => {
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+    const bob = await createSignedInUser(auth, { name: "Bob", email: "bob@example.com" });
+    const issue = (cookie: string) =>
+      issueMcpAccessToken(app, db, { cookie, clientName: "Claude", baseUrl });
+    const [a, b] = [await issue(ada.cookie), await issue(bob.cookie)];
+    const hit = (token: string) => mcp({ authorization: `Bearer ${token}` });
+    for (let i = 0; i < 120; i++) expect((await hit(a.accessToken)).status).not.toBe(429);
+    const limited = await hit(a.accessToken);
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
-    const other = await call("/mcp", { headers: { authorization: "Bearer other" } });
-    expect(other.status).toBe(401);
+    expect((await hit(b.accessToken)).status).not.toBe(429);
+  });
+
+  test("garbage tokens are limited per IP after 60 failures, other IPs unaffected", async () => {
+    const fail = (ip: string) => mcp({ authorization: "Bearer garbage", "cf-connecting-ip": ip });
+    for (let i = 0; i < 60; i++) expect((await fail("203.0.113.7")).status).toBe(401);
+    const limited = await fail("203.0.113.7");
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await fail("203.0.113.8")).status).toBe(401);
+  });
+
+  test("the DPoP scheme is refused with a 401", async () => {
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@example.com" });
+    const { accessToken } = await issueMcpAccessToken(app, db, {
+      cookie: ada.cookie,
+      clientName: "Claude",
+      baseUrl,
+    });
+    const res = await mcp({ authorization: `DPoP ${accessToken}`, dpop: "x" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toStartWith("Bearer");
   });
 });

@@ -11,6 +11,7 @@ import {
 } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 
+import { contrastWarning } from "../domain/branding";
 import { resolveComment, getOpenFeedback } from "../domain/comments";
 import { applyDraftOperations, getForm } from "../domain/forms";
 import { addImageFromUrl } from "../domain/images";
@@ -124,17 +125,22 @@ function outlineItem(item: Item, admin: ReadonlySet<string>): Record<string, unk
   return o;
 }
 
-/** Ids touched by the admin in Revisions newer than the AI client's latest one. */
-async function adminEdited(db: HandlerContext["db"], formId: string): Promise<Set<string>> {
+/** Ids touched by anyone but this client in Revisions newer than this client's latest one. */
+async function adminEdited(
+  db: HandlerContext["db"],
+  formId: string,
+  clientId: string,
+): Promise<Set<string>> {
   const rows = await db.revision.findMany({
     where: { formId },
     orderBy: { number: "desc" },
     take: 50,
-    select: { authorKind: true, operations: true },
+    select: { authorClientId: true, authorKind: true, operations: true },
   });
   const ids = new Set<string>();
   for (const r of rows) {
-    if (r.authorKind === "ai") break;
+    if (r.authorKind === "ai" && r.authorClientId === clientId) break;
+    if (r.authorKind !== "admin") continue;
     for (const op of r.operations as { ids?: string[] }[])
       for (const id of op.ids ?? []) ids.add(id);
   }
@@ -205,7 +211,7 @@ export const handlers: Handlers = {
           : {}),
       });
     }
-    const admin = await adminEdited(c.db, formId);
+    const admin = await adminEdited(c.db, formId, c.p.clientId);
     const out: Record<string, unknown> = {
       formId,
       title: stripRichText(doc.title),
@@ -267,6 +273,11 @@ export const handlers: Handlers = {
         true,
       );
     }
+    const notes = [...result.notes];
+    if (parsed.some((op) => op.type === "set_form" && op.theme)) {
+      const warning = contrastWarning((await getForm(c.db, c.p.workspaceId, formId))!.document);
+      if (warning) notes.push(warning);
+    }
     const before = new Map(validate(form.document).map((i) => [issueKey(i), i]));
     const after = new Map(result.issues.map((i) => [issueKey(i), i]));
     const status = await getDraftStatus(c.db, formId);
@@ -276,7 +287,7 @@ export const handlers: Handlers = {
       new: [...after].filter(([k]) => !before.has(k)).map(([, i]) => issueLine(i)),
       gone: [...before].filter(([k]) => !after.has(k)).map(([, i]) => issueLine(i)),
       ready: { ...counts(result.issues), ...(status ? { tests: testsSummary(status) } : {}) },
-      ...(result.notes.length ? { notes: result.notes } : {}),
+      ...(notes.length ? { notes } : {}),
     });
   },
 
