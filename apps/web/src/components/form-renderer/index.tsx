@@ -1,5 +1,4 @@
 import {
-  cleanSubmission,
   isQuestion,
   simulate,
   stripRichText,
