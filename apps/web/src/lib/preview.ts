@@ -217,9 +217,10 @@ export function usePreviewData(initial: FormDetail): PreviewData {
 }
 
 /** The layout calls usePreviewData once and shares it with the sub-pages through this context. */
-export const PreviewContext = createContext<PreviewData | null>(null);
+export type PreviewContextValue = PreviewData & { openReadiness: () => void };
+export const PreviewContext = createContext<PreviewContextValue | null>(null);
 
-export function usePreview(): PreviewData {
+export function usePreview(): PreviewContextValue {
   const data = useContext(PreviewContext);
   if (!data) throw new Error("usePreview must be used inside the Form layout");
   return data;

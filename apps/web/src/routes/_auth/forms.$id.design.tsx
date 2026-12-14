@@ -16,6 +16,8 @@ function DesignPage() {
         issues={data.status?.issues ?? []}
         highlighted={data.highlighted}
         comments={data.comments}
+        status={data.status}
+        onOpenReadiness={data.openReadiness}
         onCommentsChanged={data.refresh}
       />
     </main>

@@ -57,7 +57,7 @@ function FormLayout() {
   );
 
   return (
-    <PreviewContext.Provider value={data}>
+    <PreviewContext.Provider value={{ ...data, openReadiness: openSheet }}>
       <div className="pb-24 sm:pb-0">
         <header className="bar-translucent sticky top-12 z-30 border-b">
           <div className="mx-auto max-w-6xl space-y-2 px-4 py-2">

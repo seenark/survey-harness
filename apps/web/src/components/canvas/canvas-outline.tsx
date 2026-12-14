@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { ReadinessLabel } from "@/components/preview/status-badges";
 import { formatIssue, formatSeverity } from "@/lib/messages";
+import type { DraftStatus } from "@/lib/preview";
 
 export type OutlinePage = {
   id: string;
@@ -126,11 +128,7 @@ function PageBadges({ page }: { page: OutlinePage }) {
   return (
     <>
       {page.errors > 0 ? (
-        <Count
-          n={page.errors}
-          label="ข้อผิดพลาด"
-          tone="bg-destructive/10 text-destructive"
-        />
+        <Count n={page.errors} label="ข้อผิดพลาด" tone="bg-destructive/10 text-destructive" />
       ) : null}
       {page.warnings > 0 ? (
         <Count n={page.warnings} label="คำเตือน" tone="bg-warning/15 text-foreground" />
@@ -180,7 +178,7 @@ function PageList({
                 active
                   ? "bg-primary/10 font-medium text-foreground ring-1 ring-primary/30"
                   : "hover:bg-muted"
-              } ${p.hidden && !active ? "text-muted-foreground opacity-70" : ""}`}
+              } ${p.hidden && !active ? "text-muted-foreground" : ""}`}
             >
               <span
                 className={`mt-px w-5 shrink-0 text-right tabular-nums ${
@@ -194,7 +192,7 @@ function PageList({
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 {p.hidden ? (
-                  <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">
+                  <span className="rounded-full border bg-muted px-1.5 text-xs text-foreground">
                     ซ่อน
                   </span>
                 ) : null}
@@ -272,6 +270,61 @@ function IssueList({ issues }: { issues: Issue[] }) {
   );
 }
 
+export type Readiness = { status: DraftStatus | null; onOpen: () => void };
+
+/** Same label as the Form header; opens the readiness sheet. */
+function ReadinessRow({ readiness }: { readiness: Readiness }) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-2 pb-3">
+      <span className="text-sm text-muted-foreground">ความพร้อมเผยแพร่</span>
+      <ReadinessLabel status={readiness.status} liveVersion={null} onClick={readiness.onOpen} />
+    </div>
+  );
+}
+
+/** Suggestions are advice; anything worse is a problem. */
+const issuesTitle = (issues: Issue[]) =>
+  issues.every((i) => i.severity === "suggestion") ? "คำแนะนำของฟอร์ม" : "ปัญหาของฟอร์ม";
+
+/** Fades at the edges that have more content, so a cut-off list is never silent. */
+function FadeScroll({ children }: { children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ top: false, bottom: false });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () =>
+      setEdge({
+        top: el.scrollTop > 1,
+        bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1,
+      });
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      ro.disconnect();
+    };
+  }, []);
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={box} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {children}
+      </div>
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-card to-transparent transition-opacity motion-reduce:transition-none ${edge.top ? "opacity-100" : "opacity-0"}`}
+      />
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card to-transparent transition-opacity motion-reduce:transition-none ${edge.bottom ? "opacity-100" : "opacity-0"}`}
+      />
+    </div>
+  );
+}
+
 /** Wide screens (xl): pages and Form-level Issues beside the Form, scrolling on their own. */
 export function OutlinePanel({
   outline,
@@ -279,6 +332,7 @@ export function OutlinePanel({
   current,
   onSelect,
   top,
+  readiness,
 }: {
   outline: Outline;
   paged: boolean;
@@ -286,32 +340,36 @@ export function OutlinePanel({
   onSelect: (id: string) => void;
   /** Distance from the viewport top to the sticky header's bottom. */
   top: number;
+  readiness: Readiness;
 }) {
   const { pages, formIssues } = outline;
+  const offset = top + 56;
   return (
     <aside
       aria-label="ภาพรวมฟอร์ม"
-      className="sticky hidden self-start overflow-y-auto overscroll-contain rounded-lg border bg-card py-3 xl:block"
-      style={{ top: top + 56, maxHeight: `calc(100dvh - ${top + 56 + 16}px)` }}
+      className="sticky hidden self-start flex-col rounded-lg border bg-card pt-3 xl:flex"
+      style={{ top: offset, maxHeight: `calc(100dvh - ${offset + 16}px)` }}
     >
-      {paged && current ? (
-        <nav aria-label="หน้าของแบบสอบถาม" className="px-2 pb-3">
-          <h3 className="px-2 pb-1 text-sm font-semibold">
-            หน้า <span className="font-normal text-muted-foreground">{pages.length}</span>
-          </h3>
-          <PageList pages={pages} current={current} onSelect={onSelect} />
-        </nav>
-      ) : null}
-      <section
-        aria-labelledby="outline-issues"
-        className={`px-2 ${paged ? "border-t pt-3" : ""}`}
-      >
-        <h3 id="outline-issues" className="px-2 pb-1 text-sm font-semibold">
-          ประเด็นระดับฟอร์ม{" "}
-          <span className="font-normal text-muted-foreground">{formIssues.length}</span>
-        </h3>
-        <IssueList issues={formIssues} />
-      </section>
+      <FadeScroll>
+        <div className="px-2 pb-3">
+          <ReadinessRow readiness={readiness} />
+          <section aria-labelledby="outline-issues" className="border-t pt-3">
+            <h3 id="outline-issues" className="px-2 pb-1 text-sm font-semibold">
+              {issuesTitle(formIssues)}{" "}
+              <span className="font-normal text-muted-foreground">{formIssues.length}</span>
+            </h3>
+            <IssueList issues={formIssues} />
+          </section>
+          {paged && current ? (
+            <nav aria-label="หน้าของแบบสอบถาม" className="mt-3 border-t pt-3">
+              <h3 className="px-2 pb-1 text-sm font-semibold">
+                หน้า <span className="font-normal text-muted-foreground">{pages.length}</span>
+              </h3>
+              <PageList pages={pages} current={current} onSelect={onSelect} />
+            </nav>
+          ) : null}
+        </div>
+      </FadeScroll>
     </aside>
   );
 }
@@ -328,13 +386,16 @@ export function OutlineBar({
   paged,
   current,
   onSelect,
+  readiness,
 }: {
   outline: Outline;
   paged: boolean;
   current: string | undefined;
   onSelect: (id: string) => void;
+  readiness: Readiness;
 }) {
   const { pages, formIssues } = outline;
+  const [nav, setNav] = useState<HTMLElement | null>(null);
   const [pagesOpen, setPagesOpen] = useState(false);
   const [issuesOpen, setIssuesOpen] = useState(false);
   const phone = !useMediaQuery("(min-width: 640px)");
@@ -376,6 +437,7 @@ export function OutlineBar({
     <div className="flex items-center gap-2 xl:hidden">
       {paged && page && current ? (
         <nav
+          ref={setNav}
           aria-label="หน้าของแบบสอบถาม"
           className="flex min-w-0 flex-1 items-center rounded-lg border bg-card"
         >
@@ -393,7 +455,12 @@ export function OutlineBar({
           ) : (
             <Popover open={pagesOpen} onOpenChange={setPagesOpen}>
               <PopoverTrigger render={switcherButton!} />
-              <PopoverContent aria-label="หน้าของแบบสอบถาม" className="p-2">
+              <PopoverContent
+                aria-label="หน้าของแบบสอบถาม"
+                anchor={nav}
+                align="start"
+                className="max-h-[min(60vh,var(--available-height))] w-(--anchor-width) max-w-90 min-w-70 p-2"
+              >
                 <PageList pages={pages} current={current} onSelect={select} />
               </PopoverContent>
             </Popover>
@@ -420,20 +487,25 @@ export function OutlineBar({
           onClick={() => setIssuesOpen(true)}
         >
           {SEVERITY_ICON[worst]}
-          ประเด็น {formIssues.length}
+          {issuesTitle(formIssues)} {formIssues.length}
         </Button>
       ) : null}
 
       {phone ? (
         <Sheet open={pagesOpen} onOpenChange={setPagesOpen} title="หน้า">
-          {current ? <PageList pages={pages} current={current} onSelect={select} /> : null}
+          {current ? (
+            <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <PageList pages={pages} current={current} onSelect={select} />
+            </div>
+          ) : null}
         </Sheet>
       ) : null}
       <Sheet
         open={issuesOpen}
         onOpenChange={setIssuesOpen}
-        title={`ประเด็นระดับฟอร์ม · ${formIssues.length}`}
+        title={`${issuesTitle(formIssues)} · ${formIssues.length}`}
       >
+        <ReadinessRow readiness={readiness} />
         <IssueList issues={formIssues} />
       </Sheet>
     </div>

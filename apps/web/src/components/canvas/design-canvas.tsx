@@ -56,7 +56,7 @@ import {
 } from "@/components/preview/try-api";
 import { EmptyState } from "@/components/states";
 import { formatIssue, formatSeverity } from "@/lib/messages";
-import type { CommentItem } from "@/lib/preview";
+import type { CommentItem, DraftStatus } from "@/lib/preview";
 
 type Device = "mobile" | "desktop";
 type Panel = "none" | "save" | "wrong";
@@ -155,6 +155,8 @@ export function DesignCanvas({
   highlighted,
   comments,
   onCommentsChanged,
+  status,
+  onOpenReadiness,
 }: {
   formId: string;
   document: Form;
@@ -162,6 +164,8 @@ export function DesignCanvas({
   highlighted: ReadonlySet<string>;
   comments: CommentItem[];
   onCommentsChanged: () => void;
+  status: DraftStatus | null;
+  onOpenReadiness: () => void;
 }) {
   const [device, setDevice] = useState<Device>("desktop");
   const [raw, setRaw] = useState<Answers>({});
@@ -378,6 +382,7 @@ export function DesignCanvas({
   }, [comments]);
   const openTotal = comments.filter((c) => c.status === "open").length;
 
+  const readiness = { status, onOpen: onOpenReadiness };
   const outline = useMemo(
     () =>
       buildOutline({
@@ -515,321 +520,332 @@ export function DesignCanvas({
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-6">
       <div className="min-w-0 space-y-4">
-      <div
-        className="sticky z-10 -mx-4 flex items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur"
-        style={{ top: headerBottom }}
-      >
-        <div className="hidden gap-1 sm:flex" role="group" aria-label="ความกว้างหน้าจอ">
-          {(["desktop", "mobile"] as const).map((d) => (
-            <Button
-              key={d}
-              size="sm"
-              variant={device === d ? "secondary" : "ghost"}
-              aria-pressed={device === d}
-              onClick={() => setDevice(d)}
-            >
-              {d === "desktop" ? <MonitorIcon /> : <SmartphoneIcon />}
-              {d === "desktop" ? "เดสก์ท็อป" : "โทรศัพท์"}
-            </Button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            size="sm"
-            variant={logic ? "secondary" : "ghost"}
-            aria-pressed={logic}
-            onClick={() => toggleLogic(!logic)}
-          >
-            <WorkflowIcon />
-            แสดงตรรกะ
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setCommentsOpen(true)}>
-            <MessageSquareIcon />
-            ความคิดเห็น ({openTotal})
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="hidden lg:inline-flex"
-            onClick={() => setPanel("save")}
-          >
-            <BookmarkPlusIcon />
-            บันทึกเป็นกรณีทดสอบ
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="hidden lg:inline-flex"
-            onClick={() => setPanel("wrong")}
-          >
-            <AlertTriangleIcon />
-            ตรงนี้ผิด
-          </Button>
-          <Button size="sm" variant="ghost" className="hidden lg:inline-flex" onClick={reset}>
-            <RotateCcwIcon />
-            เริ่มใหม่
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button size="sm" variant="outline" className="lg:hidden" />}
-            >
-              <MoreHorizontalIcon />
-              เพิ่มเติม
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-auto bg-card">
-              <DropdownMenuItem onClick={() => setPanel("save")}>
-                <BookmarkPlusIcon />
-                บันทึกเป็นกรณีทดสอบ
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPanel("wrong")}>
-                <AlertTriangleIcon />
-                ตรงนี้ผิด
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={reset}>
-                <RotateCcwIcon />
-                เริ่มใหม่
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <FlaskConicalIcon aria-hidden className="size-4 shrink-0 text-warning" />
-        โหมดทดลอง — คำตอบที่ส่งจะเป็นคำตอบทดสอบ
-      </p>
-
-      {notice ? (
-        <p
-          role={notice.tone === "error" ? "alert" : "status"}
-          className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm text-foreground ${
-            notice.tone === "error"
-              ? "border-destructive/40 bg-destructive/10"
-              : "border-success/40 bg-success/10"
-          }`}
+        <div
+          className="sticky z-10 -mx-4 flex items-center gap-2 border-b bg-background/90 px-4 py-2 backdrop-blur"
+          style={{ top: headerBottom }}
         >
-          {notice.tone === "error" ? (
-            <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
-          ) : (
-            <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-          )}
-          {notice.text}
-        </p>
-      ) : null}
-
-      <OutlineBar outline={outline} paged={paged} current={current} onSelect={setPageId} />
-
-      <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
-        <FormRenderer
-          form={document}
-          answers={answers}
-          page={paged ? current : undefined}
-          onPageChange={setPageId}
-          freePages
-          onChange={(next) => {
-            setRaw(next);
-            setErrors({});
-          }}
-          errors={errors}
-          onSubmit={submit}
-          submitting={submitting}
-          device={device}
-          renderText={(target, node) => {
-            const initial = textOf(document, target.id, target.field);
-            return (
-              <EditableText
-                formId={formId}
-                edit={target}
-                initial={initial}
-                block={target.field === "description" || target.field === "body"}
-                label={stripRichText(initial)}
-                onSaved={onCommentsChanged}
+          <div className="hidden gap-1 sm:flex" role="group" aria-label="ความกว้างหน้าจอ">
+            {(["desktop", "mobile"] as const).map((d) => (
+              <Button
+                key={d}
+                size="sm"
+                variant={device === d ? "secondary" : "ghost"}
+                aria-pressed={device === d}
+                onClick={() => setDevice(d)}
               >
-                {node}
-              </EditableText>
-            );
-          }}
-          renderOptionExtras={(q, o) => {
-            const opt = "options" in q ? q.options.find((x) => x.value === o.value) : undefined;
-            return (
-              <>
-                {logic && opt?.show_if ? (
-                  <span className="ml-auto">
-                    <ConditionChip form={document} label="แสดงเมื่อ" source={opt.show_if} />
-                  </span>
-                ) : null}
-                <OptionLabelEdit
+                {d === "desktop" ? <MonitorIcon /> : <SmartphoneIcon />}
+                {d === "desktop" ? "เดสก์ท็อป" : "โทรศัพท์"}
+              </Button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              size="sm"
+              variant={logic ? "secondary" : "ghost"}
+              aria-pressed={logic}
+              onClick={() => toggleLogic(!logic)}
+            >
+              <WorkflowIcon />
+              แสดงตรรกะ
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setCommentsOpen(true)}>
+              <MessageSquareIcon />
+              ความคิดเห็น ({openTotal})
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="hidden lg:inline-flex"
+              onClick={() => setPanel("save")}
+            >
+              <BookmarkPlusIcon />
+              บันทึกเป็นกรณีทดสอบ
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="hidden lg:inline-flex"
+              onClick={() => setPanel("wrong")}
+            >
+              <AlertTriangleIcon />
+              ตรงนี้ผิด
+            </Button>
+            <Button size="sm" variant="ghost" className="hidden lg:inline-flex" onClick={reset}>
+              <RotateCcwIcon />
+              เริ่มใหม่
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button size="sm" variant="outline" className="lg:hidden" />}
+              >
+                <MoreHorizontalIcon />
+                เพิ่มเติม
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto bg-card">
+                <DropdownMenuItem onClick={() => setPanel("save")}>
+                  <BookmarkPlusIcon />
+                  บันทึกเป็นกรณีทดสอบ
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPanel("wrong")}>
+                  <AlertTriangleIcon />
+                  ตรงนี้ผิด
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={reset}>
+                  <RotateCcwIcon />
+                  เริ่มใหม่
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <FlaskConicalIcon aria-hidden className="size-4 shrink-0 text-warning" />
+          โหมดทดลอง — คำตอบที่ส่งจะเป็นคำตอบทดสอบ
+        </p>
+
+        {notice ? (
+          <p
+            role={notice.tone === "error" ? "alert" : "status"}
+            className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm text-foreground ${
+              notice.tone === "error"
+                ? "border-destructive/40 bg-destructive/10"
+                : "border-success/40 bg-success/10"
+            }`}
+          >
+            {notice.tone === "error" ? (
+              <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+            ) : (
+              <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+            )}
+            {notice.text}
+          </p>
+        ) : null}
+
+        <OutlineBar
+        outline={outline}
+        paged={paged}
+        current={current}
+        onSelect={setPageId}
+        readiness={readiness}
+      />
+
+        <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
+          <FormRenderer
+            form={document}
+            answers={answers}
+            page={paged ? current : undefined}
+            onPageChange={setPageId}
+            freePages
+            onChange={(next) => {
+              setRaw(next);
+              setErrors({});
+            }}
+            errors={errors}
+            onSubmit={submit}
+            submitting={submitting}
+            device={device}
+            renderText={(target, node) => {
+              const initial = textOf(document, target.id, target.field);
+              return (
+                <EditableText
                   formId={formId}
-                  questionId={q.id}
-                  optionValue={o.value}
-                  label={o.label}
+                  edit={target}
+                  initial={initial}
+                  block={target.field === "description" || target.field === "body"}
+                  label={stripRichText(initial)}
                   onSaved={onCommentsChanged}
-                />
-              </>
-            );
-          }}
-          renderBlockExtras={(block: Block) => {
-            const list = issuesByQuestion.get(block.id);
-            return (
-              <>
-                {logic ? (
-                  <div className="mt-2">
-                    <QuestionLogic form={document} q={block} />
-                  </div>
-                ) : null}
-                {list ? (
-                  <ul className="mt-2 space-y-1.5 font-sans">
-                    {list.map((issue, i) => (
-                      <IssueNote key={`${issue.code}-${i}`} issue={issue} />
-                    ))}
-                  </ul>
-                ) : null}
-                {pin(block.id)}
-              </>
-            );
-          }}
-          renderQuestionExtras={(q) => {
-            const list = issuesByQuestion.get(q.id);
-            return (
-              <>
-                {logic ? (
-                  <div className="mt-4 space-y-2">
-                    <QuestionLogic form={document} q={q} />
-                    {hiddenOptionsOf(q).length > 0 ? (
-                      <ul aria-label="ตัวเลือกที่ซ่อนอยู่" className="space-y-1 font-sans opacity-60">
-                        {hiddenOptionsOf(q).map((o) => (
-                          <li key={o.value} className="flex flex-wrap items-center gap-1.5 text-sm">
-                            <span>{o.label}</span>
-                            {o.show_if ? (
-                              <ConditionChip form={document} label="แสดงเมื่อ" source={o.show_if} />
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                ) : null}
-                {list ? (
-                  <ul className="mt-4 space-y-1.5 font-sans">
-                    {list.map((issue, i) => (
-                      <IssueNote key={`${issue.code}-${i}`} issue={issue} />
-                    ))}
-                  </ul>
-                ) : null}
-                {pin(q.id)}
-              </>
-            );
-          }}
+                >
+                  {node}
+                </EditableText>
+              );
+            }}
+            renderOptionExtras={(q, o) => {
+              const opt = "options" in q ? q.options.find((x) => x.value === o.value) : undefined;
+              return (
+                <>
+                  {logic && opt?.show_if ? (
+                    <span className="ml-auto">
+                      <ConditionChip form={document} label="แสดงเมื่อ" source={opt.show_if} />
+                    </span>
+                  ) : null}
+                  <OptionLabelEdit
+                    formId={formId}
+                    questionId={q.id}
+                    optionValue={o.value}
+                    label={o.label}
+                    onSaved={onCommentsChanged}
+                  />
+                </>
+              );
+            }}
+            renderBlockExtras={(block: Block) => {
+              const list = issuesByQuestion.get(block.id);
+              return (
+                <>
+                  {logic ? (
+                    <div className="mt-2">
+                      <QuestionLogic form={document} q={block} />
+                    </div>
+                  ) : null}
+                  {list ? (
+                    <ul className="mt-2 space-y-1.5 font-sans">
+                      {list.map((issue, i) => (
+                        <IssueNote key={`${issue.code}-${i}`} issue={issue} />
+                      ))}
+                    </ul>
+                  ) : null}
+                  {pin(block.id)}
+                </>
+              );
+            }}
+            renderQuestionExtras={(q) => {
+              const list = issuesByQuestion.get(q.id);
+              return (
+                <>
+                  {logic ? (
+                    <div className="mt-4 space-y-2">
+                      <QuestionLogic form={document} q={q} />
+                      {hiddenOptionsOf(q).length > 0 ? (
+                        <ul aria-label="ตัวเลือกที่ซ่อนอยู่" className="space-y-1 font-sans opacity-60">
+                          {hiddenOptionsOf(q).map((o) => (
+                            <li
+                              key={o.value}
+                              className="flex flex-wrap items-center gap-1.5 text-sm"
+                            >
+                              <span>{o.label}</span>
+                              {o.show_if ? (
+                                <ConditionChip form={document} label="แสดงเมื่อ" source={o.show_if} />
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {list ? (
+                    <ul className="mt-4 space-y-1.5 font-sans">
+                      {list.map((issue, i) => (
+                        <IssueNote key={`${issue.code}-${i}`} issue={issue} />
+                      ))}
+                    </ul>
+                  ) : null}
+                  {pin(q.id)}
+                </>
+              );
+            }}
+          />
+        </div>
+
+        <CardTexts form={document} formId={formId} onSaved={onCommentsChanged} />
+
+        {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
+
+        <QuestionCommentSheet
+          formId={formId}
+          question={
+            commenting ? { id: commenting, title: titles.get(commenting) ?? commenting } : null
+          }
+          onClose={() => setCommenting(null)}
+          onSaved={onCommentsChanged}
         />
-      </div>
 
-      <CardTexts form={document} formId={formId} onSaved={onCommentsChanged} />
-
-      {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
-
-      <QuestionCommentSheet
-        formId={formId}
-        question={
-          commenting ? { id: commenting, title: titles.get(commenting) ?? commenting } : null
-        }
-        onClose={() => setCommenting(null)}
-        onSaved={onCommentsChanged}
-      />
-
-      <CommentsSheet
-        open={commentsOpen}
-        onClose={() => setCommentsOpen(false)}
-        formId={formId}
-        comments={comments}
-        titles={titles}
-        onGo={(id) => setTimeout(() => reveal(id, true), 250)}
-        onReplay={(a) => {
-          setRaw(Object.fromEntries(Object.entries(a).filter(([id]) => titles.has(id))) as Answers);
-          setErrors({});
-          setNotice(null);
-        }}
-        onChanged={onCommentsChanged}
-      />
-
-      {offscreen ? (
-        <motion.button
-          type="button"
-          initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={reduced ? crossFade : springs.default}
-          onClick={() => {
-            reveal(offscreen.id, true);
-            setOffscreen(null);
+        <CommentsSheet
+          open={commentsOpen}
+          onClose={() => setCommentsOpen(false)}
+          formId={formId}
+          comments={comments}
+          titles={titles}
+          onGo={(id) => setTimeout(() => reveal(id, true), 250)}
+          onReplay={(a) => {
+            setRaw(
+              Object.fromEntries(Object.entries(a).filter(([id]) => titles.has(id))) as Answers,
+            );
+            setErrors({});
+            setNotice(null);
           }}
-          className="fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:bottom-6"
-        >
-          {offscreen.dir === "page" ? (
-            <ArrowRightIcon className="size-4" />
-          ) : offscreen.dir === "up" ? (
-            <ArrowUpIcon className="size-4" />
-          ) : (
-            <ArrowDownIcon className="size-4" />
-          )}
-          {offscreen.dir === "page"
-            ? `มีการแก้ไขใหม่ในหน้า ${pageNumber(offscreen.id)}`
-            : `มีการแก้ไขใหม่ ${offscreen.dir === "up" ? "↑" : "↓"}`}
-        </motion.button>
-      ) : null}
+          onChanged={onCommentsChanged}
+        />
 
-      <Sheet
-        open={panel === "save"}
-        onOpenChange={(open) => setPanel(open ? "save" : "none")}
-        title="บันทึกเป็นกรณีทดสอบ"
-        description="เก็บคำตอบชุดนี้ไว้ตรวจว่าแบบสอบถามยังทำงานถูกหลังแก้ไข"
-      >
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (testName.trim() && !busy) void save();
-          }}
-        >
-          <Input
-            value={testName}
-            onChange={(e) => setTestName(e.target.value)}
-            placeholder="ตั้งชื่อ เช่น “ให้ 2 ดาวแล้วถามว่าเกิดอะไรขึ้น”"
-            aria-label="ชื่อกรณีทดสอบ"
-            autoFocus
-          />
-          <Button type="submit" disabled={busy || !testName.trim()}>
-            <BookmarkPlusIcon />
-            {busy ? "กำลังบันทึก…" : "บันทึก"}
-          </Button>
-        </form>
-      </Sheet>
+        {offscreen ? (
+          <motion.button
+            type="button"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduced ? crossFade : springs.default}
+            onClick={() => {
+              reveal(offscreen.id, true);
+              setOffscreen(null);
+            }}
+            className="fixed bottom-20 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:bottom-6"
+          >
+            {offscreen.dir === "page" ? (
+              <ArrowRightIcon className="size-4" />
+            ) : offscreen.dir === "up" ? (
+              <ArrowUpIcon className="size-4" />
+            ) : (
+              <ArrowDownIcon className="size-4" />
+            )}
+            {offscreen.dir === "page"
+              ? `มีการแก้ไขใหม่ในหน้า ${pageNumber(offscreen.id)}`
+              : `มีการแก้ไขใหม่ ${offscreen.dir === "up" ? "↑" : "↓"}`}
+          </motion.button>
+        ) : null}
 
-      <Sheet
-        open={panel === "wrong"}
-        onOpenChange={(open) => setPanel(open ? "wrong" : "none")}
-        title="ตรงนี้ผิด"
-        description="บอกว่าคำตอบชุดนี้ควรเกิดอะไรขึ้น ผู้ช่วย AI จะเห็นข้อความนี้"
-      >
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (wrongNote.trim() && !busy) void reportWrong();
-          }}
+        <Sheet
+          open={panel === "save"}
+          onOpenChange={(open) => setPanel(open ? "save" : "none")}
+          title="บันทึกเป็นกรณีทดสอบ"
+          description="เก็บคำตอบชุดนี้ไว้ตรวจว่าแบบสอบถามยังทำงานถูกหลังแก้ไข"
         >
-          <Textarea
-            value={wrongNote}
-            onChange={(e) => setWrongNote(e.target.value)}
-            placeholder="คำตอบชุดนี้ควรเกิดอะไรขึ้น"
-            aria-label="สิ่งที่ผิด"
-            rows={4}
-            autoFocus
-          />
-          <Button type="submit" disabled={busy || !wrongNote.trim()}>
-            <MessageSquarePlusIcon />
-            {busy ? "กำลังส่ง…" : "ส่ง"}
-          </Button>
-        </form>
-      </Sheet>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (testName.trim() && !busy) void save();
+            }}
+          >
+            <Input
+              value={testName}
+              onChange={(e) => setTestName(e.target.value)}
+              placeholder="ตั้งชื่อ เช่น “ให้ 2 ดาวแล้วถามว่าเกิดอะไรขึ้น”"
+              aria-label="ชื่อกรณีทดสอบ"
+              autoFocus
+            />
+            <Button type="submit" disabled={busy || !testName.trim()}>
+              <BookmarkPlusIcon />
+              {busy ? "กำลังบันทึก…" : "บันทึก"}
+            </Button>
+          </form>
+        </Sheet>
+
+        <Sheet
+          open={panel === "wrong"}
+          onOpenChange={(open) => setPanel(open ? "wrong" : "none")}
+          title="ตรงนี้ผิด"
+          description="บอกว่าคำตอบชุดนี้ควรเกิดอะไรขึ้น ผู้ช่วย AI จะเห็นข้อความนี้"
+        >
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (wrongNote.trim() && !busy) void reportWrong();
+            }}
+          >
+            <Textarea
+              value={wrongNote}
+              onChange={(e) => setWrongNote(e.target.value)}
+              placeholder="คำตอบชุดนี้ควรเกิดอะไรขึ้น"
+              aria-label="สิ่งที่ผิด"
+              rows={4}
+              autoFocus
+            />
+            <Button type="submit" disabled={busy || !wrongNote.trim()}>
+              <MessageSquarePlusIcon />
+              {busy ? "กำลังส่ง…" : "ส่ง"}
+            </Button>
+          </form>
+        </Sheet>
       </div>
       <OutlinePanel
         outline={outline}
@@ -837,6 +853,7 @@ export function DesignCanvas({
         current={current}
         onSelect={setPageId}
         top={headerBottom}
+        readiness={readiness}
       />
     </div>
   );

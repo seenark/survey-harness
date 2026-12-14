@@ -791,7 +791,7 @@ export function FormRenderer({
           >
             {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
           </h1>
-          {paged && page && !pageHidden ? (
+          {paged && page && !pageHidden && !freePages ? (
             <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
               {t.page(pageIndex + 1, sim.visibleSections.length)}
             </p>
