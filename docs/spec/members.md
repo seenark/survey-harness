@@ -106,21 +106,21 @@ Respondents may become **Members** with a Google account at no point in the flow
 
 ### Thai copy for review
 
-| Where | Text |
-|---|---|
-| Ending card offer | "เก็บสำเนาคำตอบนี้ไว้ดูภายหลัง" |
-| Offer button | "เข้าสู่ระบบด้วย Google" |
-| Offer note | "ผู้สร้างฟอร์มจะไม่รู้ว่าคุณคือใคร" |
-| After claiming | "เก็บสำเนาแล้ว ดูได้ที่ คำตอบของฉัน" |
-| Dismiss | "ไม่เป็นไร" |
-| Page title | "คำตอบของฉัน" |
-| Sections | "ส่งแล้ว", "ยังไม่ส่ง" |
-| Continue | "ทำต่อ" |
-| Empty state | "ยังไม่มีสำเนาคำตอบ เมื่อส่งฟอร์มแล้วกด เก็บสำเนา คำตอบจะมาอยู่ที่นี่" |
-| Read-only notice | "คำตอบที่ส่งแล้วแก้ไขไม่ได้" |
-| Claim from this browser | "มีคำตอบที่ส่งจากเครื่องนี้ {n} รายการ เก็บสำเนาไหม" |
-| Admin route without workspace | "บัญชีนี้ยังสร้างฟอร์มไม่ได้ ตอนนี้เปิดให้เฉพาะผู้ที่ได้รับเชิญ" |
-| MCP consent without workspace | "บัญชีนี้ยังเชื่อม AI เพื่อสร้างฟอร์มไม่ได้" |
+| Where                         | Text                                                    |
+| ----------------------------- | ------------------------------------------------------- |
+| Ending card offer             | "เก็บสำเนาคำตอบนี้ไว้ดูภายหลัง"                               |
+| Offer button                  | "เข้าสู่ระบบด้วย Google"                                    |
+| Offer note                    | "ผู้สร้างฟอร์มจะไม่รู้ว่าคุณคือใคร"                               |
+| After claiming                | "เก็บสำเนาแล้ว ดูได้ที่ คำตอบของฉัน"                           |
+| Dismiss                       | "ไม่เป็นไร"                                               |
+| Page title                    | "คำตอบของฉัน"                                            |
+| Sections                      | "ส่งแล้ว", "ยังไม่ส่ง"                                       |
+| Continue                      | "ทำต่อ"                                                  |
+| Empty state                   | "ยังไม่มีสำเนาคำตอบ เมื่อส่งฟอร์มแล้วกด เก็บสำเนา คำตอบจะมาอยู่ที่นี่" |
+| Read-only notice              | "คำตอบที่ส่งแล้วแก้ไขไม่ได้"                                   |
+| Claim from this browser       | "มีคำตอบที่ส่งจากเครื่องนี้ {n} รายการ เก็บสำเนาไหม"             |
+| Admin route without workspace | "บัญชีนี้ยังสร้างฟอร์มไม่ได้ ตอนนี้เปิดให้เฉพาะผู้ที่ได้รับเชิญ"            |
+| MCP consent without workspace | "บัญชีนี้ยังเชื่อม AI เพื่อสร้างฟอร์มไม่ได้"                         |
 
 ## Testing Decisions
 

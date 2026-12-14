@@ -105,20 +105,20 @@ The work runs in four gated phases:
 
 Token estimates are the target per definition (name, description, input schema), measured with the o200k tokenizer. The total target is at most 5,000 tokens.
 
-| Tool | Use it to | Input | Output | Scope | Hints | ~Tokens |
-|---|---|---|---|---|---|---|
-| `list_forms` | find Forms in the user's workspace | `query?`, `cursor?`, `limit?` (default 20) | `[{formId, title, live version or none, draftChanged, responses, updatedAt}]`, `nextCursor` | read | readOnly | 250 |
-| `create_form` | start a new Form | `title` | `formId`, design page URL | write | | 200 |
-| `get_form` | read a Form | `formId`, `ids?` (items to expand), `include?` (`images`, `tests`, `theme`) | compact outline (ID, kind, title stripped to text, Conditions, Validation rules count), full JSON only for `ids` | read | readOnly | 350 |
-| `edit_form` | change a Form | `formId`, `ops[]` each `{op, ...}` with a loose schema | changed IDs, Issue delta (new and gone), readiness counts, Revision number; or the failing op index and a fix hint pointing to a Skill | write | | 700 |
-| `add_image` | put an image in the Form's library | `formId`, `url?`, `alt?` | `imageId`, or an upload link when `url` is missing | write | openWorld | 250 |
-| `read_skill` | find and read guides | `query?` or `handle` | list of `{handle, kind, summary}` or one Skill's Markdown | read | readOnly | 250 |
-| `simulate` | try answers | `formId`, `answers` | visible items, visible options, required, failed rules | read | readOnly | 250 |
-| `manage_tests` | upsert, delete and run Test cases | `formId`, `upsert?[]`, `delete?[]`, `run?` (default true) | pass/fail per Test case with diffs, uncovered Conditions (IDs) | write | | 450 |
-| `check_form` | see readiness | `formId` | blockers, errors, warnings, suggestions (codes, IDs, one-line messages), Test summary | read | readOnly | 200 |
-| `feedback` | read and resolve admin comments | `formId`, `resolve?[] {commentId, resolution}` | open comments with item context and "ตรงนี้ผิด" answers | write | | 300 |
-| `revert` | restore a Revision | `formId`, `revision` | new Revision number, outline delta | write | destructive | 200 |
-| `request_publish` | ask the admin to publish | `formId` | pending state, blockers if any, a sentence telling the admin to confirm on the page | write | | 200 |
+| Tool              | Use it to                          | Input                                                                       | Output                                                                                                                                 | Scope | Hints       | ~Tokens |
+| ----------------- | ---------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----------- | ------- |
+| `list_forms`      | find Forms in the user's workspace | `query?`, `cursor?`, `limit?` (default 20)                                  | `[{formId, title, live version or none, draftChanged, responses, updatedAt}]`, `nextCursor`                                            | read  | readOnly    | 250     |
+| `create_form`     | start a new Form                   | `title`                                                                     | `formId`, design page URL                                                                                                              | write |             | 200     |
+| `get_form`        | read a Form                        | `formId`, `ids?` (items to expand), `include?` (`images`, `tests`, `theme`) | compact outline (ID, kind, title stripped to text, Conditions, Validation rules count), full JSON only for `ids`                       | read  | readOnly    | 350     |
+| `edit_form`       | change a Form                      | `formId`, `ops[]` each `{op, ...}` with a loose schema                      | changed IDs, Issue delta (new and gone), readiness counts, Revision number; or the failing op index and a fix hint pointing to a Skill | write |             | 700     |
+| `add_image`       | put an image in the Form's library | `formId`, `url?`, `alt?`                                                    | `imageId`, or an upload link when `url` is missing                                                                                     | write | openWorld   | 250     |
+| `read_skill`      | find and read guides               | `query?` or `handle`                                                        | list of `{handle, kind, summary}` or one Skill's Markdown                                                                              | read  | readOnly    | 250     |
+| `simulate`        | try answers                        | `formId`, `answers`                                                         | visible items, visible options, required, failed rules                                                                                 | read  | readOnly    | 250     |
+| `manage_tests`    | upsert, delete and run Test cases  | `formId`, `upsert?[]`, `delete?[]`, `run?` (default true)                   | pass/fail per Test case with diffs, uncovered Conditions (IDs)                                                                         | write |             | 450     |
+| `check_form`      | see readiness                      | `formId`                                                                    | blockers, errors, warnings, suggestions (codes, IDs, one-line messages), Test summary                                                  | read  | readOnly    | 200     |
+| `feedback`        | read and resolve admin comments    | `formId`, `resolve?[] {commentId, resolution}`                              | open comments with item context and "ตรงนี้ผิด" answers                                                                                   | write |             | 300     |
+| `revert`          | restore a Revision                 | `formId`, `revision`                                                        | new Revision number, outline delta                                                                                                     | write | destructive | 200     |
+| `request_publish` | ask the admin to publish           | `formId`                                                                    | pending state, blockers if any, a sentence telling the admin to confirm on the page                                                    | write |             | 200     |
 
 - `edit_form` ops are the engine's operation set from the Form model spec: `add_item`, `update_item`, `move_item`, `delete_item`, `rename_id`, `set_condition`, `set_validations`, `set_form`.
   - The input schema names the `op` enum and leaves the rest open.
@@ -149,11 +149,11 @@ No tool description repeats this.
 - `read_skill { query }` ranks Skills by keyword match on handle, summary and headings and returns up to five summaries. `read_skill { handle }` returns one Skill's text.
 - Initial set:
 
-| Kind | Skills |
-|---|---|
-| reference | `items`, `questions`, `conditions`, `validations`, `rich_text`, `layout`, `images`, `testing` (each replaces a part of today's schema dump) |
-| workflow | `build-a-form`, `large-forms` (batching, paging, Sections), `images-and-uploads`, `before-publish` (clear errors, cover Conditions, ask about suggestions once) |
-| pattern | `other-specify`, `evidence-per-option`, `known-unknown-number`, `likert-matrix`, `thai-formats` (postcode, mobile, ID length), `satisfaction-survey`, `registration`, `organisation-assessment` |
+| Kind      | Skills                                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| reference | `items`, `questions`, `conditions`, `validations`, `rich_text`, `layout`, `images`, `testing` (each replaces a part of today's schema dump)                                                     |
+| workflow  | `build-a-form`, `large-forms` (batching, paging, Sections), `images-and-uploads`, `before-publish` (clear errors, cover Conditions, ask about suggestions once)                                 |
+| pattern   | `other-specify`, `evidence-per-option`, `known-unknown-number`, `likert-matrix`, `thai-formats` (postcode, mobile, ID length), `satisfaction-survey`, `registration`, `organisation-assessment` |
 
 - Patterns are general recipes. None is tied to a specific customer's Form.
 - There is no MCP Skills extension yet. The same files can be exposed through it once clients support it.
@@ -180,13 +180,13 @@ No tool description repeats this.
 
 ### Thai copy for review
 
-| Where | Text |
-|---|---|
-| Consent title | "{client} ขอเข้าถึง coforms ของคุณ" |
-| Consent, `forms:read` | "ดูฟอร์ม ผลตรวจ และกรณีทดสอบใน workspace ของคุณ" |
-| Consent, `forms:write` | "สร้าง แก้ไข และลบฟอร์ม กรณีทดสอบ และรูปภาพ" |
-| Consent, always shown | "เผยแพร่ฟอร์มไม่ได้ การเผยแพร่ต้องกดยืนยันเองในหน้าเว็บเท่านั้น" |
-| Consent, redirect domain | "หลังอนุญาต จะกลับไปที่ {domain}" |
+| Where                          | Text                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| Consent title                  | "{client} ขอเข้าถึง coforms ของคุณ"                                                |
+| Consent, `forms:read`          | "ดูฟอร์ม ผลตรวจ และกรณีทดสอบใน workspace ของคุณ"                                    |
+| Consent, `forms:write`         | "สร้าง แก้ไข และลบฟอร์ม กรณีทดสอบ และรูปภาพ"                                         |
+| Consent, always shown          | "เผยแพร่ฟอร์มไม่ได้ การเผยแพร่ต้องกดยืนยันเองในหน้าเว็บเท่านั้น"                             |
+| Consent, redirect domain       | "หลังอนุญาต จะกลับไปที่ {domain}"                                                    |
 | การเชื่อมต่อ, unsupported clients | "ยังใช้กับ Cursor, Windsurf และ Gemini CLI ไม่ได้ เพราะยังไม่รองรับการลงทะเบียนแบบ CIMD" |
 
 ### Phases (each stops for the user's approval)

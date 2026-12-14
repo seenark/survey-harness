@@ -271,22 +271,22 @@ The Form becomes a richer tree, still one JSON document checked by the engine:
 
 ### Thai copy for review
 
-| Where | Text |
-|---|---|
-| Paged navigation buttons | "ถัดไป", "ย้อนกลับ" |
-| Progress | "หน้า {n}/{m}" |
-| Settings section | "รูปภาพของฟอร์ม" |
-| Upload button | "อัปโหลดรูป" |
-| Empty library | "ยังไม่มีรูป อัปโหลดเอง หรือบอก AI ให้ใส่รูปจากลิงก์" |
-| Image still in use | "รูปนี้ยังใช้อยู่ใน {items}" |
-| Canvas edit hint | "คลิกเพื่อแก้ข้อความ" |
-| Edit box buttons | "บันทึก", "ยกเลิก" |
-| Edit box preview tab | "ตัวอย่าง" |
-| Dropdown search | "ค้นหา", "ไม่พบตัวเลือก" |
-| Calendar | "วันนี้", "ล้าง" |
-| `no_cover` | "ลองใส่รูปปก ให้ฟอร์มดูเป็นของคุณมากขึ้น" |
-| `no_logo` | "ยังไม่มีโลโก้" |
-| `long_form_not_paged` | "ฟอร์มยาว ลองแบ่งเป็นหน้า ส่วนละหน้า" |
+| Where                    | Text                                       |
+| ------------------------ | ------------------------------------------ |
+| Paged navigation buttons | "ถัดไป", "ย้อนกลับ"                           |
+| Progress                 | "หน้า {n}/{m}"                              |
+| Settings section         | "รูปภาพของฟอร์ม"                             |
+| Upload button            | "อัปโหลดรูป"                                 |
+| Empty library            | "ยังไม่มีรูป อัปโหลดเอง หรือบอก AI ให้ใส่รูปจากลิงก์" |
+| Image still in use       | "รูปนี้ยังใช้อยู่ใน {items}"                      |
+| Canvas edit hint         | "คลิกเพื่อแก้ข้อความ"                           |
+| Edit box buttons         | "บันทึก", "ยกเลิก"                            |
+| Edit box preview tab     | "ตัวอย่าง"                                   |
+| Dropdown search          | "ค้นหา", "ไม่พบตัวเลือก"                       |
+| Calendar                 | "วันนี้", "ล้าง"                               |
+| `no_cover`               | "ลองใส่รูปปก ให้ฟอร์มดูเป็นของคุณมากขึ้น"           |
+| `no_logo`                | "ยังไม่มีโลโก้"                                |
+| `long_form_not_paged`    | "ฟอร์มยาว ลองแบ่งเป็นหน้า ส่วนละหน้า"            |
 
 ## Testing Decisions
 
