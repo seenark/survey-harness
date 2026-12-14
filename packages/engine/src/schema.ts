@@ -17,6 +17,44 @@ export const sectionId = z
     "Section id must start with 's_' and use only lowercase letters, digits and underscores (e.g. s_vehicle)",
   );
 
+const itemId = (prefix: string, example: string) =>
+  z
+    .string()
+    .regex(
+      new RegExp(`^${prefix}_[a-z0-9_]+$`),
+      `Id must start with '${prefix}_' and use only lowercase letters, digits and underscores (e.g. ${example})`,
+    );
+
+export const groupId = itemId("g", "g_vehicle");
+export const textBlockId = itemId("t", "t_intro");
+export const imageItemId = itemId("i", "i_banner");
+export const rowId = itemId("r", "r_contact");
+
+/** Id of an image in the Form's image library. */
+export const imageId = z
+  .string()
+  .regex(
+    /^img_[a-z0-9_]+$/,
+    "Image id must start with 'img_' and use only lowercase letters, digits and underscores (e.g. img_logo)",
+  );
+
+/** Id pattern by id prefix, for renames. */
+export const idSchemaByPrefix: Record<string, z.ZodString> = {
+  q: questionId,
+  s: sectionId,
+  g: groupId,
+  t: textBlockId,
+  i: imageItemId,
+  r: rowId,
+};
+
+/** Markdown-flavoured text. Syntax is checked by the rich text module; the schema only requires strings. */
+const inlineMd = z.string().min(1);
+const blockMd = z.string();
+
+const alignValue = z.enum(["start", "center", "end"]);
+export type Align = z.infer<typeof alignValue>;
+
 export const optionValue = z
   .string()
   .regex(
@@ -24,30 +62,45 @@ export const optionValue = z
     "Option value must be lowercase snake_case: letters, digits and underscores (e.g. ev_tesla)",
   );
 
+export const validationRule = z.strictObject({
+  rule: condition,
+  message: z.string().min(1),
+});
+export type ValidationRule = z.infer<typeof validationRule>;
+
+const placeholder = { placeholder: z.string().optional() };
+
 /** Fields every question type shares. Spread into each type's object. */
 const questionBase = {
   id: questionId,
-  title: z.string().min(1),
-  description: z.string().optional(),
+  title: inlineMd,
+  description: blockMd.optional(),
   required: z.boolean().optional(),
   required_if: condition.optional(),
   show_if: condition.optional(),
+  /** Rules the answer must satisfy. Stored here; evaluated by the validation module. */
+  validations: z.array(validationRule).optional(),
+  /** Fill the answer from the `?<question id>=` query parameter of the public link. */
+  prefill_from_url: z.boolean().optional(),
 };
 
 export const option = z.strictObject({
   value: optionValue,
   label: z.string().min(1),
   show_if: condition.optional(),
+  image: imageId.optional(),
 });
 
 const textQuestion = z.strictObject({
   ...questionBase,
   type: z.literal("text"),
+  ...placeholder,
 });
 
 const longTextQuestion = z.strictObject({
   ...questionBase,
   type: z.literal("long_text"),
+  ...placeholder,
 });
 
 const numberQuestion = z.strictObject({
@@ -55,11 +108,16 @@ const numberQuestion = z.strictObject({
   type: z.literal("number"),
   min: z.number().optional(),
   max: z.number().optional(),
-  integer: z.boolean().optional(),
+  /** Most decimal places allowed. 0 = whole numbers; absent = any precision. */
+  decimals: z.number().int().min(0).optional(),
+  ...placeholder,
 });
 
-const emailQuestion = z.strictObject({ ...questionBase, type: z.literal("email") });
-const phoneQuestion = z.strictObject({ ...questionBase, type: z.literal("phone") });
+const emailQuestion = z.strictObject({ ...questionBase, type: z.literal("email"), ...placeholder });
+const phoneQuestion = z.strictObject({ ...questionBase, type: z.literal("phone"), ...placeholder });
+const urlQuestion = z.strictObject({ ...questionBase, type: z.literal("url"), ...placeholder });
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
 
 export const datetimeModes = ["date", "time", "datetime"] as const;
 const datetimeQuestion = z.strictObject({
@@ -67,6 +125,9 @@ const datetimeQuestion = z.strictObject({
   type: z.literal("datetime"),
   /** What the respondent picks. Defaults to `datetime`. */
   mode: z.enum(datetimeModes).optional(),
+  /** Earliest and latest allowed date, `YYYY-MM-DD`. */
+  minDate: isoDate.optional(),
+  maxDate: isoDate.optional(),
 });
 
 const options = z.array(option).min(1, "A choice question needs at least one option");
@@ -158,6 +219,7 @@ type QuestionBody = z.infer<
   | typeof numberQuestion
   | typeof emailQuestion
   | typeof phoneQuestion
+  | typeof urlQuestion
   | typeof datetimeQuestion
   | typeof singleChoiceQuestion
   | typeof multiChoiceQuestion
@@ -189,6 +251,7 @@ const questionUnion = z.discriminatedUnion("type", [
   numberQuestion.extend(childrenShape),
   emailQuestion.extend(childrenShape),
   phoneQuestion.extend(childrenShape),
+  urlQuestion.extend(childrenShape),
   datetimeQuestion.extend(childrenShape),
   singleChoiceQuestion.extend(childrenShape),
   multiChoiceQuestion.extend(childrenShape),
@@ -202,15 +265,109 @@ const questionUnion = z.discriminatedUnion("type", [
   fileUploadQuestion.extend(childrenShape),
 ]);
 export const Question: z.ZodType<Question> = questionUnion;
+const questionTypeNames: ReadonlySet<string> = new Set(
+  questionUnion.options.map((o) => o.shape.type.value),
+);
+export const isQuestion = (item: { type: string }): item is Question =>
+  questionTypeNames.has(item.type);
 /** The question type names the schema accepts, for error messages. */
 export const questionTypes: readonly QuestionType[] = questionUnion.options.map(
   (o) => o.shape.type.value,
 );
 
+const textBlockObject = z.strictObject({
+  type: z.literal("text_block"),
+  id: textBlockId,
+  body: blockMd,
+  style: z.enum(["plain", "note", "warning"]).optional(),
+  show_if: condition.optional(),
+  align: alignValue.optional(),
+});
+export type TextBlock = z.infer<typeof textBlockObject>;
+
+const imageItemObject = z.strictObject({
+  type: z.literal("image"),
+  id: imageItemId,
+  image: imageId,
+  alt: z.string(),
+  caption: inlineMd.optional(),
+  size: z.enum(["small", "medium", "large", "full"]).optional(),
+  align: alignValue.optional(),
+  show_if: condition.optional(),
+});
+export type ImageItem = z.infer<typeof imageItemObject>;
+
+/** What a Row cell may hold: never a group or a row. */
+export type RowCell = Question | TextBlock | ImageItem;
+
+const rowCellUnion = z.discriminatedUnion("type", [
+  ...questionUnion.options,
+  textBlockObject,
+  imageItemObject,
+]);
+export const rowCellTypes: readonly RowCell["type"][] = rowCellUnion.options.map(
+  (o) => o.shape.type.value,
+);
+
+export type Row = {
+  type: "row";
+  id: string;
+  columns: RowCell[][];
+  widths?: "equal" | "1:2" | "2:1";
+  valign?: "top" | "center" | "bottom";
+  show_if?: string;
+};
+const rowObject = z.strictObject({
+  type: z.literal("row"),
+  id: rowId,
+  /** 2 or 3 columns (checked by validate, so an AI can build a row step by step). */
+  columns: z.array(z.array(rowCellUnion)),
+  widths: z.enum(["equal", "1:2", "2:1"]).optional(),
+  valign: z.enum(["top", "center", "bottom"]).optional(),
+  show_if: condition.optional(),
+});
+
+export type Group = {
+  type: "group";
+  id: string;
+  title: string;
+  body?: string;
+  show_if?: string;
+  align?: Align;
+  items: Item[];
+};
+/** Most groups that may be nested inside each other. */
+export const MAX_GROUP_DEPTH = 5;
+const groupObject = z.strictObject({
+  type: z.literal("group"),
+  id: groupId,
+  title: inlineMd,
+  body: blockMd.optional(),
+  show_if: condition.optional(),
+  align: alignValue.optional(),
+  items: z.lazy((): z.ZodType<Item[]> => z.array(itemUnion)),
+});
+
+/** Anything a Section, Group or question list may hold. */
+export type Item = Question | Group | TextBlock | ImageItem | Row;
+export type ItemType = Item["type"];
+
+const itemUnion = z.discriminatedUnion("type", [
+  ...questionUnion.options,
+  groupObject,
+  textBlockObject,
+  imageItemObject,
+  rowObject,
+]);
+export const Item: z.ZodType<Item> = itemUnion;
+/** The item type names the schema accepts, for error messages. */
+export const itemTypes: readonly ItemType[] = itemUnion.options.map((o) => o.shape.type.value);
+
 export const Section = z.strictObject({
   id: sectionId,
-  title: z.string().min(1),
-  questions: z.array(Question),
+  title: inlineMd,
+  show_if: condition.optional(),
+  items: z.array(Item),
 });
 export type Section = z.infer<typeof Section>;
 
@@ -233,30 +390,57 @@ export const defaultTheme: Theme = {
   background: "#ffffff",
 };
 
-/** Id of an uploaded file (logo, upload answers, signature image). */
+/** Id of an uploaded file (image library, upload answers, signature image). */
 export const fileId = z
   .string()
   .regex(/^[A-Za-z0-9_-]{6,64}$/, "File id must be 6-64 letters, digits, '_' or '-'");
 
-export const Logo = z.strictObject({ fileId });
+export const FormImage = z.strictObject({
+  id: imageId,
+  fileId,
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  alt: z.string().optional(),
+});
+export type FormImage = z.infer<typeof FormImage>;
+
+export const Logo = z.strictObject({
+  image: imageId,
+  size: z.enum(["small", "medium", "large"]).optional(),
+  align: z.enum(["start", "center"]).optional(),
+});
+export const Cover = z.strictObject({
+  image: imageId,
+  alt: z.string(),
+  height: z.enum(["short", "tall"]).optional(),
+});
 export const Welcome = z.strictObject({
-  title: z.string().min(1),
-  body: z.string().optional(),
+  title: inlineMd,
+  body: blockMd.optional(),
   buttonLabel: z.string().optional(),
 });
 export const Ending = z.strictObject({
-  title: z.string().min(1),
-  body: z.string().optional(),
+  title: inlineMd,
+  body: blockMd.optional(),
 });
+
+export const formLanguages = ["th", "en"] as const;
+export const formLayouts = ["scroll", "paged"] as const;
 
 export const Form = z.strictObject({
   schemaVersion: z.literal(1),
-  title: z.string().min(1),
+  title: inlineMd,
+  /** Defaults to `th`. */
+  language: z.enum(formLanguages).optional(),
+  /** Defaults to `scroll`. */
+  layout: z.enum(formLayouts).optional(),
   sections: z.array(Section),
   theme: Theme.optional(),
   logo: Logo.optional(),
+  cover: Cover.optional(),
   welcome: Welcome.optional(),
   ending: Ending.optional(),
+  images: z.array(FormImage).optional(),
 });
 export type Form = z.infer<typeof Form>;
 
@@ -269,6 +453,7 @@ const answerKinds = {
   number: "number",
   email: "string",
   phone: "string",
+  url: "string",
   datetime: "string",
   single_choice: "string",
   multi_choice: "list",

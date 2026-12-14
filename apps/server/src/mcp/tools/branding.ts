@@ -1,10 +1,10 @@
 import type { Database } from "@coforms/db";
-import { Operation } from "@coforms/engine";
+import { Theme, Welcome, Ending, type Operation } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { contrastWarning, fetchLogo, storeLogo } from "../../domain/branding";
-import { applyDraftOperation, type ApplyResult } from "../../domain/forms";
+import { applyDraftOperations, type ApplyResult } from "../../domain/forms";
 import { getDraftStatus } from "../../domain/status";
 import { treeSummary } from "../../domain/summary";
 import { testsLine } from "../../domain/test-cases";
@@ -18,10 +18,9 @@ const NOT_FOUND = toolError({ error: "Form not found. Use the formId returned by
 
 const formId = z.string().describe("The formId returned by create_form.");
 
-// Operation members by position: 7 set_theme, 8 set_logo, 9 set_welcome, 10 set_ending.
-const SetThemeInput = Operation.options[7].omit({ type: true }).extend({ formId });
-const SetWelcomeInput = Operation.options[9].omit({ type: true }).extend({ formId });
-const SetEndingInput = Operation.options[10].omit({ type: true }).extend({ formId });
+const SetThemeInput = { formId, theme: Theme.partial() };
+const SetWelcomeInput = { formId, welcome: Welcome.nullable() };
+const SetEndingInput = { formId, ending: Ending.nullable() };
 const SetLogoInput = {
   formId,
   imageUrl: z
@@ -50,6 +49,7 @@ async function resultOf(
     branding: {
       theme: applied.document.theme ?? null,
       logo: applied.document.logo ?? null,
+      images: applied.document.images ?? [],
       welcome: applied.document.welcome ?? null,
       ending: applied.document.ending ?? null,
     },
@@ -68,10 +68,10 @@ async function resultOf(
 export const brandingTools: ToolModule = (server, { db, storage }) => {
   const apply = async (p: Principal, id: string, op: Operation) =>
     resultOf(
-      await applyDraftOperation(db, {
+      await applyDraftOperations(db, {
         workspaceId: p.workspaceId,
         formId: id,
-        op,
+        ops: [op],
         actor: actorOf(p),
       }),
       db,
@@ -86,7 +86,7 @@ export const brandingTools: ToolModule = (server, { db, storage }) => {
       inputSchema: SetThemeInput,
     },
     async (input, extra) =>
-      apply(principalOf(extra.authInfo), input.formId, { type: "set_theme", theme: input.theme }),
+      apply(principalOf(extra.authInfo), input.formId, { type: "set_form", theme: input.theme }),
   );
 
   server.registerTool(
@@ -122,7 +122,7 @@ export const brandingTools: ToolModule = (server, { db, storage }) => {
     },
     async (input, extra) =>
       apply(principalOf(extra.authInfo), input.formId, {
-        type: "set_welcome",
+        type: "set_form",
         welcome: input.welcome,
       }),
   );
@@ -137,7 +137,7 @@ export const brandingTools: ToolModule = (server, { db, storage }) => {
     },
     async (input, extra) =>
       apply(principalOf(extra.authInfo), input.formId, {
-        type: "set_ending",
+        type: "set_form",
         ending: input.ending,
       }),
   );

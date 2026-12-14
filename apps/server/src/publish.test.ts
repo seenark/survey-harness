@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createApp } from "./app";
-import { applyDraftOperation, createForm } from "./domain/forms";
+import { applyDraftOperations, createForm } from "./domain/forms";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser, issueMcpAccessToken, resetDb } from "./test-support";
@@ -21,10 +21,10 @@ async function setup(email = "a@example.com") {
   const workspace = await getOrCreateWorkspace(db, signedIn.user.id);
   const form = await createForm(db, { workspaceId: workspace.id, title: "Car survey" });
   const add = async (parentId: string, question: Record<string, unknown>) => {
-    const r = await applyDraftOperation(db, {
+    const r = await applyDraftOperations(db, {
       workspaceId: workspace.id,
       formId: form.id,
-      op: { type: "add_question", parentId, question } as never,
+      ops: [{ type: "add_item", parentId, item: question } as never],
       actor: admin,
     });
     expect(r.ok).toBe(true);

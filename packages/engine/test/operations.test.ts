@@ -10,17 +10,17 @@ const load = (json: unknown): Form => {
 const car = load(carServiceForm);
 const q = (id: string, extra: object = {}) => ({ id, type: "text" as const, title: id, ...extra });
 
-describe("applyOperation add_question", () => {
+describe("applyOperation add_item", () => {
   test("appends to a section and returns a new valid Form without mutating the input", () => {
     const before = structuredClone(car);
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: q("q_plate"),
+      item: q("q_plate"),
     });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.form.sections[0]?.questions.map((x) => x.id)).toEqual([
+    expect(r.form.sections[0]?.items.map((x) => x.id)).toEqual([
       "q_fuel",
       "q_service",
       "q_non_ev_tip",
@@ -32,12 +32,12 @@ describe("applyOperation add_question", () => {
 
   test("inserts at an index", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
       index: 1,
-      question: q("q_plate"),
+      item: q("q_plate"),
     });
-    expect(r.ok && r.form.sections[0]?.questions.map((x) => x.id)).toEqual([
+    expect(r.ok && r.form.sections[0]?.items.map((x) => x.id)).toEqual([
       "q_fuel",
       "q_plate",
       "q_service",
@@ -47,9 +47,9 @@ describe("applyOperation add_question", () => {
 
   test("adds as a child of a question, at any depth", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "q_photos",
-      question: q("q_deep"),
+      item: q("q_deep"),
     });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -59,9 +59,9 @@ describe("applyOperation add_question", () => {
 
   test("rejects a duplicate id with a suggested fix", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: q("q_rating"),
+      item: q("q_rating"),
     });
     expect(r.ok).toBe(false);
     if (r.ok) return;
@@ -71,18 +71,18 @@ describe("applyOperation add_question", () => {
 
   test("rejects an id duplicated inside the new question's own children", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: q("q_x", { children: [q("q_x")] }),
+      item: q("q_x", { children: [q("q_x")] }),
     });
     expect(r.ok).toBe(false);
   });
 
   test("rejects an unknown parent and names the candidates", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_nope",
-      question: q("q_new"),
+      item: q("q_new"),
     });
     expect(r.ok).toBe(false);
     if (r.ok) return;
@@ -92,19 +92,19 @@ describe("applyOperation add_question", () => {
 
   test("rejects an out of range index", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
       index: 99,
-      question: q("q_new"),
+      item: q("q_new"),
     });
     expect(r.ok).toBe(false);
   });
 
   test("rejects an invalid question with the reason", () => {
     const r = applyOperation(car, {
-      type: "add_question",
+      type: "add_item",
       parentId: "s_vehicle",
-      question: { id: "BadId", type: "text", title: "x" } as never,
+      item: { id: "BadId", type: "text", title: "x" } as never,
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.message).toContain("id");

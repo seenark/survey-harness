@@ -36,7 +36,10 @@ function render(nodes: RichNode[]): ReactNode[] {
       case "list": {
         const List = n.ordered ? "ol" : "ul";
         return (
-          <List key={i} className={cn("space-y-0.5 pl-5", n.ordered ? "list-decimal" : "list-disc")}>
+          <List
+            key={i}
+            className={cn("space-y-0.5 pl-5", n.ordered ? "list-decimal" : "list-disc")}
+          >
             {n.items.map((item, j) => (
               <li key={j}>{render(item)}</li>
             ))}

@@ -7,12 +7,18 @@ export type SubmissionError = { questionId: string; message: string };
 
 export type CleanSubmission =
   | { ok: true; answers: Record<string, AnswerValue> }
-  | { ok: false; errors: SubmissionError[] };
+  | {
+      ok: false;
+      /** Visible required questions left unanswered. */
+      missing: string[];
+      /** Answers that are present but refused. */
+      invalid: SubmissionError[];
+    };
 
 /**
  * Validates a respondent's raw answers against the Form and returns the answers to store.
  *
- * - Answers to unknown or hidden questions are dropped.
+ * - Answers to unknown questions, or to questions hidden (directly or by a hidden section, group or row), are dropped.
  * - Choice values must belong to the question's visible options; a value from a hidden option is an error.
  * - A required question must be answered (a required consent must be accepted, a required matrix needs every row).
  * - Empty answers to optional questions are dropped.
@@ -22,17 +28,18 @@ export function cleanSubmission(
   form: Form,
   answers: Readonly<Record<string, unknown>>,
 ): CleanSubmission {
-  const errors: SubmissionError[] = [];
+  const missing: string[] = [];
+  const invalid: SubmissionError[] = [];
   const clean: Record<string, AnswerValue> = {};
 
   simulateWithHooks(form, answers as Answers, {
     resolveAnswer(q, raw, { visibleOptions, required }) {
       const fail = (message: string) => {
-        errors.push({ questionId: q.id, message });
+        invalid.push({ questionId: q.id, message });
         return undefined;
       };
       if (!isAnswered(raw)) {
-        if (required) return fail("This question is required");
+        if (required) missing.push(q.id);
         return undefined;
       }
 
@@ -64,5 +71,7 @@ export function cleanSubmission(
     },
   });
 
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, answers: clean };
+  return missing.length > 0 || invalid.length > 0
+    ? { ok: false, missing, invalid }
+    : { ok: true, answers: clean };
 }

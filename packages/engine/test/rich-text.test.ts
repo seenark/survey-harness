@@ -19,7 +19,11 @@ describe("rich text", () => {
 
   test("block lists and hard breaks", () => {
     expect(parseRichText("- a\n- b\n\n1. c\\\nd", "block")).toEqual([
-      { type: "list", ordered: false, items: [[{ type: "text", value: "a" }], [{ type: "text", value: "b" }]] },
+      {
+        type: "list",
+        ordered: false,
+        items: [[{ type: "text", value: "a" }], [{ type: "text", value: "b" }]],
+      },
       {
         type: "list",
         ordered: true,

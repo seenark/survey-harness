@@ -1,7 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Database } from "@coforms/db";
-import { cleanSubmission, walkQuestions, type Form, type SubmissionError } from "@coforms/engine";
+import {
+  cleanSubmission,
+  walkQuestions,
+  type CleanSubmission,
+  type Form,
+  type SubmissionError,
+} from "@coforms/engine";
 
 import { publishWorkspace } from "../events";
 import type { Storage } from "../storage";
@@ -189,6 +195,16 @@ export type SubmitPartialResult =
   | { ok: false; kind: "not_found" | "expired" | "too_large" }
   | { ok: false; kind: "invalid"; errors: SubmissionError[] };
 
+/** The refusal of a submission as one list of per-question messages (the wire format of 422 replies). */
+export function submissionErrors(
+  refused: Extract<CleanSubmission, { ok: false }>,
+): SubmissionError[] {
+  return [
+    ...refused.missing.map((questionId) => ({ questionId, message: "This question is required" })),
+    ...refused.invalid,
+  ];
+}
+
 /**
  * Validates the saved answers against the pinned Version and stores the cleaned result as a
  * Response. File answers must be files attached to this PartialResponse for that question; those
@@ -206,7 +222,7 @@ export async function submitPartial(
 
   if (answersTooLarge(partial.answers)) return { ok: false, kind: "too_large" };
   const cleaned = cleanSubmission(partial.document, partial.answers);
-  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: cleaned.errors };
+  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: submissionErrors(cleaned) };
 
   const files = await db.uploadedFile.findMany({
     where: { partialResponseId: partial.id },

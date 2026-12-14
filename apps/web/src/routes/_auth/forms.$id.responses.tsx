@@ -25,9 +25,7 @@ export const Route = createFileRoute("/_auth/forms/$id/responses")({
   loader: ({ params }) => fetchResponsesPage(params.id, 0),
   errorComponent: ({ error }) => (
     <div className="container mx-auto max-w-3xl px-4 py-6">
-      <ErrorState
-        title={error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดคำตอบไม่สำเร็จ"}
-      />
+      <ErrorState title={error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดคำตอบไม่สำเร็จ"} />
     </div>
   ),
   component: ResponsesPage,

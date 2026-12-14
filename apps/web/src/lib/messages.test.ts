@@ -49,10 +49,10 @@ describe("catalogue coverage", () => {
 
 describe("question titles", () => {
   const titles = new Map([["q_a", "ให้คะแนนบริการ"]]);
-  const add = { type: "add_question", ids: ["q_a"] };
+  const add = { type: "add_item", ids: ["q_a"] };
   test("uses the title when known, the id otherwise", () => {
     expect(formatOperation(add, titles)).toBe("เพิ่มคำถาม “ให้คะแนนบริการ”");
-    expect(formatOperation({ type: "add_question", ids: ["q_gone"] }, titles)).toBe("เพิ่มข้อ q_gone");
+    expect(formatOperation({ type: "add_item", ids: ["q_gone"] }, titles)).toBe("เพิ่มข้อ q_gone");
     expect(formatOperation(add)).toBe("เพิ่มข้อ q_a");
   });
   test("activity falls back the same way", () => {
@@ -69,7 +69,7 @@ const parsed = parseForm({
     {
       id: "s_a",
       title: "A",
-      questions: [
+      items: [
         {
           id: "q_fuel",
           type: "single_choice",

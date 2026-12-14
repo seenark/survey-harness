@@ -8,7 +8,7 @@ const parsed = parseForm({
     {
       id: "s_a",
       title: "A",
-      questions: [
+      items: [
         {
           id: "q_fuel",
           type: "single_choice",

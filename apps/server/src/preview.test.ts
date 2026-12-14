@@ -137,7 +137,7 @@ describe("status and activity", () => {
       entries: { kind: string; params: unknown; message: string; revisionId: string | null }[];
     };
     expect(all.entries.map((e) => e.message).slice(0, 2)).toEqual(["added q_two", "added q_one"]);
-    expect(all.entries[0]).toMatchObject({ kind: "add_question", params: { questionId: "q_two" } });
+    expect(all.entries[0]).toMatchObject({ kind: "add_item", params: { id: "q_two" } });
     expect(all.entries[0]!.revisionId).toBeString();
     const one = (await (await api(`/api/forms/${a.formId}/activity?limit=1`, a.cookie)).json()) as {
       entries: unknown[];
@@ -224,10 +224,10 @@ describe("history", () => {
     await addQuestion(a, "q_one");
     const rev = await db.revision.findFirstOrThrow({ where: { formId: a.formId } });
     expect(rev.operations).toEqual([
-      { type: "add_question", ids: ["q_one"], detail: { questionId: "q_one", parentId: "s_main" } },
+      { type: "add_item", ids: ["q_one"], detail: { id: "q_one", parentId: "s_main" } },
     ]);
     const entry = await db.activityEntry.findFirstOrThrow({
-      where: { formId: a.formId, kind: "add_question" },
+      where: { formId: a.formId, kind: "add_item" },
     });
     expect(entry.revisionId).toBe(rev.id);
     const created = await db.activityEntry.findFirstOrThrow({
@@ -268,7 +268,7 @@ describe("history", () => {
       [2, null],
       [1, 1],
     ]);
-    expect(revisions[0].operations[0]).toMatchObject({ type: "add_question", ids: ["q_two"] });
+    expect(revisions[0].operations[0]).toMatchObject({ type: "add_item", ids: ["q_two"] });
     expect(revisions[0].activity.map((x: any) => x.message)).toEqual(["added q_two"]);
     const loose = body.items.filter((i) => i.kind === "activity").map((i) => i.activity.message);
     expect(loose).toEqual(expect.arrayContaining(["published v1", 'created form "Ada\'s form"']));
@@ -319,17 +319,17 @@ describe("revisions", () => {
     expect(list.revisions[0]!.authorLabel).toBe("Ada's AI");
 
     const old = (await (await api(`/api/forms/${a.formId}/revisions/1`, a.cookie)).json()) as {
-      document: { sections: { questions: { id: string }[] }[] };
+      document: { sections: { items: { id: string }[] }[] };
     };
-    expect(old.document.sections[0]!.questions.map((q) => q.id)).toEqual(["q_one"]);
+    expect(old.document.sections[0]!.items.map((q) => q.id)).toEqual(["q_one"]);
 
     const res = await postJson(`/api/forms/${a.formId}/revisions/1/revert`, a.cookie);
     expect(((await res.json()) as { revision: number }).revision).toBe(3);
 
     const form = (await (await api(`/api/forms/${a.formId}`, a.cookie)).json()) as {
-      document: { sections: { questions: { id: string }[] }[] };
+      document: { sections: { items: { id: string }[] }[] };
     };
-    expect(form.document.sections[0]!.questions.map((q) => q.id)).toEqual(["q_one"]);
+    expect(form.document.sections[0]!.items.map((q) => q.id)).toEqual(["q_one"]);
     const after = (await (await api(`/api/forms/${a.formId}/revisions`, a.cookie)).json()) as {
       revisions: { number: number; authorLabel: string }[];
     };
@@ -345,9 +345,9 @@ describe("revisions", () => {
     expect(reverted.revisionId).toBeString();
     // the older revision is untouched
     const two = (await (await api(`/api/forms/${a.formId}/revisions/2`, a.cookie)).json()) as {
-      document: { sections: { questions: unknown[] }[] };
+      document: { sections: { items: unknown[] }[] };
     };
-    expect(two.document.sections[0]!.questions).toHaveLength(2);
+    expect(two.document.sections[0]!.items).toHaveLength(2);
   });
 
   test("MCP revert restores and records the AI as author", async () => {

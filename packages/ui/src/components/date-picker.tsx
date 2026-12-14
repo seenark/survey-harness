@@ -123,7 +123,9 @@ function DatePicker({
       }}
       triggerChildren={
         <>
-          <span className={cn("truncate", !text && "text-[var(--co-muted,var(--muted-foreground))]")}>
+          <span
+            className={cn("truncate", !text && "text-[var(--co-muted,var(--muted-foreground))]")}
+          >
             {text || placeholder || t.placeholder}
           </span>
           <CalendarIcon className="size-4 shrink-0 opacity-60" aria-hidden />
@@ -280,21 +282,46 @@ function Calendar({
   const todayDisabled = outOfRange(today);
 
   return (
-    <div className="p-3 text-sm" role="dialog" aria-label={`${months[focused.month - 1]} ${displayYear(focused.year, calendar)}`}>
+    <div
+      className="p-3 text-sm"
+      role="dialog"
+      aria-label={`${months[focused.month - 1]} ${displayYear(focused.year, calendar)}`}
+    >
       <div className="mb-2 flex items-center justify-between gap-1">
         <div className="flex">
-          {nav(t.prevYear, addMonths(focused, -12), <ChevronsLeftIcon className="size-4" aria-hidden />)}
-          {nav(t.prevMonth, addMonths(focused, -1), <ChevronLeftIcon className="size-4" aria-hidden />)}
+          {nav(
+            t.prevYear,
+            addMonths(focused, -12),
+            <ChevronsLeftIcon className="size-4" aria-hidden />,
+          )}
+          {nav(
+            t.prevMonth,
+            addMonths(focused, -1),
+            <ChevronLeftIcon className="size-4" aria-hidden />,
+          )}
         </div>
         <div aria-live="polite" className="font-medium">
           {months[focused.month - 1]} {displayYear(focused.year, calendar)}
         </div>
         <div className="flex">
-          {nav(t.nextMonth, addMonths(focused, 1), <ChevronRightIcon className="size-4" aria-hidden />)}
-          {nav(t.nextYear, addMonths(focused, 12), <ChevronsRightIcon className="size-4" aria-hidden />)}
+          {nav(
+            t.nextMonth,
+            addMonths(focused, 1),
+            <ChevronRightIcon className="size-4" aria-hidden />,
+          )}
+          {nav(
+            t.nextYear,
+            addMonths(focused, 12),
+            <ChevronsRightIcon className="size-4" aria-hidden />,
+          )}
         </div>
       </div>
-      <div ref={gridRef} role="grid" onKeyDown={onKeyDown} aria-label={`${months[focused.month - 1]} ${displayYear(focused.year, calendar)}`}>
+      <div
+        ref={gridRef}
+        role="grid"
+        onKeyDown={onKeyDown}
+        aria-label={`${months[focused.month - 1]} ${displayYear(focused.year, calendar)}`}
+      >
         <div role="row" className="grid grid-cols-7">
           {weekdays.map((w) => (
             <div
@@ -316,7 +343,12 @@ function Calendar({
               const off = outOfRange(d);
               const isFocused = iso === toIsoDate(focused);
               return (
-                <div key={di} role="gridcell" aria-selected={isSelected || undefined} className="flex justify-center">
+                <div
+                  key={di}
+                  role="gridcell"
+                  aria-selected={isSelected || undefined}
+                  className="flex justify-center"
+                >
                   <button
                     type="button"
                     data-date={iso}
@@ -331,7 +363,8 @@ function Calendar({
                       "flex size-9 items-center justify-center rounded-full tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-[var(--co-brand,var(--ring))]",
                       !off && !isSelected && "hover:bg-[var(--co-brand-soft,var(--muted))]",
                       isToday && !isSelected && "ring-1 ring-[var(--co-border,var(--border))]",
-                      isSelected && "bg-[var(--co-brand,var(--primary))] text-[var(--co-on-brand,var(--primary-foreground))]",
+                      isSelected &&
+                        "bg-[var(--co-brand,var(--primary))] text-[var(--co-on-brand,var(--primary-foreground))]",
                       off && "cursor-not-allowed opacity-30",
                     )}
                   >

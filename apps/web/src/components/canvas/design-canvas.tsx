@@ -322,7 +322,7 @@ export function DesignCanvas({
     }
   }
 
-  if (document.sections.length === 0 || document.sections.every((s) => s.questions.length === 0)) {
+  if (document.sections.length === 0 || document.sections.every((s) => s.items.length === 0)) {
     return (
       <div className="space-y-4">
         {formLevel.length > 0 ? (

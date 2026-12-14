@@ -1,8 +1,11 @@
 import {
+  isQuestion,
   simulate,
+  walkQuestions,
   type Answers,
   type AnswerValue,
   type Form,
+  type Item,
   type Question,
   type Simulation,
 } from "@coforms/engine";
@@ -65,14 +68,17 @@ function Frame({
   );
 }
 
+/** Public URL of an image in the Form's library, or undefined when the library lacks it. */
+export function imageSrc(form: Form, image: string): string | undefined {
+  const fileId = form.images?.find((i) => i.id === image)?.fileId;
+  return fileId ? `/api/public/logos/${fileId}` : undefined;
+}
+
 function Logo({ form }: { form: Form }) {
-  if (!form.logo) return null;
+  const src = form.logo && imageSrc(form, form.logo.image);
+  if (!src) return null;
   return (
-    <img
-      src={`/api/public/logos/${form.logo.fileId}`}
-      alt=""
-      className="mb-6 h-12 w-auto max-w-full object-contain object-left"
-    />
+    <img src={src} alt="" className="mb-6 h-12 w-auto max-w-full object-contain object-left" />
   );
 }
 
@@ -152,8 +158,10 @@ function Reveal({ show, children }: { show: boolean; children: React.ReactNode }
 }
 
 type Ctx = {
+  form: Form;
   sim: Simulation;
   visible: ReadonlySet<string>;
+  visibleItems: ReadonlySet<string>;
   required: ReadonlySet<string>;
   answers: Answers;
   errors: Record<string, string>;
@@ -259,8 +267,47 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   );
 }
 
-function hasVisible(questions: Question[], visible: ReadonlySet<string>): boolean {
-  return questions.some((q) => visible.has(q.id));
+/** Questions render in full; groups, text blocks, images and rows get a minimal rendering. */
+function ItemNode({ item, ctx }: { item: Item; ctx: Ctx }) {
+  if (isQuestion(item)) return <QuestionNode q={item} ctx={ctx} />;
+  let body: React.ReactNode = null;
+  switch (item.type) {
+    case "group":
+      body = (
+        <>
+          <h3 className="text-xl font-semibold">{item.title}</h3>
+          {item.body ? <p className="mt-1.5 whitespace-pre-line">{item.body}</p> : null}
+          <div className="mt-6">
+            {item.items.map((child) => (
+              <ItemNode key={child.id} item={child} ctx={ctx} />
+            ))}
+          </div>
+        </>
+      );
+      break;
+    case "text_block":
+      body = <p className="whitespace-pre-line">{item.body}</p>;
+      break;
+    case "image": {
+      const src = imageSrc(ctx.form, item.image);
+      body = src ? (
+        <figure>
+          <img src={src} alt={item.alt} className="h-auto max-w-full" />
+          {item.caption ? <figcaption className="mt-2 text-base">{item.caption}</figcaption> : null}
+        </figure>
+      ) : null;
+      break;
+    }
+    case "row":
+      body = item.columns.flat().map((cell) => <ItemNode key={cell.id} item={cell} ctx={ctx} />);
+      break;
+  }
+  if (body === null) return null;
+  return (
+    <Reveal show={ctx.visibleItems.has(item.id)}>
+      <div className="mb-10">{body}</div>
+    </Reveal>
+  );
 }
 
 function isAnswered(v: Answers[string]): boolean {
@@ -309,6 +356,7 @@ export function FormRenderer({
   const uid = React.useId();
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
   const visible = React.useMemo(() => new Set(sim.visibleQuestions), [sim]);
+  const visibleItems = React.useMemo(() => new Set(sim.visibleItems), [sim]);
   const required = React.useMemo(() => new Set(sim.requiredQuestions), [sim]);
 
   // Hidden questions keep their answers in state (the server drops them); never write stale
@@ -327,8 +375,10 @@ export function FormRenderer({
   );
 
   const ctx: Ctx = {
+    form,
     sim,
     visible,
+    visibleItems,
     required,
     answers,
     errors: errors ?? {},
@@ -344,14 +394,10 @@ export function FormRenderer({
   const summaryRef = React.useRef<HTMLDivElement>(null);
   const summary = React.useMemo(() => {
     const out: { id: string; title: string; message: string }[] = [];
-    const walk = (qs: Question[]) => {
-      for (const q of qs) {
-        const message = errors?.[q.id];
-        if (message) out.push({ id: q.id, title: q.title, message });
-        if (q.children) walk(q.children);
-      }
-    };
-    for (const s of form.sections) walk(s.questions);
+    walkQuestions(form, (q) => {
+      const message = errors?.[q.id];
+      if (message) out.push({ id: q.id, title: q.title, message });
+    });
     return out;
   }, [form, errors]);
   // Errors arrive after a failed submit: bring the summary into view and focus it.
@@ -411,7 +457,7 @@ export function FormRenderer({
           </div>
         ) : null}
         {form.sections.map((section) => (
-          <Reveal key={section.id} show={hasVisible(section.questions, visible)}>
+          <Reveal key={section.id} show={sim.visibleSections.includes(section.id)}>
             {/* A lone section's title is noise to respondents; only label sections when there are several. */}
             <section
               aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
@@ -422,8 +468,8 @@ export function FormRenderer({
                   {section.title}
                 </h2>
               ) : null}
-              {section.questions.map((q) => (
-                <QuestionNode key={q.id} q={q} ctx={ctx} />
+              {section.items.map((item) => (
+                <ItemNode key={item.id} item={item} ctx={ctx} />
               ))}
             </section>
           </Reveal>

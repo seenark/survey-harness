@@ -48,6 +48,7 @@ function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps)
     "aria-invalid": invalid || undefined,
     "aria-describedby": describedBy,
     className: inputClass,
+    placeholder: "placeholder" in q ? q.placeholder : undefined,
   };
   const set = (s: string) => onChange(s === "" ? undefined : s);
   if (q.type === "long_text") {
@@ -63,9 +64,10 @@ function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps)
   const kind = {
     email: { type: "email", autoComplete: "email", inputMode: "email" },
     phone: { type: "tel", autoComplete: "tel", inputMode: "tel" },
+    url: { type: "url", autoComplete: "url", inputMode: "url" },
     text: { type: "text" },
   } as const;
-  const k = kind[q.type as "email" | "phone" | "text"];
+  const k = kind[q.type as "email" | "phone" | "url" | "text"];
   return <input {...props} {...k} onChange={(e) => set(e.target.value)} />;
 }
 
@@ -83,10 +85,10 @@ function NumberField({ q, id, value, onChange, invalid, describedBy }: FieldProp
     <input
       id={id}
       type="number"
-      inputMode={q.integer ? "numeric" : "decimal"}
+      inputMode={q.decimals === 0 ? "numeric" : "decimal"}
       min={q.min}
       max={q.max}
-      step={q.integer ? 1 : "any"}
+      step={q.decimals === undefined ? "any" : q.decimals === 0 ? 1 : 10 ** -q.decimals}
       value={draft}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
@@ -540,6 +542,7 @@ export function Field(props: FieldProps) {
     case "long_text":
     case "email":
     case "phone":
+    case "url":
       return <TextField {...props} />;
     case "number":
       return <NumberField {...(props as FieldProps<Of<"number">>)} q={q} />;

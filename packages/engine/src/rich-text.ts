@@ -34,7 +34,10 @@ function convert(md: string, mode: RichMode, problems: RichTextProblem[]): RichN
   const unsupported = (detail: string) => problems.push({ code: "rich_text_unsupported", detail });
   const source = (n: { position?: { start: { offset?: number }; end: { offset?: number } } }) =>
     md.slice(n.position?.start.offset ?? 0, n.position?.end.offset ?? 0);
-  const literal = (n: Parameters<typeof source>[0]): RichNode => ({ type: "text", value: source(n) });
+  const literal = (n: Parameters<typeof source>[0]): RichNode => ({
+    type: "text",
+    value: source(n),
+  });
 
   const inline = (nodes: PhrasingContent[]): RichNode[] =>
     nodes.map((n): RichNode => {
@@ -53,7 +56,10 @@ function convert(md: string, mode: RichMode, problems: RichTextProblem[]): RichN
           if (protocol && ALLOWED_PROTOCOLS.has(protocol)) {
             return { type: "link", href: n.url, children: inline(n.children) };
           }
-          problems.push({ code: "link_scheme_not_allowed", detail: protocol ?? "relative_or_invalid" });
+          problems.push({
+            code: "link_scheme_not_allowed",
+            detail: protocol ?? "relative_or_invalid",
+          });
           return literal(n);
         }
         case "html":
@@ -69,7 +75,9 @@ function convert(md: string, mode: RichMode, problems: RichTextProblem[]): RichN
       }
     });
 
-  const paragraph = (n: Extract<RootContent, { type: "paragraph" }>): Extract<RichNode, { type: "paragraph" }> => {
+  const paragraph = (
+    n: Extract<RootContent, { type: "paragraph" }>,
+  ): Extract<RichNode, { type: "paragraph" }> => {
     if (TABLE_DELIMITER.test(source(n))) unsupported("table");
     return { type: "paragraph", children: inline(n.children) };
   };

@@ -54,10 +54,7 @@ function HistoryPage() {
       ) : items === null ? (
         <SkeletonRows rows={5} />
       ) : items.length === 0 ? (
-        <EmptyState
-          title="ยังไม่มีประวัติ"
-          description="ทุกการแก้ไขฉบับร่างจะถูกบันทึกไว้ที่นี่ และย้อนกลับได้"
-        />
+        <EmptyState title="ยังไม่มีประวัติ" description="ทุกการแก้ไขฉบับร่างจะถูกบันทึกไว้ที่นี่ และย้อนกลับได้" />
       ) : (
         <Timeline items={items} titles={titles} onRevert={setReverting} />
       )}

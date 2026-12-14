@@ -17,8 +17,19 @@ type T = {
   elems?: T[];
 };
 
+/** Who owns a Condition: a question, or a section/group/row/text block/image (a gate). */
+type Owner = {
+  id: string;
+  /** Question: its position. Gate: number of questions before it. */
+  index: number;
+  isQuestion: boolean;
+  /** Ids of the questions and containers around it. */
+  ancestors: string[];
+  location: Issue["location"];
+};
+
 type Site = {
-  owner: QInfo;
+  owner: Owner;
   source: string;
   field: "show_if" | "required_if";
   optionValue?: string;
@@ -30,7 +41,7 @@ const ALLOWED =
 
 export type StaticResult = {
   issues: Issue[];
-  /** Questions whose own show_if is broken or part of a cycle: layer 2 cannot judge them. */
+  /** Questions and gates whose own show_if is broken or part of a cycle: layer 2 cannot judge them. */
   unreliable: Set<string>;
 };
 
@@ -39,8 +50,28 @@ export function staticIssues(model: Model): StaticResult {
   const unreliable = new Set<string>();
   const edges = new Map<string, Set<string>>();
 
-  for (const owner of model.list) {
-    const q = owner.q;
+  for (const gate of model.gates) {
+    const owner: Owner = {
+      id: gate.id,
+      index: gate.index,
+      isQuestion: false,
+      ancestors: gate.ancestors,
+      location: gate.kind === "section" ? { sectionId: gate.id } : { itemId: gate.id },
+    };
+    const found = checkSite(model, { owner, source: gate.show_if, field: "show_if" }, new Map());
+    issues.push(...found);
+    if (found.some((i) => i.severity === "error")) unreliable.add(gate.id);
+  }
+
+  for (const info of model.list) {
+    const q = info.q;
+    const owner: Owner = {
+      id: q.id,
+      index: info.index,
+      isQuestion: true,
+      ancestors: info.ancestors,
+      location: { questionId: q.id },
+    };
     const sites: Site[] = [];
     if (q.show_if !== undefined) sites.push({ owner, source: q.show_if, field: "show_if" });
     if (q.required_if !== undefined) {
@@ -91,10 +122,10 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
   const out: Issue[] = [];
   const seen = new Set<string>();
   const where = site.optionValue
-    ? `option "${site.optionValue}" of ${site.owner.q.id}`
-    : `${site.field} of ${site.owner.q.id}`;
+    ? `option "${site.optionValue}" of ${site.owner.id}`
+    : `${site.field} of ${site.owner.id}`;
   const location: Issue["location"] = {
-    questionId: site.owner.q.id,
+    ...site.owner.location,
     field: site.field,
     ...(site.optionValue !== undefined && { optionValue: site.optionValue }),
   };
@@ -107,7 +138,7 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
       severity: "error",
       message: `${where}, Condition \`${site.source}\`: ${message}`,
       params: {
-        questionId: site.owner.q.id,
+        ...(site.owner.isQuestion ? { questionId: site.owner.id } : { itemId: site.owner.id }),
         field: site.field,
         source: site.source,
         ...(site.optionValue !== undefined && {
@@ -134,8 +165,8 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
   }
 
   const ids = [...model.byId.keys()];
-  const edge = edges.get(site.owner.q.id) ?? new Set<string>();
-  edges.set(site.owner.q.id, edge);
+  const edge = edges.get(site.owner.id) ?? new Set<string>();
+  edges.set(site.owner.id, edge);
 
   const ident = (name: string): T => {
     const target = model.byId.get(name);
@@ -152,25 +183,28 @@ function checkSite(model: Model, site: Site, edges: Map<string, Set<string>>): I
       return UNKNOWN;
     }
     edge.add(name);
-    if (target.index === site.owner.index) {
+    const { owner } = site;
+    if (owner.isQuestion && target.index === owner.index) {
       err(
         "condition_self_reference",
         `"${name}" is the question this Condition belongs to`,
         `Remove the reference to "${name}"; a question cannot depend on its own answer.`,
         { name, relation: "self" },
       );
-    } else if (target.ancestors.includes(site.owner.q.id)) {
+    } else if (target.ancestors.includes(owner.id)) {
       err(
         "condition_self_reference",
-        `"${name}" is a descendant of ${site.owner.q.id}, which is only visible after ${site.owner.q.id} is answered`,
-        `Reference a question that comes before ${site.owner.q.id} instead of "${name}".`,
+        owner.isQuestion
+          ? `"${name}" is a descendant of ${owner.id}, which is only visible after ${owner.id} is answered`
+          : `"${name}" is inside ${owner.id}, which is only visible once this Condition holds`,
+        `Reference a question that comes before ${owner.id} instead of "${name}".`,
         { name, relation: "descendant" },
       );
-    } else if (target.index > site.owner.index) {
+    } else if (owner.isQuestion ? target.index > owner.index : target.index >= owner.index) {
       err(
         "condition_forward_reference",
-        `"${name}" comes later in the form than ${site.owner.q.id}, so it is not answered yet when this Condition is evaluated`,
-        `Move "${name}" before ${site.owner.q.id}, or reference a question that comes earlier.`,
+        `"${name}" comes later in the form than ${owner.id}, so it is not answered yet when this Condition is evaluated`,
+        `Move "${name}" before ${owner.id}, or reference a question that comes earlier.`,
         { name },
       );
     }

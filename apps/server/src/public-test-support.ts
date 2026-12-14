@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createApp } from "./app";
-import { applyDraftOperation, createForm } from "./domain/forms";
+import { applyDraftOperations, createForm } from "./domain/forms";
 import { ENV } from "./env.server";
 import { auth, db, storage } from "./services";
 import { createSignedInUser } from "./test-support";
@@ -18,10 +18,10 @@ export async function setupForm(questions: Record<string, unknown>[]) {
   const workspace = await getOrCreateWorkspace(db, signedIn.user.id);
   const form = await createForm(db, { workspaceId: workspace.id, title: "Survey" });
   const add = async (question: Record<string, unknown>) => {
-    const r = await applyDraftOperation(db, {
+    const r = await applyDraftOperations(db, {
       workspaceId: workspace.id,
       formId: form.id,
-      op: { type: "add_question", parentId: "s_main", question } as never,
+      ops: [{ type: "add_item", parentId: "s_main", item: question } as never],
       actor: { kind: "admin", label: "test" },
     });
     expect(r.ok).toBe(true);

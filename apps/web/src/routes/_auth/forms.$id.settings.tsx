@@ -5,6 +5,7 @@ import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
+import { imageSrc } from "@/components/form-renderer";
 import { themeStyle } from "@/components/form-renderer/theme";
 import { usePreview } from "@/lib/preview";
 
@@ -81,7 +82,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
       <div className="flex flex-wrap items-center gap-3">
         {document.logo ? (
           <img
-            src={`/api/public/logos/${document.logo.fileId}`}
+            src={imageSrc(document, document.logo.image)}
             alt="โลโก้ปัจจุบัน"
             className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
           />

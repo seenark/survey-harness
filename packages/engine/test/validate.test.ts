@@ -22,11 +22,11 @@ const choice = (id: string, values: string[], extra: object = {}) => ({
   ...extra,
 });
 
-function form(...questions: unknown[]): Form {
+function form(...items: unknown[]): Form {
   const r = parseForm({
     schemaVersion: 1,
     title: "T",
-    sections: [{ id: "s_a", title: "A", questions }],
+    sections: [{ id: "s_a", title: "A", items }],
   });
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
   return r.form;
@@ -68,10 +68,10 @@ describe("validate layer 1", () => {
 
   test("unknown identifier suggests the nearest question id", () => {
     const f = carServiceForm as {
-      sections: { questions: { children?: { show_if?: string }[] }[] }[];
+      sections: { items: { children?: { show_if?: string }[] }[] }[];
     };
     const broken = structuredClone(f);
-    broken.sections[1]!.questions[0]!.children![0]!.show_if = "q_ratng <= 2";
+    broken.sections[1]!.items[0]!.children![0]!.show_if = "q_ratng <= 2";
     const r = parseForm(broken);
     if (!r.ok) throw new Error("invalid");
     const i = find(validate(r.form), "condition_unknown_question");
@@ -240,9 +240,9 @@ describe("validate layer 2", () => {
 
   test("car service variant with < 2 and >= 3 reports the gap at 2", () => {
     const broken = structuredClone(carServiceForm) as {
-      sections: { questions: { children?: Record<string, unknown>[] }[] }[];
+      sections: { items: { children?: Record<string, unknown>[] }[] }[];
     };
-    const kids = broken.sections[1]!.questions[0]!.children!;
+    const kids = broken.sections[1]!.items[0]!.children!;
     kids[0]!.show_if = "q_rating < 2";
     kids[0]!.required_if = "q_rating < 2";
     kids.push({

@@ -40,7 +40,15 @@ export function Koala({
       <ellipse cx="32" cy="62" rx="20" ry="11" fill={FUR} />
       {pose === "waving" ? (
         <g>
-          <rect x="47" y="30" width="8" height="22" rx="4" fill={FUR} transform="rotate(20 51 48)" />
+          <rect
+            x="47"
+            y="30"
+            width="8"
+            height="22"
+            rx="4"
+            fill={FUR}
+            transform="rotate(20 51 48)"
+          />
           <circle cx="57" cy="29" r="5" fill={MUZZLE} />
         </g>
       ) : null}
@@ -70,9 +78,21 @@ export function Koala({
       <ellipse cx="32" cy="38.5" rx="4.2" ry="3" fill={INK} />
       {/* mouth */}
       {pose === "waving" || pose === "default" ? (
-        <path d="M28.5 44q3.5 3 7 0" stroke={INK} strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        <path
+          d="M28.5 44q3.5 3 7 0"
+          stroke={INK}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          fill="none"
+        />
       ) : pose === "confused" ? (
-        <path d="M28 45q2-2 4 0t4 0" stroke={INK} strokeWidth="1.6" strokeLinecap="round" fill="none" />
+        <path
+          d="M28 45q2-2 4 0t4 0"
+          stroke={INK}
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          fill="none"
+        />
       ) : (
         <ellipse cx="32" cy="45" rx="1.6" ry="1.2" fill={INK} />
       )}

@@ -121,7 +121,7 @@ describe("runTests: coverage", () => {
         {
           id: "s_a",
           title: "s",
-          questions: [
+          items: [
             { id: "q_rating", type: "rating", title: "r", required: true },
             {
               id: "q_why",
@@ -164,7 +164,7 @@ describe("runTests: coverage", () => {
         {
           id: "s_a",
           title: "s",
-          questions: [
+          items: [
             ...qs,
             {
               id: "q_x",

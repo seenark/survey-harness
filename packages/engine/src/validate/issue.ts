@@ -20,6 +20,19 @@ export const ISSUE_CODES = [
   "condition_gap",
   "path_too_long",
   "exploration_capped",
+  "rich_text_unsupported",
+  "link_scheme_not_allowed",
+  "image_missing_alt",
+  "unknown_image",
+  "validation_syntax",
+  "validation_type_mismatch",
+  "validation_forward_reference",
+  "row_column_count",
+  "section_never_visible",
+  "group_empty",
+  "no_cover",
+  "no_logo",
+  "long_form_not_paged",
 ] as const;
 
 export type Issue = {
@@ -31,6 +44,8 @@ export type Issue = {
   params: Params;
   location: {
     questionId?: string;
+    /** A group, text block, image or row. */
+    itemId?: string;
     optionValue?: string;
     sectionId?: string;
     field?: string;

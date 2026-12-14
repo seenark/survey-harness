@@ -1,9 +1,9 @@
 import { lookup } from "node:dns/promises";
-import type { Form } from "@coforms/engine";
+import type { Form, FormImage } from "@coforms/engine";
 import type { Database } from "@coforms/db";
 
 import type { Storage } from "../storage";
-import { applyDraftOperation, type Actor } from "./forms";
+import { applyDraftOperations, type Actor } from "./forms";
 
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 export const LOGO_FETCH_TIMEOUT_MS = 5_000;
@@ -258,7 +258,52 @@ export async function fetchLogo(
   }
 }
 
-/** Stores a validated logo image under a random id and sets it on the Draft. */
+const be32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at);
+const le24 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
+
+/**
+ * Pixel size read from the image header. shortcut: bytes with no readable size report 1x1,
+ * so a truncated file is still stored; replace when the image library validates uploads.
+ */
+export function imageSize(bytes: Uint8Array, type: string): { width: number; height: number } {
+  const unknown = { width: 1, height: 1 };
+  if (type === "image/png" && bytes.length >= 24) {
+    return { width: be32(bytes, 16) || 1, height: be32(bytes, 20) || 1 };
+  }
+  if (type === "image/webp" && bytes.length >= 30) {
+    const chunk = String.fromCharCode(...bytes.subarray(12, 16));
+    if (chunk === "VP8X") return { width: le24(bytes, 24) + 1, height: le24(bytes, 27) + 1 };
+    if (chunk === "VP8 ") {
+      return {
+        width: (bytes[26]! | (bytes[27]! << 8)) & 0x3fff,
+        height: (bytes[28]! | (bytes[29]! << 8)) & 0x3fff,
+      };
+    }
+    if (chunk === "VP8L") {
+      const bits = bytes[21]! | (bytes[22]! << 8) | (bytes[23]! << 16) | (bytes[24]! << 24);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+  }
+  if (type === "image/jpeg") {
+    for (let at = 2; at + 9 < bytes.length;) {
+      if (bytes[at] !== 0xff) break;
+      const marker = bytes[at + 1]!;
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return {
+          height: (bytes[at + 5]! << 8) | bytes[at + 6]!,
+          width: (bytes[at + 7]! << 8) | bytes[at + 8]!,
+        };
+      }
+      at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!);
+    }
+  }
+  return unknown;
+}
+
+/**
+ * Stores a validated logo image under a random id, adds it to the Form's image library
+ * (`img_<short>`) and points the logo at it, all in one Revision.
+ */
 export async function storeLogo(
   db: Database,
   storage: Storage,
@@ -277,10 +322,16 @@ export async function storeLogo(
   if (!owned) return { ok: false, kind: "not_found" } as const;
   const fileId = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
   await storage.write(logoKey(fileId), input.bytes, input.type);
-  const applied = await applyDraftOperation(db, {
+  const image: FormImage = {
+    id: `img_${Buffer.from(crypto.getRandomValues(new Uint8Array(6))).toString("hex")}`,
+    fileId,
+    ...imageSize(input.bytes, input.type),
+  };
+  const applied = await applyDraftOperations(db, {
     workspaceId: input.workspaceId,
     formId: input.formId,
-    op: { type: "set_logo", fileId },
+    ops: [{ type: "set_form", logo: { image: image.id } }],
+    images: [image],
     actor: input.actor,
   });
   if (!applied.ok) await storage.delete(logoKey(fileId)).catch(() => {});

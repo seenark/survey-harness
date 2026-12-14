@@ -1,8 +1,8 @@
-import { Form, Operation } from "@coforms/engine";
+import { Form, Question, type Operation } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { applyDraftOperation, createForm, getForm } from "../../domain/forms";
+import { applyDraftOperations, createForm, getForm } from "../../domain/forms";
 import { getDraftStatus } from "../../domain/status";
 import { treeSummary } from "../../domain/summary";
 import { testsLine } from "../../domain/test-cases";
@@ -33,44 +33,67 @@ const CONDITION_RULES = `Conditions (show_if, required_if, option show_if) are C
 
 const formId = z.string().describe("The formId returned by create_form.");
 
-/** Input of an engine Operation member as a tool: the discriminator is implied by the tool. */
-const AddQuestionInput = Operation.options[0].omit({ type: true }).extend({
+const AddQuestionInput = {
   formId,
   parentId: z
     .string()
     .describe(
       "Where to add: a section id (e.g. 's_main') to add a top-level question, or a question id to add a child question that appears under it.",
     ),
-});
-const UpdateQuestionInput = Operation.options[1].omit({ type: true }).extend({ formId });
-const MoveInput = Operation.options[2].omit({ type: true }).extend({ formId });
-const DeleteQuestionInput = Operation.options[3].omit({ type: true }).extend({ formId });
-const RenameIdInput = Operation.options[4].omit({ type: true }).extend({
+  index: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Position among the siblings; appended when omitted."),
+  question: Question,
+};
+const UpdateQuestionInput = {
   formId,
+  questionId: z.string(),
+  patch: z.record(z.string(), z.unknown()),
+};
+const MoveInput = {
+  formId,
+  questionId: z.string(),
+  newParentId: z.string(),
+  index: z.number().int().nonnegative().optional(),
+};
+const DeleteQuestionInput = { formId, questionId: z.string(), force: z.boolean().optional() };
+const RenameIdInput = {
+  formId,
+  from: z.string(),
+  to: z.string(),
   questionId: z
     .string()
     .optional()
     .describe(
       "Omit to rename a question or section id (from -> to). Give a question id to rename an OPTION VALUE of that question instead (from and to are then option values).",
     ),
-});
-const SetConditionInput = Operation.options[6].omit({ type: true }).extend({ formId });
-const SetTitleInput = Operation.options[11].omit({ type: true }).extend({ formId });
+};
+const SetConditionInput = {
+  formId,
+  questionId: z.string(),
+  optionValue: z.string().optional(),
+  field: z.enum(["show_if", "required_if"]),
+  condition: z.string().min(1).nullable(),
+};
+const SetTitleInput = { formId, title: z.string().min(1) };
 
 /**
- * Applies `op` and builds the reply every write tool shares: the tree, the validation issues
+ * Applies `ops` as one Revision and builds the reply every write tool shares: the tree, the validation issues
  * (with suggested fixes) and the test status line. Engine refusals become tool errors.
  */
 async function writeResult(
-  db: Parameters<typeof applyDraftOperation>[0],
+  db: Parameters<typeof applyDraftOperations>[0],
   p: Principal,
   formId: string,
-  op: Operation,
+  ...ops: Operation[]
 ): Promise<CallToolResult> {
-  const result = await applyDraftOperation(db, {
+  const result = await applyDraftOperations(db, {
     workspaceId: p.workspaceId,
     formId,
-    op,
+    ops,
     actor: actorOf(p),
   });
   if (!result.ok) {
@@ -164,10 +187,10 @@ Test first: before adding questions, write test cases from the admin's own words
     },
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
-        type: "add_question",
+        type: "add_item",
         parentId: input.parentId,
         index: input.index,
-        question: input.question,
+        item: input.question,
       }),
   );
 
@@ -180,8 +203,8 @@ Test first: before adding questions, write test cases from the admin's own words
     },
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
-        type: "update_question",
-        questionId: input.questionId,
+        type: "update_item",
+        id: input.questionId,
         patch: input.patch,
       }),
   );
@@ -195,8 +218,8 @@ Test first: before adding questions, write test cases from the admin's own words
     },
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
-        type: "move",
-        questionId: input.questionId,
+        type: "move_item",
+        id: input.questionId,
         newParentId: input.newParentId,
         index: input.index,
       }),
@@ -211,8 +234,8 @@ Test first: before adding questions, write test cases from the admin's own words
     },
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
-        type: "delete_question",
-        questionId: input.questionId,
+        type: "delete_item",
+        id: input.questionId,
         force: input.force,
       }),
   );
@@ -225,19 +248,12 @@ Test first: before adding questions, write test cases from the admin's own words
       inputSchema: RenameIdInput,
     },
     async (input, extra) =>
-      writeResult(
-        db,
-        principalOf(extra.authInfo),
-        input.formId,
-        input.questionId
-          ? {
-              type: "rename_option_value",
-              questionId: input.questionId,
-              from: input.from,
-              to: input.to,
-            }
-          : { type: "rename_id", from: input.from, to: input.to },
-      ),
+      writeResult(db, principalOf(extra.authInfo), input.formId, {
+        type: "rename_id",
+        from: input.from,
+        to: input.to,
+        questionId: input.questionId,
+      }),
   );
 
   server.registerTool(
@@ -250,7 +266,7 @@ Test first: before adding questions, write test cases from the admin's own words
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
         type: "set_condition",
-        questionId: input.questionId,
+        id: input.questionId,
         optionValue: input.optionValue,
         field: input.field,
         condition: input.condition,
@@ -266,7 +282,7 @@ Test first: before adding questions, write test cases from the admin's own words
     },
     async (input, extra) =>
       writeResult(db, principalOf(extra.authInfo), input.formId, {
-        type: "set_title",
+        type: "set_form",
         title: input.title,
       }),
   );

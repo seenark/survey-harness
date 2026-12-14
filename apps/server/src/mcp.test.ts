@@ -77,8 +77,8 @@ describe("MCP authoring", () => {
     const got = payload(
       await client.callTool({ name: "get_form", arguments: { formId: created.formId } }),
     );
-    expect(got.document.sections[0].questions[0].id).toBe("q_has_car");
-    expect(got.document.sections[0].questions[0].children[0].id).toBe("q_plate");
+    expect(got.document.sections[0].items[0].id).toBe("q_has_car");
+    expect(got.document.sections[0].items[0].children[0].id).toBe("q_plate");
     expect(got.tree).toContain("q_plate");
   });
 

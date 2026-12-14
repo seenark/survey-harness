@@ -1,9 +1,10 @@
 import {
   parseForm,
-  applyOperation,
+  applyOperations,
   publishedIdsOf,
   validate,
   type Form,
+  type FormImage,
   type Issue,
   type Operation,
 } from "@coforms/engine";
@@ -39,7 +40,7 @@ function emptyForm(title: string): Form {
   return {
     schemaVersion: 1,
     title,
-    sections: [{ id: "s_main", title: "Main", questions: [] }],
+    sections: [{ id: "s_main", title: "Main", items: [] }],
   };
 }
 
@@ -139,10 +140,17 @@ export type ApplyResult =
       notes: string[];
     }
   | { ok: false; kind: "not_found" }
-  | { ok: false; kind: "operation"; message: string; suggested_fix: string };
+  | {
+      ok: false;
+      kind: "operation";
+      /** Position in `ops` of the operation that was refused. Nothing was applied. */
+      index: number;
+      message: string;
+      suggested_fix: string;
+    };
 
-const optionPath = (op: { questionId: string; optionValue?: string }) =>
-  op.optionValue ? `${op.questionId}.options[${op.optionValue}]` : op.questionId;
+const optionPath = (op: { id: string; optionValue?: string }) =>
+  op.optionValue ? `${op.id}.options[${op.optionValue}]` : op.id;
 
 /** What an Operation touched: stored on the Revision (`ids`, `detail`) and, as `detail`, on its activity entry. */
 function describeOperation(op: Operation): Required<RevisionOperation> {
@@ -152,38 +160,38 @@ function describeOperation(op: Operation): Required<RevisionOperation> {
     detail,
   });
   switch (op.type) {
-    case "add_question":
-      return of([op.question.id], { questionId: op.question.id, parentId: op.parentId });
-    case "update_question":
-      return of([op.questionId], { questionId: op.questionId, fields: Object.keys(op.patch) });
-    case "move":
-      return of([op.questionId], {
-        questionId: op.questionId,
-        newParentId: op.newParentId,
+    case "add_item":
+      return of([op.item.id], {
+        id: op.item.id,
+        ...(op.parentId === undefined ? {} : { parentId: op.parentId }),
+      });
+    case "update_item":
+      return of([op.id], { id: op.id, fields: Object.keys(op.patch) });
+    case "move_item":
+      return of([op.id], {
+        id: op.id,
+        ...(op.newParentId === undefined ? {} : { newParentId: op.newParentId }),
         ...(op.index === undefined ? {} : { index: op.index }),
       });
-    case "delete_question":
-      return of([op.questionId], { questionId: op.questionId, force: Boolean(op.force) });
+    case "delete_item":
+      return of([op.id], { id: op.id, force: Boolean(op.force) });
     case "rename_id":
-      return of([op.to], { from: op.from, to: op.to });
-    case "rename_option_value":
-      return of([op.questionId], { questionId: op.questionId, from: op.from, to: op.to });
+      return op.questionId === undefined
+        ? of([op.to], { from: op.from, to: op.to })
+        : of([op.questionId], { questionId: op.questionId, from: op.from, to: op.to });
     case "set_condition":
-      return of([op.questionId], {
+      return of([op.id], {
+        id: op.id,
         field: op.field,
         path: optionPath(op),
         set: Boolean(op.condition),
       });
-    case "set_theme":
-      return of([], { fields: Object.keys(op.theme) });
-    case "set_logo":
-      return of([], { set: Boolean(op.fileId) });
-    case "set_welcome":
-      return of([], { set: Boolean(op.welcome) });
-    case "set_ending":
-      return of([], { set: Boolean(op.ending) });
-    case "set_title":
-      return of([], { title: op.title });
+    case "set_validations":
+      return of([op.questionId], { id: op.questionId, set: Boolean(op.validations?.length) });
+    case "set_form": {
+      const { type: _type, ...fields } = op;
+      return of([], { fields: Object.keys(fields) });
+    }
   }
 }
 
@@ -200,17 +208,25 @@ function issueParams(issue: Issue): ActivityParams {
 }
 
 /**
- * Applies one engine Operation to the Draft. Draft, Revision and ActivityEntries are written in one
- * transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
+ * Applies engine Operations to the Draft as one unit: one Revision whose `operations` lists each of them,
+ * one activity entry (plus one per new issue) and one `draft_changed` event. If any operation is refused
+ * nothing is written and the failing index is returned. `images` are added to the Form's image library
+ * first, in the same Revision (for ops that point at them). Draft, Revision and ActivityEntries are written
+ * in one transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
  * Ids that a published Version already used cannot be renamed. Returns the validation issues of the
- * result and logs the error/warning issues this write introduced. Publishes `draft_changed` (and
- * `activity` per line) after the commit.
+ * result and logs the error/warning issues this write introduced.
  */
-export async function applyDraftOperation(
+export async function applyDraftOperations(
   db: Database,
-  input: { workspaceId: string; formId: string; op: Operation; actor: Actor },
+  input: {
+    workspaceId: string;
+    formId: string;
+    ops: readonly Operation[];
+    actor: Actor;
+    images?: readonly FormImage[];
+  },
 ): Promise<ApplyResult> {
-  const { workspaceId, formId, op, actor } = input;
+  const { workspaceId, formId, ops, actor } = input;
   const lines: { kind: string; params: ActivityParams }[] = [];
   const result = await db.$transaction(async (tx): Promise<ApplyResult> => {
     const owned = await tx.form.findFirst({
@@ -224,10 +240,13 @@ export async function applyDraftOperation(
 
     const versions = await tx.version.findMany({ where: { formId }, select: { document: true } });
     const publishedIds = publishedIdsOf(versions.map((v) => loadDocument(v.document)));
-    const before = loadDocument(rows[0]!.document);
-    const applied = applyOperation(before, op, { publishedIds });
+    const stored = loadDocument(rows[0]!.document);
+    const before: Form = input.images?.length
+      ? { ...stored, images: [...(stored.images ?? []), ...input.images] }
+      : stored;
+    const applied = applyOperations(before, ops, { publishedIds });
     if (!applied.ok) {
-      return { ok: false, kind: "operation", ...applied.error };
+      return { ok: false, kind: "operation", index: applied.index, ...applied.error };
     }
 
     const issues = validate(applied.form);
@@ -236,7 +255,7 @@ export async function applyDraftOperation(
 
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
     const number = (last._max.number ?? 0) + 1;
-    const operation = describeOperation(op);
+    const operations = ops.map(describeOperation);
     await tx.draft.update({ where: { formId }, data: { document: applied.form } });
     const revision = await tx.revision.create({
       data: {
@@ -246,11 +265,16 @@ export async function applyDraftOperation(
         authorKind: actor.kind,
         authorClientId: actor.kind === "ai" ? actor.clientId : null,
         authorLabel: actor.label,
-        operations: [operation],
+        operations,
       },
     });
     const entries = [
-      { kind: op.type, params: operation.detail },
+      operations.length === 1
+        ? { kind: operations[0]!.type, params: operations[0]!.detail }
+        : {
+            kind: "operations_applied",
+            params: { count: operations.length, ids: operations.flatMap((o) => o.ids) },
+          },
       ...fresh.map((issue) => ({ kind: issue.code, params: issueParams(issue) })),
     ];
     for (const entry of entries) {

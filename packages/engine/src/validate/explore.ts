@@ -1,6 +1,15 @@
 import type { Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import { compileCondition, evaluateCondition, walkExpr } from "../conditions";
-import { answerKind, type Answers, type AnswerValue, type Form, type Question } from "../schema";
+import {
+  answerKind,
+  isQuestion,
+  type Answers,
+  type AnswerValue,
+  type Form,
+  type Item,
+  type Question,
+} from "../schema";
+import { childSlots } from "../tree";
 import { simulate, simulateWithHooks, type ConditionSite } from "../simulate";
 import type { Issue, Params } from "./issue";
 import { optionsOf, type Model, type QInfo } from "./model";
@@ -58,7 +67,7 @@ function conditionSites(q: Question): string[] {
 }
 
 function allSources(model: Model): string[] {
-  return model.list.flatMap((i) => conditionSites(i.q));
+  return [...model.list.flatMap((i) => conditionSites(i.q)), ...model.gates.map((g) => g.show_if)];
 }
 
 function candidates(info: QInfo, lits: Literals | undefined): Candidate[] {
@@ -153,6 +162,10 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     if (i.ancestors.some((a) => unreliable.has(a))) unreliableAll.add(i.q.id);
   }
 
+  const showIfOf = new Map<string, string>();
+  for (const i of model.list) if (i.q.show_if !== undefined) showIfOf.set(i.q.id, i.q.show_if);
+  for (const g of model.gates) showIfOf.set(g.id, g.show_if);
+
   const visibleEver = new Set<string>();
   const emptyOptions = new Map<string, Answers>();
   const requiredHidden = new Map<string, Answers>();
@@ -195,7 +208,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   for (const i of model.list) {
     const q = i.q;
     if (!never.has(q.id) || unreliableAll.has(q.id)) continue;
-    if (i.parentId !== undefined && never.has(i.parentId)) continue;
+    if (i.ancestors.some((a) => never.has(a))) continue;
     issues.push({
       code: "question_never_visible",
       severity: "error",
@@ -235,9 +248,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     const answers = requiredHidden.get(i.q.id);
     if (!answers || never.has(i.q.id) || unreliableAll.has(i.q.id)) continue;
     const q = i.q;
-    const via =
-      q.show_if ??
-      model.byId.get(i.ancestors.find((a) => model.byId.get(a)?.q.show_if) ?? "")?.q.show_if;
+    const via = q.show_if ?? i.ancestors.map((a) => showIfOf.get(a)).find((c) => c !== undefined);
     issues.push({
       code: "required_but_hidden",
       severity: "warning",
@@ -262,11 +273,11 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
 
   // Condition gaps among siblings that depend on one and the same question.
   const lists: Question[][] = [];
-  const collect = (qs: Question[]) => {
-    lists.push(qs);
-    for (const q of qs) if (q.children) collect(q.children);
+  const collect = (items: readonly Item[]) => {
+    lists.push(items.filter(isQuestion));
+    for (const item of items) for (const slot of childSlots(item)) collect(slot.items);
   };
-  for (const s of form.sections) collect(s.questions);
+  for (const s of form.sections) collect(s.items);
   for (const siblings of lists) {
     const groups = new Map<string, Question[]>();
     for (const q of siblings) {
@@ -309,7 +320,7 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   if (longest > MAX_PATH_LENGTH) {
     issues.push({
       code: "path_too_long",
-      severity: "warning",
+      severity: "suggestion",
       message: `A respondent can be shown ${longest} questions (limit ${MAX_PATH_LENGTH}), e.g. when ${describeAnswers(
         longestAnswers,
         vary.map((i) => i.q.id),

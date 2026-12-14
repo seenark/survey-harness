@@ -154,6 +154,9 @@ export function runTests(form: Form, testCases: readonly TestCase[]): RunTestsRe
       r.t && !s?.t ? "true" : r.f && !s?.f ? "false" : undefined;
     if (missing) uncoveredConditions.push({ ...site, missing });
   };
+  for (const g of buildModel(form).gates) {
+    consider({ questionId: g.id, field: "show_if", condition: g.show_if });
+  }
   walkQuestions(form, (q) => {
     if (q.show_if !== undefined) {
       consider({ questionId: q.id, field: "show_if", condition: q.show_if });

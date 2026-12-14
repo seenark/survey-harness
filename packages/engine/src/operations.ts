@@ -1,55 +1,70 @@
 import { z } from "zod";
 import { compileCondition, conditionReferences } from "./conditions";
-import { constraintErrors, duplicateIdErrors, zodIssues } from "./parse-form";
+import { constraintErrors, duplicateIdErrors, zodIssues, type FormError } from "./parse-form";
 import { renameIdentifier, renameOptionLiteral } from "./rewrite";
 import {
+  Cover,
   defaultTheme,
   Ending,
-  fileId,
+  formLanguages,
+  formLayouts,
+  idSchemaByPrefix,
+  isQuestion,
+  Item,
   Logo,
   optionValue,
-  Question,
-  questionId,
+  Section,
   Theme,
+  validationRule,
   Welcome,
   type Form,
+  type Question,
 } from "./schema";
-import { walkQuestions } from "./tree";
+import { childSlots, walkItems, walkQuestions } from "./tree";
 
-export const AddQuestionOperation = z.strictObject({
-  type: z.literal("add_question"),
-  /** A section id (`s_...`) or a question id (`q_...`, adds a child). */
-  parentId: z.string(),
-  /** Position among the parent's questions; appended when omitted. */
+export const AddItemOperation = z.strictObject({
+  type: z.literal("add_item"),
+  /**
+   * Where to add: a section id, a group id, a question id (adds a child question) or a row id (needs `column`).
+   * Omit it to add a whole Section.
+   */
+  parentId: z.string().optional(),
+  /** Row cell column, 0-based. One past the last column starts a new column. */
+  column: z.number().int().nonnegative().optional(),
+  /** Position among the parent's items; appended when omitted. */
   index: z.number().int().nonnegative().optional(),
-  question: Question,
+  /** A Section only when `parentId` is omitted. */
+  item: z.union([Item, Section]),
 });
 
-export const UpdateQuestionOperation = z.strictObject({
-  type: z.literal("update_question"),
-  questionId: z.string(),
+export const UpdateItemOperation = z.strictObject({
+  type: z.literal("update_item"),
+  /** A section or item id. */
+  id: z.string(),
   /**
-   * Fields to change (anything except `id` and `children`). A `null` value removes the field.
-   * `type` may change if the result is still a valid question (null out fields the new type lacks).
+   * Fields to change (anything except `id` and the nested `children`, `items`, `columns`). A `null` value removes the field.
+   * A question's `type` may change to another question type if the result is still valid (null out fields the new type lacks).
    */
   patch: z.record(z.string(), z.unknown()),
 });
 
-export const MoveOperation = z.strictObject({
-  type: z.literal("move"),
-  questionId: z.string(),
-  /** A section id or a question id (becomes a child of it). */
-  newParentId: z.string(),
-  /** Position among the new parent's questions (after removal); appended when omitted. */
+export const MoveItemOperation = z.strictObject({
+  type: z.literal("move_item"),
+  id: z.string(),
+  /** A section, group, question (becomes a child) or row id. Omit to reorder a Section. */
+  newParentId: z.string().optional(),
+  column: z.number().int().nonnegative().optional(),
+  /** Position among the new parent's items (after removal); appended when omitted. */
   index: z.number().int().nonnegative().optional(),
 });
 
-export const DeleteQuestionOperation = z.strictObject({
-  type: z.literal("delete_question"),
-  questionId: z.string(),
+export const DeleteItemOperation = z.strictObject({
+  type: z.literal("delete_item"),
+  /** A section or item id; its contents go with it. */
+  id: z.string(),
   /**
-   * Without `force`, deleting is refused while other Conditions read the question or its children.
-   * With `force`, those Conditions are removed (the question they guarded becomes always visible,
+   * Without `force`, deleting is refused while other Conditions read a question being deleted.
+   * With `force`, those Conditions are removed (what they guarded becomes always visible,
    * or no longer conditionally required, or the option always visible).
    */
   force: z.boolean().optional(),
@@ -59,62 +74,52 @@ export const RenameIdOperation = z.strictObject({
   type: z.literal("rename_id"),
   from: z.string(),
   to: z.string(),
-});
-
-export const RenameOptionValueOperation = z.strictObject({
-  type: z.literal("rename_option_value"),
-  questionId: z.string(),
-  from: z.string(),
-  to: z.string(),
+  /** Set to rename an option value (`from` and `to`) of this question instead of an id. */
+  questionId: z.string().optional(),
 });
 
 export const SetConditionOperation = z.strictObject({
   type: z.literal("set_condition"),
-  questionId: z.string(),
-  /** Targets this option's `show_if` instead of the question's (only `show_if` exists on options). */
+  /** A section, item or question id. */
+  id: z.string(),
+  /** Targets this option's `show_if` of question `id` instead of the question's (only `show_if` exists on options). */
   optionValue: z.string().optional(),
+  /** `required_if` exists on questions only. */
   field: z.enum(["show_if", "required_if"]),
   /** A CEL Condition, or null to remove it. */
   condition: z.string().min(1).nullable(),
 });
 
-export const SetThemeOperation = z.strictObject({
-  type: z.literal("set_theme"),
-  /** Fields to change; missing ones keep their current value (or the default theme). */
-  theme: Theme.partial(),
+export const SetValidationsOperation = z.strictObject({
+  type: z.literal("set_validations"),
+  questionId: z.string(),
+  /** The rules, or null to remove them. */
+  validations: z.array(validationRule).nullable(),
 });
-export const SetLogoOperation = z.strictObject({
-  type: z.literal("set_logo"),
-  /** Uploaded file id, or null to remove the logo. */
-  fileId: fileId.nullable(),
-});
-export const SetWelcomeOperation = z.strictObject({
-  type: z.literal("set_welcome"),
-  welcome: Welcome.nullable(),
-});
-export const SetEndingOperation = z.strictObject({
-  type: z.literal("set_ending"),
-  ending: Ending.nullable(),
-});
-export const SetTitleOperation = z.strictObject({
-  type: z.literal("set_title"),
-  title: z.string().min(1),
+
+export const SetFormOperation = z.strictObject({
+  type: z.literal("set_form"),
+  /** Fields to change; absent ones keep their value and `null` removes the field. A `theme` merges into the current theme. */
+  title: z.string().min(1).optional(),
+  language: z.enum(formLanguages).nullable().optional(),
+  layout: z.enum(formLayouts).nullable().optional(),
+  theme: Theme.partial().nullable().optional(),
+  logo: Logo.nullable().optional(),
+  cover: Cover.nullable().optional(),
+  welcome: Welcome.nullable().optional(),
+  ending: Ending.nullable().optional(),
 });
 
 /** Add one member here (and one case in `applyOperation`) per new operation. */
 export const Operation = z.discriminatedUnion("type", [
-  AddQuestionOperation,
-  UpdateQuestionOperation,
-  MoveOperation,
-  DeleteQuestionOperation,
+  AddItemOperation,
+  UpdateItemOperation,
+  MoveItemOperation,
+  DeleteItemOperation,
   RenameIdOperation,
-  RenameOptionValueOperation,
   SetConditionOperation,
-  SetThemeOperation,
-  SetLogoOperation,
-  SetWelcomeOperation,
-  SetEndingOperation,
-  SetTitleOperation,
+  SetValidationsOperation,
+  SetFormOperation,
 ]);
 export type Operation = z.infer<typeof Operation>;
 
@@ -122,6 +127,10 @@ export type OperationError = { message: string; suggested_fix: string };
 export type OperationResult =
   | { ok: true; form: Form; /** What `force` changed beyond the request. */ notes?: string[] }
   | { ok: false; error: OperationError };
+/** A batch either applies completely or not at all; on failure `index` is the failing operation. */
+export type BatchResult =
+  | { ok: true; form: Form; notes?: string[] }
+  | { ok: false; index: number; error: OperationError };
 
 /** Ids that a published version already used. They can no longer be renamed. */
 export type PublishedIds = { questions: string[]; options: Record<string, string[]> };
@@ -158,102 +167,134 @@ export function applyOperation(
   ctx: OperationContext = {},
 ): OperationResult {
   switch (op.type) {
-    case "add_question":
-      return addQuestion(form, op);
-    case "update_question":
-      return updateQuestion(form, op);
-    case "move":
-      return move(form, op);
-    case "delete_question":
-      return deleteQuestion(form, op);
+    case "add_item":
+      return addItem(form, op);
+    case "update_item":
+      return updateItem(form, op);
+    case "move_item":
+      return moveItem(form, op);
+    case "delete_item":
+      return deleteItem(form, op);
     case "rename_id":
-      return renameId(form, op, ctx);
-    case "rename_option_value":
-      return renameOptionValue(form, op, ctx);
+      return op.questionId === undefined
+        ? renameId(form, op, ctx)
+        : renameOptionValue(form, op, ctx);
     case "set_condition":
       return setCondition(form, op);
-    case "set_theme":
-      return withForm(form, (f) => {
-        f.theme = { ...(f.theme ?? defaultTheme), ...stripUndefined(op.theme) };
-      });
-    case "set_logo":
-      return withForm(form, (f) => {
-        if (op.fileId === null) delete f.logo;
-        else f.logo = Logo.parse({ fileId: op.fileId });
-      });
-    case "set_welcome":
-      return withForm(form, (f) => {
-        if (op.welcome === null) delete f.welcome;
-        else f.welcome = op.welcome;
-      });
-    case "set_ending":
-      return withForm(form, (f) => {
-        if (op.ending === null) delete f.ending;
-        else f.ending = op.ending;
-      });
-    case "set_title":
-      return withForm(form, (f) => {
-        f.title = op.title;
-      });
+    case "set_validations":
+      return setValidations(form, op);
+    case "set_form":
+      return setForm(form, op);
   }
+}
+
+/** Applies `ops` in order as one unit: if any fails, nothing is applied and the failing index is returned. */
+export function applyOperations(
+  form: Form,
+  ops: readonly Operation[],
+  ctx: OperationContext = {},
+): BatchResult {
+  let current = form;
+  const notes: string[] = [];
+  for (const [index, op] of ops.entries()) {
+    const r = applyOperation(current, op, ctx);
+    if (!r.ok) return { ok: false, index, error: r.error };
+    current = r.form;
+    notes.push(...(r.notes ?? []));
+  }
+  return notes.length > 0 ? { ok: true, form: current, notes } : { ok: true, form: current };
+}
+
+function setForm(form: Form, op: z.infer<typeof SetFormOperation>): OperationResult {
+  const next = structuredClone(form) as Form & Record<string, unknown>;
+  const { type: _type, theme, ...rest } = op;
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === null) delete next[key];
+    else if (value !== undefined) next[key] = value;
+  }
+  if (theme === null) delete next.theme;
+  else if (theme !== undefined)
+    next.theme = Theme.parse({ ...defaultTheme, ...next.theme, ...stripUndefined(theme) });
+  return { ok: true, form: next };
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
-function withForm(form: Form, mutate: (f: Form) => void): OperationResult {
-  const next = structuredClone(form);
-  mutate(next);
-  return { ok: true, form: next };
-}
+type Located = {
+  item: Item;
+  /** The list holding the item (section items, group items, children, a row column). */
+  siblings: Item[];
+  parent: Item | undefined;
+};
 
-type Located = { question: Question; siblings: Question[]; parent: Question | undefined };
-
-/** Finds a question in `form` (a clone you intend to mutate, or the original when read-only). */
+/** Finds an item in `form` (a clone you intend to mutate, or the original when read-only). */
 function locate(form: Form, id: string): Located | undefined {
-  let found: Located | undefined;
-  const go = (siblings: Question[], parent: Question | undefined) => {
-    for (const q of siblings) {
-      if (q.id === id) found = { question: q, siblings, parent };
-      if (found) return;
-      if (q.children) go(q.children, q);
-      if (found) return;
+  const go = (siblings: Item[], parent: Item | undefined): Located | undefined => {
+    for (const item of siblings) {
+      if (item.id === id) return { item, siblings, parent };
+      for (const slot of childSlots(item)) {
+        const found = go(slot.items, item);
+        if (found) return found;
+      }
     }
+    return undefined;
   };
   for (const s of form.sections) {
-    go(s.questions, undefined);
-    if (found) break;
+    const found = go(s.items, undefined);
+    if (found) return found;
   }
-  return found;
+  return undefined;
 }
 
-function allQuestionIds(form: Form): string[] {
-  const ids: string[] = [];
-  walkQuestions(form, (q) => ids.push(q.id));
+function allIds(form: Form): string[] {
+  const ids = form.sections.map((s) => s.id);
+  walkItems(form, (item) => ids.push(item.id));
   return ids;
 }
 
-function unknownQuestion(form: Form, id: string): OperationResult {
+function unknownId(form: Form, id: string, what = "id"): OperationResult {
   return fail(
-    `Unknown question "${id}": no question has this id`,
-    `Use one of the existing question ids: ${allQuestionIds(form).join(", ") || "(the Form has no questions yet)"}`,
+    `Unknown ${what} "${id}": no section or item has this id`,
+    `Use one of the existing ids: ${allIds(form).join(", ") || "(the Form is empty)"}`,
   );
 }
 
-function subtreeIds(q: Question): Set<string> {
+function unknownQuestion(form: Form, id: string): OperationResult {
+  const ids: string[] = [];
+  walkQuestions(form, (q) => ids.push(q.id));
+  return fail(
+    `Unknown question "${id}": no question has this id`,
+    `Use one of the existing question ids: ${ids.join(", ") || "(the Form has no questions yet)"}`,
+  );
+}
+
+/** Ids of an item and everything inside it. */
+function subtreeIds(item: Item | Section): Set<string> {
   const ids = new Set<string>();
-  const go = (x: Question) => {
+  const go = (x: Item) => {
     ids.add(x.id);
-    x.children?.forEach(go);
+    for (const slot of childSlots(x)) slot.items.forEach(go);
   };
-  go(q);
+  ids.add(item.id);
+  if ("items" in item && !("type" in item)) item.items.forEach(go);
+  else go(item as Item);
   return ids;
 }
 
+const structureProblems = (form: Form): FormError[] => [
+  ...duplicateIdErrors(form.sections),
+  ...constraintErrors(form.sections),
+];
+
+const describeProblems = (problems: FormError[]) =>
+  problems.map((e) => `${e.path}: ${e.message}`).join("; ");
+
 /** Where a Condition lives, for messages: `q_x.show_if`, `q_x.required_if`, `q_x.options[v].show_if`. */
 type ConditionSlot = {
-  question: Question;
+  /** The section, item or question owning it. */
+  ownerId: string;
   optionValue?: string;
   field: "show_if" | "required_if";
   source: string;
@@ -263,206 +304,332 @@ type ConditionSlot = {
 
 function conditionSlots(form: Form, skip?: ReadonlySet<string>): ConditionSlot[] {
   const slots: ConditionSlot[] = [];
-  walkQuestions(form, (q) => {
-    if (skip?.has(q.id)) return;
-    for (const field of ["show_if", "required_if"] as const) {
-      const source = q[field];
-      if (source !== undefined) {
-        slots.push({
-          question: q,
-          field,
-          source,
-          describe: `${q.id}.${field}`,
-          set: (c) => {
-            if (c === undefined) delete q[field];
-            else q[field] = c;
-          },
-        });
-      }
+  const add = (
+    owner: { id: string },
+    field: "show_if" | "required_if",
+    source: string | undefined,
+    set: ConditionSlot["set"],
+  ) => {
+    if (source !== undefined) {
+      slots.push({ ownerId: owner.id, field, source, describe: `${owner.id}.${field}`, set });
     }
-    if ("options" in q) {
-      for (const o of q.options) {
-        if (o.show_if !== undefined) {
-          slots.push({
-            question: q,
-            optionValue: o.value,
-            field: "show_if",
-            source: o.show_if,
-            describe: `${q.id}.options[${o.value}].show_if`,
-            set: (c) => {
-              if (c === undefined) delete o.show_if;
-              else o.show_if = c;
-            },
-          });
-        }
+  };
+  for (const s of form.sections) {
+    if (skip?.has(s.id)) continue;
+    add(s, "show_if", s.show_if, (c) => (c === undefined ? delete s.show_if : (s.show_if = c)));
+  }
+  walkItems(form, (item) => {
+    if (skip?.has(item.id)) return;
+    add(item, "show_if", item.show_if, (c) =>
+      c === undefined ? delete item.show_if : (item.show_if = c),
+    );
+    if (!isQuestion(item)) return;
+    add(item, "required_if", item.required_if, (c) =>
+      c === undefined ? delete item.required_if : (item.required_if = c),
+    );
+    if ("options" in item) {
+      for (const o of item.options) {
+        if (o.show_if === undefined) continue;
+        slots.push({
+          ownerId: item.id,
+          optionValue: o.value,
+          field: "show_if",
+          source: o.show_if,
+          describe: `${item.id}.options[${o.value}].show_if`,
+          set: (c) => (c === undefined ? delete o.show_if : (o.show_if = c)),
+        });
       }
     }
   });
   return slots;
 }
 
-function addQuestion(form: Form, op: z.infer<typeof AddQuestionOperation>): OperationResult {
-  const parsed = Question.safeParse(op.question);
+/** Why `item` may not sit under a parent of kind `parent`, or undefined when it may. */
+function placementError(item: Item, parent: Item | undefined): string | undefined {
+  if (parent && isQuestion(parent) && !isQuestion(item)) {
+    return `Only questions can be children of a question; "${item.id}" is a ${item.type}. Put it in a section, group or row instead.`;
+  }
+  if (parent?.type === "row" && (item.type === "group" || item.type === "row")) {
+    return `A row cell holds a question, text block or image, not a ${item.type}`;
+  }
+  if (parent && (parent.type === "text_block" || parent.type === "image")) {
+    return `A ${parent.type} cannot contain items`;
+  }
+  return undefined;
+}
+
+type Container = { items: Item[]; parent: Item | undefined; label: string };
+
+/** The list inside `parentId` that items go into. Mutates `form` (a clone) to create an empty children list or column. */
+function containerOf(
+  form: Form,
+  parentId: string,
+  column: number | undefined,
+): Container | OperationResult {
+  const section = form.sections.find((s) => s.id === parentId);
+  if (section) return { items: section.items, parent: undefined, label: parentId };
+  const at = locate(form, parentId);
+  if (!at) {
+    return fail(
+      `Unknown parent "${parentId}": no section, group, row or question has this id`,
+      `Use one of the existing ids as parent: ${allIds(form).join(", ") || "(the Form has no sections yet)"}`,
+    );
+  }
+  const p = at.item;
+  switch (p.type) {
+    case "group":
+      return { items: p.items, parent: p, label: parentId };
+    case "row": {
+      if (column === undefined || column > p.columns.length) {
+        return fail(
+          `Row "${parentId}" has ${p.columns.length} column(s): give column between 0 and ${p.columns.length} (the last starts a new column)`,
+          "Set column to the 0-based column to put the item in.",
+        );
+      }
+      if (column === p.columns.length) p.columns.push([]);
+      return { items: p.columns[column]!, parent: p, label: `${parentId} column ${column}` };
+    }
+    case "text_block":
+    case "image":
+      return {
+        items: [],
+        parent: p,
+        label: parentId,
+      };
+    default:
+      return { items: (p.children ??= []), parent: p, label: parentId };
+  }
+}
+
+const isFailure = (c: Container | OperationResult): c is OperationResult => "ok" in c;
+
+function insertAt(
+  c: Container,
+  index: number | undefined,
+  item: Item,
+  what: string,
+): OperationResult | undefined {
+  const problem = placementError(item, c.parent);
+  if (problem) return fail(problem, "Choose a parent that can hold this kind of item.");
+  const at = index ?? c.items.length;
+  if (at > c.items.length) {
+    return fail(
+      `Index ${at} is out of range: "${c.label}" has ${c.items.length} item(s)${what}`,
+      `Use an index between 0 and ${c.items.length}, or omit index to append.`,
+    );
+  }
+  c.items.splice(at, 0, item);
+  return undefined;
+}
+
+function addItem(form: Form, op: z.infer<typeof AddItemOperation>): OperationResult {
+  const isSection = !("type" in op.item);
+  const parsed = isSection ? Section.safeParse(op.item) : Item.safeParse(op.item);
   if (!parsed.success) {
-    const issues = zodIssues(parsed.error).map((e) => `${e.path || "question"}: ${e.message}`);
+    const issues = zodIssues(parsed.error).map((e) => `${e.path || "item"}: ${e.message}`);
     return fail(
-      `Invalid question: ${issues.join("; ")}`,
-      "Fix the listed fields and call add_question again.",
+      `Invalid item: ${issues.join("; ")}`,
+      "Fix the listed fields and call add_item again.",
     );
   }
-  const question = parsed.data;
-  const limits = constraintErrors([{ questions: [question] }], () => "question");
-  if (limits.length > 0) {
-    return fail(
-      `Invalid question: ${limits.map((e) => `${e.path}: ${e.message}`).join("; ")}`,
-      "Fix the listed fields and call add_question again.",
-    );
-  }
-
-  const taken = new Set<string>(allQuestionIds(form));
-  const sectionIds = form.sections.map((s) => s.id);
-  const dups = duplicateIdErrors([{ id: "s_new", questions: [question] }], () => "question", taken);
-  if (dups.length > 0) {
-    const first = dups[0]!;
-    return fail(
-      first.message,
-      "Choose ids that no other question in the Form uses (see get_form for existing ids), then call add_question again.",
-    );
-  }
-
   const next = structuredClone(form);
-  let siblings: Question[] | undefined = next.sections.find((s) => s.id === op.parentId)?.questions;
-  if (!siblings) {
-    const p = locate(next, op.parentId)?.question;
-    if (p) siblings = p.children ??= [];
+  if (isSection || op.parentId === undefined) {
+    if (!isSection || op.parentId !== undefined) {
+      return fail(
+        isSection
+          ? "A section cannot be added inside another item"
+          : "An item needs a parentId (a section, group, row or question)",
+        isSection
+          ? "Omit parentId to add a section."
+          : `Use a section id: ${form.sections.map((s) => s.id).join(", ") || "(none yet)"}`,
+      );
+    }
+    const at = op.index ?? next.sections.length;
+    if (at > next.sections.length) {
+      return fail(
+        `Index ${at} is out of range: the Form has ${next.sections.length} section(s)`,
+        `Use an index between 0 and ${next.sections.length}, or omit index to append.`,
+      );
+    }
+    next.sections.splice(at, 0, parsed.data as Section);
+  } else {
+    const c = containerOf(next, op.parentId, op.column);
+    if (isFailure(c)) return c;
+    const failed = insertAt(c, op.index, parsed.data as Item, "");
+    if (failed) return failed;
   }
-  if (!siblings) {
-    const candidates = [...sectionIds, ...taken].join(", ");
+  const problems = structureProblems(next);
+  if (problems.length > 0) {
     return fail(
-      `Unknown parent "${op.parentId}": no section or question has this id`,
-      `Use one of the existing ids as parentId: ${candidates || "(the Form has no sections yet)"}`,
+      `Invalid item: ${describeProblems(problems)}`,
+      "Choose ids that no other section or item in the Form uses (see get_form for existing ids), keep groups at most 5 deep, then call add_item again.",
     );
   }
-
-  const index = op.index ?? siblings.length;
-  if (!Number.isInteger(index) || index < 0 || index > siblings.length) {
-    return fail(
-      `Index ${index} is out of range: parent "${op.parentId}" has ${siblings.length} question(s)`,
-      `Use an index between 0 and ${siblings.length}, or omit index to append.`,
-    );
-  }
-  siblings.splice(index, 0, question);
   return { ok: true, form: next };
 }
 
-function updateQuestion(form: Form, op: z.infer<typeof UpdateQuestionOperation>): OperationResult {
+const STRUCTURE_KEYS = ["id", "children", "items", "columns"] as const;
+
+function updateItem(form: Form, op: z.infer<typeof UpdateItemOperation>): OperationResult {
   const next = structuredClone(form);
-  const at = locate(next, op.questionId);
-  if (!at) return unknownQuestion(form, op.questionId);
-  for (const key of ["id", "children"]) {
+  for (const key of STRUCTURE_KEYS) {
     if (key in op.patch) {
       return fail(
         `The patch may not contain "${key}"`,
         key === "id"
-          ? "Use rename_id to change a question id (it also rewrites Conditions that read it)."
-          : "Use add_question, move and delete_question to change nesting.",
+          ? "Use rename_id to change an id (it also rewrites Conditions that read it)."
+          : "Use add_item, move_item and delete_item to change nesting.",
       );
     }
   }
+  const apply = (current: Record<string, unknown>) => {
+    const merged: Record<string, unknown> = { ...current };
+    for (const [k, v] of Object.entries(op.patch)) {
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    return merged;
+  };
 
-  const { children, ...current } = at.question as Question & { children?: Question[] };
-  const merged: Record<string, unknown> = { ...current };
-  for (const [k, v] of Object.entries(op.patch)) {
-    if (v === null) delete merged[k];
-    else merged[k] = v;
+  const sectionIndex = next.sections.findIndex((s) => s.id === op.id);
+  if (sectionIndex >= 0) {
+    const { items, ...current } = next.sections[sectionIndex]!;
+    const parsed = Section.safeParse({ ...apply(current), items: [] });
+    if (!parsed.success) return invalidUpdate(parsed.error, undefined);
+    next.sections[sectionIndex] = { ...parsed.data, items };
+  } else {
+    const at = locate(next, op.id);
+    if (!at) return unknownId(form, op.id);
+    const { children, items, columns, ...current } = at.item as Item & {
+      children?: Question[];
+      items?: Item[];
+      columns?: unknown[][];
+    };
+    const newType = op.patch.type;
+    if (typeof newType === "string" && newType !== at.item.type) {
+      const itemTypeIsQuestion = isQuestion(at.item);
+      if (!itemTypeIsQuestion || !isQuestion({ type: newType })) {
+        return fail(
+          `The type of ${at.item.type} "${op.id}" cannot change to "${newType}": only a question can change into another question type`,
+          "Delete it and add a new item of the other type instead.",
+        );
+      }
+    }
+    const merged = apply(current);
+    if (at.item.type === "group") merged.items = [];
+    if (at.item.type === "row") merged.columns = [];
+    const parsed = Item.safeParse(merged);
+    if (!parsed.success) return invalidUpdate(parsed.error, newType as string | undefined);
+    const replacement = { ...parsed.data } as Record<string, unknown>;
+    if (children) replacement.children = children;
+    if (items) replacement.items = items;
+    if (columns) replacement.columns = columns;
+    at.siblings[at.siblings.indexOf(at.item)] = replacement as Item;
   }
-  const parsed = Question.safeParse(merged);
-  if (!parsed.success) {
-    const issues = zodIssues(parsed.error).map((e) => `${e.path || "question"}: ${e.message}`);
-    const typeChange = typeof op.patch.type === "string" && op.patch.type !== at.question.type;
-    return fail(
-      `The updated question is invalid: ${issues.join("; ")}`,
-      typeChange
-        ? `Changing the type to "${op.patch.type}" needs fields of that type, and fields the new type lacks must be removed by patching them to null. Fix the listed fields and call update_question again.`
-        : "Fix the listed fields in the patch and call update_question again.",
-    );
-  }
-  const replacement: Question = children ? { ...parsed.data, children } : parsed.data;
-  const problems = [
-    ...duplicateIdErrors(
-      [{ id: "s_new", questions: [{ ...replacement, children: undefined }] }],
-      () => "question",
-    ),
-    ...constraintErrors([{ questions: [replacement] }], () => "question"),
-  ];
+  const problems = structureProblems(next);
   if (problems.length > 0) {
     return fail(
-      `The updated question is invalid: ${problems.map((e) => `${e.path}: ${e.message}`).join("; ")}`,
-      "Fix the listed fields in the patch and call update_question again.",
+      `The updated item is invalid: ${describeProblems(problems)}`,
+      "Fix the listed fields in the patch and call update_item again.",
     );
   }
-  at.siblings[at.siblings.indexOf(at.question)] = replacement;
   return { ok: true, form: next };
 }
 
-function move(form: Form, op: z.infer<typeof MoveOperation>): OperationResult {
+function invalidUpdate(error: z.ZodError, newType: string | undefined): OperationResult {
+  const issues = zodIssues(error).map((e) => `${e.path || "item"}: ${e.message}`);
+  return fail(
+    `The updated item is invalid: ${issues.join("; ")}`,
+    newType
+      ? `Changing the type to "${newType}" needs fields of that type, and fields the new type lacks must be removed by patching them to null. Fix the listed fields and call update_item again.`
+      : "Fix the listed fields in the patch and call update_item again.",
+  );
+}
+
+function moveItem(form: Form, op: z.infer<typeof MoveItemOperation>): OperationResult {
   const next = structuredClone(form);
-  const at = locate(next, op.questionId);
-  if (!at) return unknownQuestion(form, op.questionId);
-  if (subtreeIds(at.question).has(op.newParentId)) {
+  const sectionIndex = next.sections.findIndex((s) => s.id === op.id);
+  if (sectionIndex >= 0) {
+    if (op.newParentId !== undefined) {
+      return fail(
+        `Section "${op.id}" cannot move into "${op.newParentId}"`,
+        "Omit newParentId to reorder a section; use index for the new position.",
+      );
+    }
+    const [section] = next.sections.splice(sectionIndex, 1);
+    const at = op.index ?? next.sections.length;
+    if (at > next.sections.length) {
+      return fail(
+        `Index ${at} is out of range: the Form would have ${next.sections.length} other section(s)`,
+        `Use an index between 0 and ${next.sections.length}, or omit index to append.`,
+      );
+    }
+    next.sections.splice(at, 0, section!);
+    return { ok: true, form: next };
+  }
+
+  const at = locate(next, op.id);
+  if (!at) return unknownId(form, op.id);
+  if (op.newParentId === undefined) {
     return fail(
-      `Cannot move "${op.questionId}" into itself or one of its own children ("${op.newParentId}")`,
-      "Choose a section or a question outside the moved question's subtree as newParentId.",
+      `"${op.id}" is not a section, so newParentId is required`,
+      `Use a section, group, row or question id as newParentId.`,
     );
   }
-  let target: Question[] | undefined = next.sections.find(
-    (s) => s.id === op.newParentId,
-  )?.questions;
-  if (!target) {
-    const p = locate(next, op.newParentId)?.question;
-    if (p) target = p.children ??= [];
-  }
-  if (!target) {
+  if (subtreeIds(at.item).has(op.newParentId)) {
     return fail(
-      `Unknown parent "${op.newParentId}": no section or question has this id`,
-      `Use a section id (${form.sections.map((s) => s.id).join(", ") || "none yet"}) or a question id (${allQuestionIds(form).join(", ")}).`,
+      `Cannot move "${op.id}" into itself or one of its own contents ("${op.newParentId}")`,
+      "Choose a parent outside the moved item.",
     );
   }
-  at.siblings.splice(at.siblings.indexOf(at.question), 1);
-  if (at.parent && at.siblings.length === 0 && at.siblings !== target) delete at.parent.children;
-  const index = op.index ?? target.length;
-  if (index > target.length) {
+  at.siblings.splice(at.siblings.indexOf(at.item), 1);
+  if (at.parent && isQuestion(at.parent) && at.siblings.length === 0) delete at.parent.children;
+  const c = containerOf(next, op.newParentId, op.column);
+  if (isFailure(c)) return c;
+  const failed = insertAt(c, op.index, at.item, " (after removal)");
+  if (failed) return failed;
+  const problems = structureProblems(next);
+  if (problems.length > 0) {
     return fail(
-      `Index ${index} is out of range: "${op.newParentId}" would have ${target.length} other question(s)`,
-      `Use an index between 0 and ${target.length}, or omit index to append.`,
+      `Cannot move "${op.id}": ${describeProblems(problems)}`,
+      "Choose a shallower parent.",
     );
   }
-  target.splice(index, 0, at.question);
   return { ok: true, form: next };
 }
 
-function deleteQuestion(form: Form, op: z.infer<typeof DeleteQuestionOperation>): OperationResult {
+function deleteItem(form: Form, op: z.infer<typeof DeleteItemOperation>): OperationResult {
   const next = structuredClone(form);
-  const at = locate(next, op.questionId);
-  if (!at) return unknownQuestion(form, op.questionId);
-  const doomed = subtreeIds(at.question);
+  const sectionIndex = next.sections.findIndex((s) => s.id === op.id);
+  const at = sectionIndex >= 0 ? undefined : locate(next, op.id);
+  if (sectionIndex < 0 && !at) return unknownId(form, op.id);
+
+  const doomed = subtreeIds(sectionIndex >= 0 ? next.sections[sectionIndex]! : at!.item);
+  const doomedQuestions = new Set<string>();
+  walkQuestions(next, (q) => {
+    if (doomed.has(q.id)) doomedQuestions.add(q.id);
+  });
   const readers = conditionSlots(next, doomed).filter((s) =>
-    conditionReferences(s.source).some((id) => doomed.has(id)),
+    conditionReferences(s.source).some((id) => doomedQuestions.has(id)),
   );
 
   if (readers.length > 0 && !op.force) {
     const list = readers.map((s) => `${s.describe} ("${s.source}")`).join(", ");
     return fail(
-      `Cannot delete "${op.questionId}"${doomed.size > 1 ? " (or its child questions)" : ""}: still read by Conditions: ${list}`,
-      `Remove or rewrite those Conditions with set_condition first, or call delete_question with force: true to clear them.`,
+      `Cannot delete "${op.id}"${doomedQuestions.size > 1 || !doomedQuestions.has(op.id) ? " (or the questions inside it)" : ""}: still read by Conditions: ${list}`,
+      `Remove or rewrite those Conditions with set_condition first, or call delete_item with force: true to clear them.`,
     );
   }
   const notes = readers.map((s) => {
     s.set(undefined);
     return `Cleared ${s.describe} (was "${s.source}")`;
   });
-  at.siblings.splice(at.siblings.indexOf(at.question), 1);
-  if (at.parent && at.siblings.length === 0) delete at.parent.children;
+  if (at) {
+    at.siblings.splice(at.siblings.indexOf(at.item), 1);
+    if (at.parent && isQuestion(at.parent) && at.siblings.length === 0) delete at.parent.children;
+  } else {
+    next.sections.splice(sectionIndex, 1);
+  }
   return notes.length > 0 ? { ok: true, form: next, notes } : { ok: true, form: next };
 }
 
@@ -471,20 +638,21 @@ function renameId(
   op: z.infer<typeof RenameIdOperation>,
   ctx: OperationContext,
 ): OperationResult {
-  const ids = allQuestionIds(form);
-  if (!ids.includes(op.from)) return unknownQuestion(form, op.from);
-  const valid = questionId.safeParse(op.to);
-  if (!valid.success) {
+  const ids = allIds(form);
+  if (!ids.includes(op.from)) return unknownId(form, op.from);
+  const schema = idSchemaByPrefix[op.from.slice(0, op.from.indexOf("_"))];
+  const valid = schema?.safeParse(op.to);
+  if (valid && !valid.success) {
     return fail(
       `Invalid new id "${op.to}": ${valid.error.issues[0]?.message ?? "bad format"}`,
-      "Choose an id like q_vehicle_type.",
+      `Keep the prefix of "${op.from}" and use lowercase letters, digits and underscores, e.g. ${op.from.slice(0, op.from.indexOf("_") + 1)}vehicle_type.`,
     );
   }
   if (op.from === op.to) return fail(`"${op.from}" already has this id`, "Choose a different id.");
   if (ids.includes(op.to)) {
     return fail(
-      `Cannot rename to "${op.to}": another question already has this id`,
-      "Choose an id that no other question uses.",
+      `Cannot rename to "${op.to}": another section or item already has this id`,
+      "Choose an id that nothing else uses.",
     );
   }
   if (ctx.publishedIds?.questions.includes(op.from)) {
@@ -494,7 +662,9 @@ function renameId(
     );
   }
   const next = structuredClone(form);
-  locate(next, op.from)!.question.id = op.to;
+  const section = next.sections.find((s) => s.id === op.from);
+  if (section) section.id = op.to;
+  else locate(next, op.from)!.item.id = op.to;
   for (const slot of conditionSlots(next)) {
     const rewritten = renameIdentifier(slot.source, op.from, op.to);
     if (rewritten !== slot.source) slot.set(rewritten);
@@ -504,22 +674,23 @@ function renameId(
 
 function renameOptionValue(
   form: Form,
-  op: z.infer<typeof RenameOptionValueOperation>,
+  op: z.infer<typeof RenameIdOperation>,
   ctx: OperationContext,
 ): OperationResult {
-  const at = locate(form, op.questionId);
-  if (!at) return unknownQuestion(form, op.questionId);
-  const q = at.question;
+  const questionId = op.questionId!;
+  const at = locate(form, questionId);
+  if (!at || !isQuestion(at.item)) return unknownQuestion(form, questionId);
+  const q = at.item;
   if (!("options" in q)) {
     return fail(
-      `Question "${op.questionId}" is a ${q.type} question and has no options`,
+      `Question "${questionId}" is a ${q.type} question and has no options`,
       "Only single_choice, multi_choice, dropdown and ranking questions have option values.",
     );
   }
   const values = q.options.map((o) => o.value);
   if (!values.includes(op.from)) {
     return fail(
-      `Question "${op.questionId}" has no option "${op.from}"`,
+      `Question "${questionId}" has no option "${op.from}"`,
       `Use one of: ${values.join(", ")}`,
     );
   }
@@ -534,23 +705,23 @@ function renameOptionValue(
     return fail(`The option is already "${op.to}"`, "Choose a different value.");
   if (values.includes(op.to)) {
     return fail(
-      `Cannot rename to "${op.to}": question "${op.questionId}" already has an option with this value`,
+      `Cannot rename to "${op.to}": question "${questionId}" already has an option with this value`,
       "Choose a value no other option of this question uses.",
     );
   }
-  if (ctx.publishedIds?.options[op.questionId]?.includes(op.from)) {
+  if (ctx.publishedIds?.options[questionId]?.includes(op.from)) {
     return fail(
-      `Cannot rename option "${op.from}" of "${op.questionId}": it is part of a published version and stored answers use this value`,
-      `Keep the value and change its label with update_question instead, or add a new option "${op.to}".`,
+      `Cannot rename option "${op.from}" of "${questionId}": it is part of a published version and stored answers use this value`,
+      `Keep the value and change its label with update_item instead, or add a new option "${op.to}".`,
     );
   }
   const next = structuredClone(form);
-  const nq = locate(next, op.questionId)!.question;
+  const nq = locate(next, questionId)!.item as Question;
   if ("options" in nq) {
     for (const o of nq.options) if (o.value === op.from) o.value = op.to;
   }
   for (const slot of conditionSlots(next)) {
-    const rewritten = renameOptionLiteral(slot.source, op.questionId, op.from, op.to);
+    const rewritten = renameOptionLiteral(slot.source, questionId, op.from, op.to);
     if (rewritten !== slot.source) slot.set(rewritten);
   }
   return { ok: true, form: next };
@@ -558,9 +729,11 @@ function renameOptionValue(
 
 function setCondition(form: Form, op: z.infer<typeof SetConditionOperation>): OperationResult {
   const next = structuredClone(form);
-  const at = locate(next, op.questionId);
-  if (!at) return unknownQuestion(form, op.questionId);
-  const q = at.question;
+  const section = next.sections.find((s) => s.id === op.id);
+  const at = section ? undefined : locate(next, op.id);
+  if (!section && !at) return unknownId(form, op.id);
+  const target: { show_if?: string; required_if?: string } = section ?? (at!.item as never);
+  const question = at && isQuestion(at.item) ? at.item : undefined;
 
   if (op.condition !== null) {
     const compiled = compileCondition(op.condition);
@@ -571,7 +744,8 @@ function setCondition(form: Form, op: z.infer<typeof SetConditionOperation>): Op
         "Write a CEL expression such as q_rating <= 2, 'yes' == q_has_car or 'x' in q_multi.",
       );
     }
-    const known = allQuestionIds(next);
+    const known: string[] = [];
+    walkQuestions(next, (q) => known.push(q.id));
     const unknown = compiled.condition.references.filter((id) => !known.includes(id));
     if (unknown.length > 0) {
       return fail(
@@ -588,25 +762,39 @@ function setCondition(form: Form, op: z.infer<typeof SetConditionOperation>): Op
         'Set field to "show_if" when optionValue is given.',
       );
     }
-    if (!("options" in q)) {
+    if (!question || !("options" in question)) {
       return fail(
-        `Question "${op.questionId}" has no options`,
-        "Omit optionValue to set a Condition on the question itself.",
+        `"${op.id}" is not a question with options`,
+        "Omit optionValue to set a Condition on the item itself.",
       );
     }
-    const o = q.options.find((x) => x.value === op.optionValue);
+    const o = question.options.find((x) => x.value === op.optionValue);
     if (!o) {
       return fail(
-        `Question "${op.questionId}" has no option "${op.optionValue}"`,
-        `Use one of: ${q.options.map((x) => x.value).join(", ")}`,
+        `Question "${op.id}" has no option "${op.optionValue}"`,
+        `Use one of: ${question.options.map((x) => x.value).join(", ")}`,
       );
     }
     if (op.condition === null) delete o.show_if;
     else o.show_if = op.condition;
-  } else if (op.condition === null) {
-    delete q[op.field];
   } else {
-    q[op.field] = op.condition;
+    if (op.field === "required_if" && !question) {
+      return fail(
+        `"${op.id}" is not a question, so it has no required_if`,
+        'Use field "show_if", or target a question.',
+      );
+    }
+    if (op.condition === null) delete target[op.field];
+    else target[op.field] = op.condition;
   }
+  return { ok: true, form: next };
+}
+
+function setValidations(form: Form, op: z.infer<typeof SetValidationsOperation>): OperationResult {
+  const next = structuredClone(form);
+  const at = locate(next, op.questionId);
+  if (!at || !isQuestion(at.item)) return unknownQuestion(form, op.questionId);
+  if (op.validations === null || op.validations.length === 0) delete at.item.validations;
+  else at.item.validations = op.validations;
   return { ok: true, form: next };
 }

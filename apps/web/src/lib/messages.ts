@@ -59,6 +59,25 @@ export const ISSUE_LABELS: Record<string, string> = {
   condition_gap: "ช่องว่างระหว่างเงื่อนไข",
   path_too_long: "ลำดับคำถามที่ยาวเกินไป",
   exploration_capped: "การตรวจเงื่อนไขที่ตรวจได้ไม่ครบ",
+  rich_text_unsupported: "ข้อความที่ใช้รูปแบบที่ระบบไม่รองรับ",
+  link_scheme_not_allowed: "ลิงก์ที่ใช้รูปแบบไม่ปลอดภัย",
+  image_missing_alt: "รูปภาพที่ไม่มีคำอธิบาย",
+  unknown_image: "รูปภาพที่ไม่มีอยู่ในคลังรูป",
+  validation_syntax: "กฎตรวจคำตอบที่เขียนไม่ถูกรูปแบบ",
+  validation_type_mismatch: "กฎตรวจคำตอบที่เปรียบเทียบชนิดไม่ตรงกัน",
+  validation_forward_reference: "กฎตรวจคำตอบที่อ้างถึงข้อที่อยู่ถัดไป",
+  row_column_count: "แถวที่มีจำนวนคอลัมน์ไม่ถูกต้อง",
+  section_never_visible: "ส่วนที่ไม่มีวันแสดง",
+  group_empty: "กลุ่มที่ไม่มีรายการอยู่ข้างใน",
+  no_cover: "ฟอร์มที่ยังไม่มีภาพปก",
+  no_logo: "ฟอร์มที่ยังไม่มีโลโก้",
+  long_form_not_paged: "ฟอร์มยาวที่ยังแสดงทั้งหน้าในครั้งเดียว",
+};
+
+/** `ใน X` for the item an Issue concerns, or nothing when its params do not name one. */
+const inItem = (p: Params) => {
+  const id = p.questionId ?? p.itemId ?? p.sectionId;
+  return id ? ` ใน ${s(id)}` : "";
 };
 export const ISSUE_TITLE_CODES = (): string[] => Object.keys(ISSUES);
 
@@ -115,6 +134,58 @@ const ISSUES: Record<string, (p: Params) => { title: string; fix?: string }> = {
     title: `ผู้ตอบอาจเห็น ${s(p.count)} ข้อ (เกินที่แนะนำ ${s(p.limit)} ข้อ)`,
     fix: "ลดจำนวนข้อ หรือซ่อนบางข้อไว้หลังเงื่อนไข",
   }),
+  rich_text_unsupported: (p) => ({
+    title: `ข้อความ${inItem(p)}ใช้รูปแบบที่ระบบยังไม่รองรับ จึงแสดงเป็นข้อความธรรมดา`,
+    fix: "ใช้เฉพาะตัวหนา ตัวเอียง ลิงก์ และรายการ",
+  }),
+  link_scheme_not_allowed: (p) => ({
+    title: `ลิงก์${inItem(p)}ใช้รูปแบบที่ไม่อนุญาต`,
+    fix: "ใช้ลิงก์ที่ขึ้นต้นด้วย https:// หรือ http://",
+  }),
+  image_missing_alt: (p) => ({
+    title: `รูปภาพ${inItem(p)}ยังไม่มีคำอธิบาย`,
+    fix: "เพิ่มคำอธิบายรูปสำหรับผู้ที่มองไม่เห็นภาพ",
+  }),
+  unknown_image: (p) => ({
+    title: `มีการใช้รูป${p.image ? ` ${s(p.image)}` : ""}${inItem(p)} ซึ่งไม่มีอยู่ในคลังรูป`,
+    fix: "เลือกรูปที่มีอยู่ในคลัง หรือเพิ่มรูปเข้าคลังก่อน",
+  }),
+  validation_syntax: (p) => ({
+    title: `กฎตรวจคำตอบ${inItem(p)}เขียนไม่ถูกรูปแบบ${p.detail ? `: ${s(p.detail)}` : ""}`,
+    fix: "แก้กฎให้ถูกรูปแบบ",
+  }),
+  validation_type_mismatch: (p) => ({
+    title: `กฎตรวจคำตอบ${inItem(p)}เปรียบเทียบชนิดข้อมูลไม่ตรงกัน`,
+    fix: "ตรวจว่าค่าที่เปรียบเทียบเป็นชนิดเดียวกับคำตอบ",
+  }),
+  validation_forward_reference: (p) => ({
+    title: `กฎตรวจคำตอบ${inItem(p)}อ้างถึง${p.name ? ` “${s(p.name)}”` : "ข้อ"}ซึ่งอยู่ถัดไป จึงยังไม่มีคำตอบ`,
+    fix: "อ้างถึงข้อที่อยู่ก่อนหน้า หรือย้ายข้อนั้นขึ้นมา",
+  }),
+  row_column_count: (p) => ({
+    title: `แถว${inItem(p)}มี ${s(p.count ?? "จำนวนที่ไม่ถูกต้อง")} คอลัมน์ ต้องมี 2 หรือ 3 คอลัมน์`,
+    fix: "เพิ่มหรือลดคอลัมน์ให้เหลือ 2 หรือ 3",
+  }),
+  section_never_visible: (p) => ({
+    title: `ส่วน${p.sectionId ? ` ${s(p.sectionId)}` : ""} จะไม่แสดงเลย เพราะไม่มีคำตอบใดทำให้เงื่อนไขเป็นจริง`,
+    fix: "แก้เงื่อนไขการแสดงของส่วนนี้ หรือลบส่วนนี้",
+  }),
+  group_empty: (p) => ({
+    title: `กลุ่ม${p.itemId ? ` ${s(p.itemId)}` : ""} ยังไม่มีรายการอยู่ข้างใน`,
+    fix: "เพิ่มรายการเข้ากลุ่ม หรือลบกลุ่มนี้",
+  }),
+  no_cover: () => ({
+    title: "ฟอร์มนี้ยังไม่มีภาพปก",
+    fix: "เพิ่มภาพปกเพื่อให้ฟอร์มดูน่าสนใจขึ้น",
+  }),
+  no_logo: () => ({
+    title: "ฟอร์มนี้ยังไม่มีโลโก้",
+    fix: "เพิ่มโลโก้เพื่อให้ผู้ตอบรู้ว่าฟอร์มมาจากใคร",
+  }),
+  long_form_not_paged: (p) => ({
+    title: `ฟอร์มนี้มี ${s(p.count ?? "หลายสิบ")} ข้อแต่ยังแสดงทั้งหน้าในครั้งเดียว`,
+    fix: "ตั้งให้แสดงทีละส่วน เพื่อให้ผู้ตอบไม่ท้อก่อนตอบจบ",
+  }),
   exploration_capped: (p) => ({
     title: `เงื่อนไขอ้างถึง ${s(p.questionCount)} ข้อ มี ${s(p.combinations)} แบบคำตอบ ตรวจเพียง ${s(p.limit)} แบบแรก จึงอาจมีปัญหาที่ยังไม่พบ`,
     fix: "ทำเงื่อนไขให้ง่ายลงเพื่อให้ตรวจได้ครบ",
@@ -133,18 +204,14 @@ export function formatIssue(i: IssueLike): { title: string; fix?: string } {
 }
 
 export const OPERATION_TYPES = [
-  "add_question",
-  "update_question",
-  "move",
-  "delete_question",
+  "add_item",
+  "update_item",
+  "move_item",
+  "delete_item",
   "rename_id",
-  "rename_option_value",
   "set_condition",
-  "set_theme",
-  "set_logo",
-  "set_welcome",
-  "set_ending",
-  "set_title",
+  "set_validations",
+  "set_form",
 ] as const;
 
 const FIELD_LABELS: Record<string, string> = {
@@ -154,28 +221,34 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 type Titles = Map<string, string>;
-/** Known question: `คำถาม “title”`; deleted or unknown: `ข้อ id`. */
+const KINDS: Record<string, string> = {
+  q: "ข้อ",
+  s: "ส่วน",
+  g: "กลุ่ม",
+  t: "ข้อความ",
+  i: "รูปภาพ",
+  r: "แถว",
+};
+/** Known question: `คำถาม “title”`; anything else: its kind and id (`กลุ่ม g_extra`, `ข้อ q_gone`). */
 const q = (id: unknown, titles?: Titles) => {
   const title = titles?.get(s(id));
-  return title ? `คำถาม “${title}”` : `ข้อ ${s(id)}`;
+  return title ? `คำถาม “${title}”` : `${KINDS[s(id).slice(0, 1)] ?? "รายการ"} ${s(id)}`;
 };
 
 const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params, titles?: Titles) => string> =
   {
-    add_question: (p, t) => `เพิ่ม${q(p.questionId, t)}`,
-    update_question: (p, t) => `แก้${q(p.questionId, t)}`,
-    move: (p, t) => `ย้าย${q(p.questionId, t)}`,
-    delete_question: (p, t) => `ลบ${q(p.questionId, t)}`,
-    rename_id: (p, t) => `เปลี่ยนรหัส${q(p.to, t)} จาก ${s(p.from)}`,
-    rename_option_value: (p, t) =>
-      `เปลี่ยนค่าตัวเลือก ${s(p.from)} เป็น ${s(p.to)} ใน${q(p.questionId, t)}`,
+    add_item: (p, t) => `เพิ่ม${q(p.id, t)}`,
+    update_item: (p, t) => `แก้${q(p.id, t)}`,
+    move_item: (p, t) => `ย้าย${q(p.id, t)}`,
+    delete_item: (p, t) => `ลบ${q(p.id, t)}`,
+    rename_id: (p, t) =>
+      p.questionId
+        ? `เปลี่ยนค่าตัวเลือก ${s(p.from)} เป็น ${s(p.to)} ใน${q(p.questionId, t)}`
+        : `เปลี่ยนรหัส${q(p.to, t)} จาก ${s(p.from)}`,
     set_condition: (p, t) =>
       `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ${q(p.path, t)}`,
-    set_theme: () => "เปลี่ยนธีม",
-    set_logo: (p) => (p.set ? "ตั้งโลโก้" : "ลบโลโก้"),
-    set_welcome: (p) => (p.set ? "ตั้งการ์ดต้อนรับ" : "ลบการ์ดต้อนรับ"),
-    set_ending: (p) => (p.set ? "ตั้งการ์ดตอนจบ" : "ลบการ์ดตอนจบ"),
-    set_title: (p) => `ตั้งชื่อฟอร์มเป็น “${s(p.title)}”`,
+    set_validations: (p) => `${p.set ? "ตั้ง" : "ลบ"}กฎตรวจคำตอบ ${s(p.id)}`,
+    set_form: () => "ตั้งค่าฟอร์ม",
   };
 
 export function formatOperation(
@@ -187,7 +260,7 @@ export function formatOperation(
   ];
   if (op.type === "revert") return `ย้อนกลับไปการแก้ไขครั้งที่ ${s(op.detail?.toRevision)}`;
   return make
-    ? make({ questionId: op.ids[0], ...op.detail }, titles)
+    ? make({ id: op.ids[0], ...op.detail }, titles)
     : `${op.type}${op.ids.length ? ` ${op.ids.join(", ")}` : ""}`;
 }
 
@@ -207,6 +280,7 @@ export const ACTIVITY_KINDS = [
   "comment",
   "wrong_path",
   "comment_resolved",
+  "operations_applied",
 ] as const;
 
 const on = (p: Params, titles?: Titles) =>
@@ -214,6 +288,7 @@ const on = (p: Params, titles?: Titles) =>
 
 const ACTIVITIES: Record<string, (p: Params, titles?: Titles) => string> = {
   form_created: (p) => `สร้างฟอร์ม “${s(p.title)}”`,
+  operations_applied: (p) => `แก้ไขฟอร์ม ${s(p.count)} รายการพร้อมกัน`,
   test_added: (p) => `เพิ่มกรณีทดสอบ “${s(p.name)}”`,
   test_updated: (p) => `แก้กรณีทดสอบ “${s(p.name)}”`,
   test_deleted: (p) => `ลบกรณีทดสอบ “${s(p.name)}”`,

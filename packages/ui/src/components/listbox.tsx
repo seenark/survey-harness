@@ -110,7 +110,11 @@ function Listbox({
         searchPlaceholder={searchPlaceholder}
         emptyText={emptyText}
         labelledBy={labelledBy}
-        ariaLabel={typeof (sheetTitle ?? placeholder) === "string" ? String(sheetTitle ?? placeholder) : undefined}
+        ariaLabel={
+          typeof (sheetTitle ?? placeholder) === "string"
+            ? String(sheetTitle ?? placeholder)
+            : undefined
+        }
         onPick={(v) => {
           onChange(v);
           setOpen(false);
@@ -167,7 +171,7 @@ function ListboxPanel({
   }, []);
 
   React.useEffect(() => {
-    listRef.current?.querySelector('[data-active]')?.scrollIntoView({
+    listRef.current?.querySelector("[data-active]")?.scrollIntoView({
       block: "nearest",
     });
   }, [activeIndex, q]);
@@ -247,10 +251,14 @@ function ListboxPanel({
         </div>
       ) : null}
       <div
-        ref={searchable ? listRef : (el) => {
-          listRef.current = el;
-          (focusRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-        }}
+        ref={
+          searchable
+            ? listRef
+            : (el) => {
+                listRef.current = el;
+                (focusRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+              }
+        }
         id={`${listId}-list`}
         role="listbox"
         aria-labelledby={labelledBy}
@@ -292,7 +300,10 @@ function ListboxPanel({
                 ) : null}
                 <span className="min-w-0 flex-1">{o.label}</span>
                 {isSelected ? (
-                  <CheckIcon className="size-4 shrink-0 text-[var(--co-brand,currentColor)]" aria-hidden />
+                  <CheckIcon
+                    className="size-4 shrink-0 text-[var(--co-brand,currentColor)]"
+                    aria-hidden
+                  />
                 ) : null}
               </div>
             );

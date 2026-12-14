@@ -1,5 +1,12 @@
 import type { Database } from "@coforms/db";
-import { parseForm, walkQuestions, type Form, type Question } from "@coforms/engine";
+import {
+  isQuestion,
+  parseForm,
+  walkItems,
+  walkQuestions,
+  type Form,
+  type Question,
+} from "@coforms/engine";
 import ExcelJS from "exceljs";
 
 export type TableColumn = { key: string; label: string };
@@ -201,28 +208,28 @@ export async function getResponseDetail(
   const filenames = new Map(response.uploadedFiles.map((f) => [f.id, f.filename]));
 
   const answers: ResponseDetail["answers"] = [];
-  const visit = (questions: readonly Question[], sectionTitle: string, depth: number) => {
-    for (const q of questions) {
-      const entry = labels.get(q.id)!;
-      const cell = formatAnswer(q, values[q.id], entry, filenames);
-      answers.push({
-        questionId: q.id,
-        title: entry.title,
-        sectionTitle,
-        depth,
-        text: cell.text,
-        ...(cell.files && {
-          files: cell.files.map((f) => ({
-            ...f,
-            contentType: filesById.get(f.fileId)?.contentType ?? "",
-            url: `/api/forms/${input.formId}/files/${f.fileId}`,
-          })),
-        }),
-      });
-      if (q.children) visit(q.children, sectionTitle, depth + 1);
-    }
-  };
-  for (const section of own.form.sections) visit(section.questions, section.title, 0);
+  const depths = new Map<string, number>();
+  walkItems(own.form, (item, { section, parent }) => {
+    const depth = parent ? depths.get(parent.id)! + (isQuestion(parent) ? 1 : 0) : 0;
+    depths.set(item.id, depth);
+    if (!isQuestion(item)) return;
+    const entry = labels.get(item.id)!;
+    const cell = formatAnswer(item, values[item.id], entry, filenames);
+    answers.push({
+      questionId: item.id,
+      title: entry.title,
+      sectionTitle: section.title,
+      depth,
+      text: cell.text,
+      ...(cell.files && {
+        files: cell.files.map((f) => ({
+          ...f,
+          contentType: filesById.get(f.fileId)?.contentType ?? "",
+          url: `/api/forms/${input.formId}/files/${f.fileId}`,
+        })),
+      }),
+    });
+  });
   return {
     id: response.id,
     version: response.version.number,

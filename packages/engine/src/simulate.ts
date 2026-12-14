@@ -1,5 +1,13 @@
 import { evaluateCondition, isAnswered } from "./conditions";
-import type { Answers, AnswerValue, Form, Question } from "./schema";
+import {
+  isQuestion,
+  type Answers,
+  type AnswerValue,
+  type Form,
+  type Item,
+  type Question,
+} from "./schema";
+import { childSlots } from "./tree";
 
 export type Simulation = {
   /** Visible question ids in document order. */
@@ -8,12 +16,19 @@ export type Simulation = {
   visibleOptions: Record<string, string[]>;
   /** Visible questions that must be answered, in document order. */
   requiredQuestions: string[];
+  /** Visible Section ids in order. */
+  visibleSections: string[];
+  /** Every visible non-Section item id (groups, text blocks, images, rows, questions) in document order. */
+  visibleItems: string[];
+  /** Failed Validation rules per question id. Always empty until rules are evaluated. */
+  failedRules: Record<string, { index: number; message: string }[]>;
 };
 
 export type ConditionField = "show_if" | "required_if";
 
 /** Where a Condition lives in the Form. */
 export type ConditionSite = {
+  /** The owner of the Condition: a question id, or a section, group, row, text block or image id for a `show_if`. */
   questionId: string;
   /** Set for an option's `show_if`. */
   optionValue?: string;
@@ -36,16 +51,24 @@ export type SimulateHooks = {
 };
 
 /**
- * Which questions, options and required flags apply for `answers`.
+ * Which sections, items, options and required flags apply for `answers`.
  * Conditions are evaluated in document order against the answers of questions that
  * are visible so far; answers to hidden (or later) questions count as unset.
+ * A hidden section, group, row or question hides everything inside it.
  */
 export function simulate(form: Form, answers: Answers): Simulation {
   return simulateWithHooks(form, answers, {});
 }
 
 export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateHooks): Simulation {
-  const out: Simulation = { visibleQuestions: [], visibleOptions: {}, requiredQuestions: [] };
+  const out: Simulation = {
+    visibleQuestions: [],
+    visibleOptions: {},
+    requiredQuestions: [],
+    visibleSections: [],
+    visibleItems: [],
+    failedRules: {},
+  };
   const effective: Record<string, AnswerValue> = {};
 
   const check = (site: ConditionSite) => {
@@ -54,13 +77,10 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
     return result;
   };
 
-  const visit = (q: Question) => {
-    if (
-      q.show_if !== undefined &&
-      !check({ questionId: q.id, field: "show_if", condition: q.show_if })
-    ) {
-      return;
-    }
+  const hidden = (id: string, show_if: string | undefined) =>
+    show_if !== undefined && !check({ questionId: id, field: "show_if", condition: show_if });
+
+  const visitQuestion = (q: Question) => {
     out.visibleQuestions.push(q.id);
     if ("options" in q) {
       out.visibleOptions[q.id] = q.options
@@ -86,9 +106,19 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
       ? hooks.resolveAnswer(q, raw, { visibleOptions: out.visibleOptions[q.id], required })
       : raw;
     if (isAnswered(a)) effective[q.id] = a as AnswerValue;
-    for (const c of q.children ?? []) visit(c);
   };
 
-  for (const s of form.sections) for (const q of s.questions) visit(q);
+  const visit = (item: Item) => {
+    if (hidden(item.id, item.show_if)) return;
+    out.visibleItems.push(item.id);
+    if (isQuestion(item)) visitQuestion(item);
+    for (const slot of childSlots(item)) slot.items.forEach(visit);
+  };
+
+  for (const s of form.sections) {
+    if (hidden(s.id, s.show_if)) continue;
+    out.visibleSections.push(s.id);
+    s.items.forEach(visit);
+  }
   return out;
 }

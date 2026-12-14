@@ -12,6 +12,15 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 const DATETIME = /^(\d{4}-\d{2}-\d{2})T(.+?)(Z|[+-][01]\d:[0-5]\d)?$/;
 
+function isHttpUrl(s: string): boolean {
+  try {
+    const { protocol } = new URL(s);
+    return (protocol === "http:" || protocol === "https:") && !/\s/.test(s);
+  } catch {
+    return false;
+  }
+}
+
 function isCalendarDate(s: string): boolean {
   const m = DATE.exec(s);
   if (!m) return false;
@@ -64,7 +73,15 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
       let s = z
         .number({ error: "Answer must be a number" })
         .finite("Answer must be a finite number");
-      if (q.integer) s = s.int("Answer must be a whole number");
+      if (q.decimals === 0) s = s.int("Answer must be a whole number");
+      else if (q.decimals !== undefined) {
+        const scale = 10 ** q.decimals;
+        // shortcut: toPrecision(12) absorbs float noise; upgrade if numbers beyond 12 significant digits matter.
+        s = s.refine(
+          (v) => Number.isInteger(Number((v * scale).toPrecision(12))),
+          `Answer may have at most ${q.decimals} decimal place(s)`,
+        );
+      }
       if (q.min !== undefined) s = s.min(q.min, `Answer must be at least ${q.min}`);
       if (q.max !== undefined) s = s.max(q.max, `Answer must be at most ${q.max}`);
       return s;
@@ -79,6 +96,11 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
           const digits = s.replace(/\D/g, "").length;
           return digits >= 6 && digits <= 15;
         }, "Enter a valid phone number");
+    case "url":
+      return z
+        .string()
+        .max(TEXT_MAX_LENGTH, `URL must be at most ${TEXT_MAX_LENGTH} characters`)
+        .refine(isHttpUrl, "Enter a full web address starting with http:// or https://");
     case "datetime": {
       const mode = q.mode ?? "datetime";
       const hint = {
@@ -86,7 +108,17 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
         time: "a time as HH:MM",
         datetime: "a date and time as YYYY-MM-DDTHH:MM",
       }[mode];
-      return z.string().refine((s) => isDatetimeValue(mode, s), `Answer must be ${hint}`);
+      return z
+        .string()
+        .refine((s) => isDatetimeValue(mode, s), `Answer must be ${hint}`)
+        .refine(
+          (s) => mode === "time" || q.minDate === undefined || s.slice(0, 10) >= q.minDate,
+          `Date must be on or after ${q.minDate}`,
+        )
+        .refine(
+          (s) => mode === "time" || q.maxDate === undefined || s.slice(0, 10) <= q.maxDate,
+          `Date must be on or before ${q.maxDate}`,
+        );
     }
     case "single_choice":
     case "dropdown": {

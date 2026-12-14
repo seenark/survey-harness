@@ -82,6 +82,12 @@ async function user(name: string, email: string) {
 const draft = async (formId: string) =>
   (await db.draft.findUniqueOrThrow({ where: { formId } })).document as Record<string, any>;
 
+/** The stored file behind the Form's logo: logo.image names an entry of the image library. */
+async function logoFileId(formId: string): Promise<string> {
+  const doc = await draft(formId);
+  return doc.images.find((i: { id: string }) => i.id === doc.logo.image).fileId;
+}
+
 describe("branding tools", () => {
   test("set_theme merges into the Draft, records a Revision and warns about low contrast", async () => {
     const { client, formId } = await user("Ada", "ada@example.com");
@@ -135,7 +141,7 @@ describe("branding tools", () => {
       arguments: { formId, imageUrl: img("/logo.png") },
     });
     expect((result as Tool).isError).toBeFalsy();
-    const fileId = (await draft(formId)).logo.fileId as string;
+    const fileId = await logoFileId(formId);
     expect(await storage.size(`logos/${fileId}`)).toBe(64);
     expect(await db.revision.count({ where: { formId } })).toBe(1);
 
@@ -283,7 +289,7 @@ describe("admin logo upload", () => {
       new File([png()], "l.png", { type: "image/png" }),
     );
     expect(res.status).toBe(200);
-    const fileId = (await draft(ada.formId)).logo.fileId as string;
+    const fileId = await logoFileId(ada.formId);
     expect(await storage.size(`logos/${fileId}`)).toBe(64);
     const revision = await db.revision.findFirstOrThrow({ where: { formId: ada.formId } });
     expect(revision.authorKind).toBe("admin");

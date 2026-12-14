@@ -49,11 +49,7 @@ function PickerSurface({
   if (narrow) {
     return (
       <>
-        <button
-          type="button"
-          {...triggerProps}
-          onClick={() => onOpenChange(!open)}
-        >
+        <button type="button" {...triggerProps} onClick={() => onOpenChange(!open)}>
           {triggerChildren}
         </button>
         <Sheet

@@ -115,7 +115,9 @@ describe("MCP authoring tools", () => {
     const operations = (
       await db.revision.findMany({ where: { formId }, orderBy: { number: "asc" } })
     ).flatMap((r) => r.operations as { type: string; ids: string[]; detail: unknown }[]);
-    expect(operations).toContainEqual(expect.objectContaining({ type: "move", ids: ["q_note"] }));
+    expect(operations).toContainEqual(
+      expect.objectContaining({ type: "move_item", ids: ["q_note"] }),
+    );
     expect(operations).toContainEqual({
       type: "rename_id",
       ids: ["q_owns_car"],
