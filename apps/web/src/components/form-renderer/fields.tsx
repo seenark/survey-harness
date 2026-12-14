@@ -47,7 +47,7 @@ const fieldSurface = `min-h-12 w-full rounded-[var(--co-radius)] border border-[
 export const inputClass = `block ${fieldSurface}`;
 /** Dropdown and date triggers are flex buttons: `block` would stack their icon under the text. */
 const pickerClass = `flex ${fieldSurface}`;
-const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--co-brand)] has-[:checked]:border-[color:var(--co-brand)] has-[:checked]:bg-[var(--co-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)] has-[:disabled]:opacity-50`;
+const chipClass = `group/opt flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--co-brand)] has-[:checked]:border-[color:var(--co-brand)] has-[:checked]:bg-[var(--co-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)] has-[:disabled]:opacity-50`;
 const nativeControl = "size-5 shrink-0 accent-[var(--co-brand)]";
 const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--co-brand)] disabled:opacity-40 ${focusRing}`;
 

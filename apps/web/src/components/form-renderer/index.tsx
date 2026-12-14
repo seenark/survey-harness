@@ -671,10 +671,12 @@ export function FormRenderer({
     const out: { id: string; title: string; message: string }[] = [];
     walkQuestions(form, (q) => {
       if (paged && !pageIds?.has(q.id)) return;
-      const message =
-        ctx.errors[q.id] ??
-        (allShown || touched.has(q.id) ? sim.failedRules[q.id]?.[0]?.message : undefined);
-      if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
+      const error = ctx.errors[q.id];
+      const rules = allShown || touched.has(q.id) ? (sim.failedRules[q.id] ?? []) : [];
+      const messages = [error, ...rules.map((r) => r.message).filter((m) => m !== error)];
+      for (const message of messages) {
+        if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
+      }
     });
     return out;
   }, [form, serverErrors, pageErrors, sim, touched, allShown, paged, pageIds]);
@@ -702,22 +704,22 @@ export function FormRenderer({
     el?.querySelector<HTMLElement>("input,textarea,select,button")?.focus({ preventScroll: true });
   }
 
-  /** Errors that block leaving the current page; also reveals its rule messages. */
+  /** Errors that block leaving the current page (or submitting, when not paged); reveals rule messages. */
   function pageBlocked(): boolean {
-    if (!pageIds) return false;
-    setTouched((s) => new Set([...s, ...pageIds]));
+    const inScope = (id: string) => !pageIds || pageIds.has(id);
+    if (pageIds) setTouched((s) => new Set([...s, ...pageIds]));
     const out: Record<string, string> = {};
     const r = cleanSubmission(form, answers);
     if (!r.ok) {
-      for (const id of r.missing) if (pageIds.has(id)) out[id] = t.error("required", {});
+      for (const id of r.missing) if (inScope(id)) out[id] = t.error("required", {});
       for (const e of r.invalid) {
-        if (pageIds.has(e.questionId)) out[e.questionId] ??= fieldErrorText(t, e);
+        if (inScope(e.questionId)) out[e.questionId] ??= fieldErrorText(t, e);
       }
     }
     setPageErrors(out);
     return (
       Object.keys(out).length > 0 ||
-      [...pageIds].some((id) => (sim.failedRules[id]?.length ?? 0) > 0)
+      Object.entries(sim.failedRules).some(([id, rules]) => inScope(id) && rules.length > 0)
     );
   }
 
@@ -750,7 +752,7 @@ export function FormRenderer({
           if (!onSubmit || submitting) return;
           setAllShown(true);
           setAttempt((n) => n + 1);
-          if (paged && pageBlocked()) return;
+          if (pageBlocked()) return;
           onSubmit();
         }}
       >
@@ -778,8 +780,8 @@ export function FormRenderer({
                 {t.toCheck(summary.length)}
               </p>
               <ul className="mt-2 space-y-1">
-                {summary.map((s) => (
-                  <li key={s.id}>
+                {summary.map((s, i) => (
+                  <li key={`${s.id}-${i}`}>
                     <button
                       type="button"
                       onClick={() => goTo(s.id)}

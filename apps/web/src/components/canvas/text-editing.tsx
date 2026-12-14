@@ -58,6 +58,7 @@ function TextEditor({
 
   return (
     <span
+      data-editing
       className="block space-y-2 rounded-md border bg-background p-2 font-sans text-sm text-foreground"
       onClick={(e) => e.preventDefault()}
     >
@@ -181,7 +182,10 @@ export function EditableText({
       {children}
       <PencilIcon
         aria-hidden
-        className="ml-1 inline size-3.5 align-baseline opacity-0 group-focus-visible/edit:opacity-60 group-hover/edit:opacity-60"
+        className={cn(
+          "size-3.5 opacity-0 group-focus-visible/edit:opacity-60 group-hover/edit:opacity-60 [@media(hover:none)]:opacity-60",
+          block ? "absolute top-1 right-1" : "ml-1 inline align-baseline",
+        )}
       />
     </span>
   );
@@ -223,7 +227,7 @@ export function OptionLabelEdit({
       type="button"
       title={HINT}
       aria-label={`${HINT}: ${label}`}
-      className="ml-auto rounded-sm p-1 text-muted-foreground opacity-0 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="ml-auto rounded-sm p-1 text-muted-foreground opacity-0 group-hover/opt:opacity-60 group-focus-within/opt:opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-60"
       onClick={(e) => {
         e.preventDefault();
         setOpen(true);

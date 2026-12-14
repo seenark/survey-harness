@@ -117,7 +117,7 @@ function DatePicker({
         "aria-invalid": invalid,
         "data-slot": "date-picker-trigger",
         className: cn(
-          "flex min-h-10 w-full items-center justify-between gap-2 rounded-[var(--co-radius,0.375rem)] border border-[var(--co-border,var(--input))] bg-[var(--co-surface,transparent)] px-3 py-2 text-start text-sm text-[var(--co-text,inherit)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--co-brand,var(--ring))] disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-[var(--co-error,var(--destructive))]",
+          "flex min-h-10 w-full items-center justify-between gap-2 rounded-[var(--co-radius,0.375rem)] border border-[var(--co-border,var(--input))] bg-[var(--co-bg,transparent)] px-3 py-2 text-start text-sm text-[var(--co-text,inherit)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--co-brand,var(--ring))] disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-[var(--co-error,var(--destructive))]",
           className,
         ),
       }}

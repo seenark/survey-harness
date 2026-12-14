@@ -393,8 +393,8 @@ export function DesignCanvas({
   const pin = (id: string) => {
     const count = openCounts.get(id) ?? 0;
     return (
-      <div className="comment-action-row relative h-0 font-sans">
-        <div className="absolute top-2 left-0 flex items-center gap-2">
+      <div className="comment-action-row mt-2 font-sans">
+        <div className="flex h-7 items-center gap-2">
           <Button
             type="button"
             size="xs"
@@ -548,7 +548,7 @@ export function DesignCanvas({
         </ul>
       ) : null}
 
-      <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100">
+      <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
         <FormRenderer
           form={document}
           answers={answers}
