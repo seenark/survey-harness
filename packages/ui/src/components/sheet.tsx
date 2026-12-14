@@ -29,6 +29,8 @@ type SheetProps = {
   closeLabel?: string;
   className?: string;
   children: React.ReactNode;
+  /** Pinned below the scrolling body, for the sheet's main action. */
+  footer?: React.ReactNode;
 };
 
 /** Side sheet on wide screens; bottom sheet (drag to dismiss) on phones. Escape and scrim close it. */
@@ -40,6 +42,7 @@ function Sheet({
   closeLabel = "ปิด",
   className,
   children,
+  footer,
 }: SheetProps) {
   return (
     <AnimatePresence>
@@ -51,6 +54,7 @@ function Sheet({
           description={description}
           closeLabel={closeLabel}
           className={className}
+          footer={footer}
         >
           {children}
         </SheetContent>
@@ -66,6 +70,7 @@ function SheetContent({
   closeLabel,
   className,
   children,
+  footer,
 }: Omit<SheetProps, "open">) {
   const wide = useIsWide();
   const reduced = useReducedMotion();
@@ -137,9 +142,19 @@ function SheetContent({
                 <XIcon className="size-4" />
               </DialogPrimitive.Close>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            <div
+              className={cn(
+                "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-2",
+                footer ? "pb-4" : "pb-[max(1.25rem,env(safe-area-inset-bottom))]",
+              )}
+            >
               {children}
             </div>
+            {footer ? (
+              <div className="shrink-0 border-t bg-popover px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                {footer}
+              </div>
+            ) : null}
           </motion.div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>

@@ -3,6 +3,7 @@ import { Sheet } from "@coforms/ui/components/sheet";
 import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2Icon,
+  ChevronRightIcon,
   CheckIcon,
   CopyIcon,
   ExternalLinkIcon,
@@ -28,6 +29,36 @@ type Props = {
   publication: Publication | null;
   refresh: () => void;
 };
+
+function TestRow({ test: t }: { test: DraftStatus["tests"]["results"][number] }) {
+  return (
+    <li className="flex items-start gap-2 p-3">
+      {t.passed ? (
+        <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+      ) : (
+        <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+      )}
+      <div className="min-w-0">
+        <p>
+          {t.name}
+          <span className="sr-only">{t.passed ? " ผ่าน" : " ไม่ผ่าน"}</span>
+        </p>
+        {t.diff.map((d, i) => (
+          <p key={i} className="mt-0.5 text-xs text-muted-foreground">
+            {formatTestDiff(d)}
+          </p>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+const chevron = (
+  <ChevronRightIcon
+    aria-hidden
+    className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+  />
+);
 
 function QuestionLinks({
   formId,
@@ -126,12 +157,45 @@ export function ReadinessSheet({
   const blocked = status !== null && !status.publishable;
   const showLink = publication !== null && live !== null;
 
+  const failing = status?.tests.results.filter((t) => !t.passed) ?? [];
+  const passing = status?.tests.results.filter((t) => t.passed) ?? [];
+
+  const footer =
+    justPublished !== null ? (
+      <p className="flex items-center gap-2 text-sm">
+        <CheckCircle2Icon aria-hidden className="size-4 text-success" />
+        เผยแพร่เป็น v{justPublished} แล้ว
+      </p>
+    ) : status?.publishable && live !== null && !publication?.draftDiffers ? (
+      <p className="flex items-center gap-2 text-sm">
+        <CheckCircle2Icon aria-hidden className="size-4 text-success" />
+        ฉบับร่างตรงกับ v{live} แล้ว ไม่มีอะไรใหม่ให้เผยแพร่
+      </p>
+    ) : status?.publishable ? (
+      <div className="space-y-2">
+        <p className="flex items-center gap-2 text-sm">
+          <CheckCircle2Icon aria-hidden className="size-4 text-success" />
+          ผ่านการตรวจครบแล้ว ผู้ตอบที่เปิดลิงก์จะเห็นฉบับนี้ทันที
+        </p>
+        <Button size="lg" className="w-full" disabled={busy} onClick={() => void post("/publish")}>
+          <RocketIcon />
+          {busy ? "กำลังเผยแพร่…" : `เผยแพร่เป็น v${nextVersion}`}
+        </Button>
+      </div>
+    ) : blocked ? (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <XCircleIcon aria-hidden className="size-4 shrink-0 text-destructive" />
+        แก้ {status.blockers.length} เรื่องด้านบนก่อน จึงจะเผยแพร่ได้
+      </p>
+    ) : null;
+
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
       title={blocked ? "ยังเผยแพร่ไม่ได้" : justPublished ? "เผยแพร่แล้ว" : "พร้อมเผยแพร่"}
       description={live === null ? "ฟอร์มนี้ยังไม่เคยเผยแพร่" : `เวอร์ชันที่เผยแพร่อยู่: v${live}`}
+      footer={footer}
     >
       <div className="space-y-5 text-sm">
         {publication?.pending ? (
@@ -188,29 +252,28 @@ export function ReadinessSheet({
         ) : null}
 
         {status && status.tests.results.length > 0 ? (
-          <Group title="กรณีทดสอบ">
-            <ul className="divide-y rounded-lg border">
-              {status.tests.results.map((t) => (
-                <li key={t.id} className="flex items-start gap-2 p-3">
-                  {t.passed ? (
-                    <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-                  ) : (
-                    <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
-                  )}
-                  <div className="min-w-0">
-                    <p>
-                      {t.name}
-                      <span className="sr-only">{t.passed ? " ผ่าน" : " ไม่ผ่าน"}</span>
-                    </p>
-                    {t.diff.map((d, i) => (
-                      <p key={i} className="mt-0.5 text-xs text-muted-foreground">
-                        {formatTestDiff(d)}
-                      </p>
-                    ))}
-                  </div>
-                </li>
-              ))}
-            </ul>
+          <Group title={`กรณีทดสอบ: ผ่าน ${passing.length}/${status.tests.results.length}`}>
+            {failing.length > 0 ? (
+              <ul className="divide-y rounded-lg border">
+                {failing.map((t) => (
+                  <TestRow key={t.id} test={t} />
+                ))}
+              </ul>
+            ) : null}
+            {passing.length > 0 ? (
+              <details className="group rounded-lg border">
+                <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-muted-foreground [&::-webkit-details-marker]:hidden">
+                  {chevron}
+                  <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
+                  ดูกรณีที่ผ่าน ({passing.length})
+                </summary>
+                <ul className="divide-y border-t">
+                  {passing.map((t) => (
+                    <TestRow key={t.id} test={t} />
+                  ))}
+                </ul>
+              </details>
+            ) : null}
           </Group>
         ) : null}
 
@@ -218,8 +281,16 @@ export function ReadinessSheet({
           const group = issues.filter((i) => i.severity === severity);
           if (group.length === 0 || (severity === "error" && !blocked)) return null;
           return (
-            <Group key={severity} title={`${formatSeverity(severity)} (${group.length})`}>
-              <ul className="space-y-2">
+            <details
+              key={severity}
+              open={severity === "error"}
+              className="group space-y-2 [&_summary::-webkit-details-marker]:hidden"
+            >
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
+                {chevron}
+                {formatSeverity(severity)} ({group.length})
+              </summary>
+              <ul className="mt-2 space-y-2">
                 {group.map((issue, i) => {
                   const { title, fix } = formatIssue(issue);
                   return (
@@ -241,42 +312,9 @@ export function ReadinessSheet({
                   );
                 })}
               </ul>
-            </Group>
+            </details>
           );
         })}
-
-        {status?.publishable &&
-        justPublished === null &&
-        live !== null &&
-        !publication?.draftDiffers ? (
-          <p className="flex items-center gap-2">
-            <CheckCircle2Icon aria-hidden className="size-4 text-success" />
-            ฉบับร่างตรงกับ v{live} แล้ว ไม่มีอะไรใหม่ให้เผยแพร่
-          </p>
-        ) : status?.publishable && justPublished === null ? (
-          <div className="space-y-2">
-            <p className="flex items-center gap-2">
-              <CheckCircle2Icon aria-hidden className="size-4 text-success" />
-              ผ่านการตรวจครบแล้ว ผู้ตอบที่เปิดลิงก์จะเห็นฉบับนี้ทันที
-            </p>
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={busy}
-              onClick={() => void post("/publish")}
-            >
-              <RocketIcon />
-              {busy ? "กำลังเผยแพร่…" : `เผยแพร่เป็น v${nextVersion}`}
-            </Button>
-          </div>
-        ) : null}
-
-        {justPublished !== null ? (
-          <p className="flex items-center gap-2">
-            <CheckCircle2Icon aria-hidden className="size-4 text-success" />
-            เผยแพร่เป็น v{justPublished} แล้ว
-          </p>
-        ) : null}
 
         {showLink ? (
           <Group title="ลิงก์สาธารณะ">
