@@ -1,5 +1,5 @@
-import { defaultTheme, type Form } from "@survey-harness/engine";
-import { Button } from "@survey-harness/ui/components/button";
+import { defaultTheme, type Form } from "@coforms/engine";
+import { Button } from "@coforms/ui/components/button";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -174,9 +174,9 @@ function SettingsPage() {
             <span
               className="px-4 py-1.5 text-sm font-medium"
               style={{
-                backgroundColor: "var(--sh-brand)",
-                color: "var(--sh-on-brand)",
-                borderRadius: "var(--sh-radius)",
+                backgroundColor: "var(--co-brand)",
+                color: "var(--co-on-brand)",
+                borderRadius: "var(--co-radius)",
               }}
             >
               ตัวอย่างปุ่ม

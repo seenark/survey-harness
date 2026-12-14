@@ -1,5 +1,5 @@
-import type { Database } from "@survey-harness/db";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import type { Database } from "@coforms/db";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -58,6 +58,7 @@ export function createAuth(
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     advanced: {
+      cookiePrefix: "coforms",
       // Behind Cloudflare, cf-connecting-ip is set by the edge; Caddy forwards it untouched.
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
       defaultCookieAttributes: {

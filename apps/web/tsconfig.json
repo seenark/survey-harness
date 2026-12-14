@@ -21,7 +21,7 @@
     "noUncheckedSideEffectImports": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@survey-harness/ui/*": ["../../packages/ui/src/*"]
+      "@coforms/ui/*": ["../../packages/ui/src/*"]
     }
   }
 }

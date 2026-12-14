@@ -1,4 +1,4 @@
-import { Sheet } from "@survey-harness/ui/components/sheet";
+import { Sheet } from "@coforms/ui/components/sheet";
 import { useEffect, useState } from "react";
 
 import { SkeletonText, InlineError } from "@/components/states";

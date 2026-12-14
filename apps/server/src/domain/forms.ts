@@ -6,8 +6,8 @@ import {
   type Form,
   type Issue,
   type Operation,
-} from "@survey-harness/engine";
-import type { Database } from "@survey-harness/db";
+} from "@coforms/engine";
+import type { Database } from "@coforms/db";
 
 import { publish, publishWorkspace } from "../events";
 import { toActivity, type ActivityParams } from "./activity";

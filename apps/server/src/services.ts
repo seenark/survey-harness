@@ -1,5 +1,5 @@
-import { createAuth } from "@survey-harness/auth";
-import { createPrismaClient } from "@survey-harness/db";
+import { createAuth } from "@coforms/auth";
+import { createPrismaClient } from "@coforms/db";
 
 import { ENV } from "./env.server";
 import { createStorage } from "./storage";

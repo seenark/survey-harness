@@ -1,5 +1,5 @@
-import type { Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
+import type { Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { Actor } from "../domain/forms";

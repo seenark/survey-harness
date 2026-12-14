@@ -1,5 +1,5 @@
-import type { Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
+import type { Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
 import { Elysia, t } from "elysia";
 
 import { createComment, listComments, resolveComment } from "../domain/comments";

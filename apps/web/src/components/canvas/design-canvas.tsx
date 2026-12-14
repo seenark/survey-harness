@@ -5,12 +5,12 @@ import {
   type Form,
   type Issue,
   type Question,
-} from "@survey-harness/engine";
-import { Button } from "@survey-harness/ui/components/button";
-import { Input } from "@survey-harness/ui/components/input";
-import { Textarea } from "@survey-harness/ui/components/textarea";
-import { Sheet } from "@survey-harness/ui/components/sheet";
-import { crossFade, springs } from "@survey-harness/ui/lib/motion";
+} from "@coforms/engine";
+import { Button } from "@coforms/ui/components/button";
+import { Input } from "@coforms/ui/components/input";
+import { Textarea } from "@coforms/ui/components/textarea";
+import { Sheet } from "@coforms/ui/components/sheet";
+import { crossFade, springs } from "@coforms/ui/lib/motion";
 import { useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangleIcon,
@@ -36,7 +36,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@survey-harness/ui/components/dropdown-menu";
+} from "@coforms/ui/components/dropdown-menu";
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
 import { FormRenderer } from "@/components/form-renderer";

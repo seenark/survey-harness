@@ -1,5 +1,5 @@
 {
-  "extends": "@survey-harness/config/tsconfig.base.json",
+  "extends": "@coforms/config/tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
     "paths": {

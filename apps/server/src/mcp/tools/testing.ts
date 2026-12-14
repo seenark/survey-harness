@@ -1,4 +1,4 @@
-import { simulate } from "@survey-harness/engine";
+import { simulate } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 

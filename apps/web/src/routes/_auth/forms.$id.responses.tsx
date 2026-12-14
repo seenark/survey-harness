@@ -1,11 +1,11 @@
-import { Button, buttonVariants } from "@survey-harness/ui/components/button";
-import { Card } from "@survey-harness/ui/components/card";
+import { Button, buttonVariants } from "@coforms/ui/components/button";
+import { Card } from "@coforms/ui/components/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@survey-harness/ui/components/dropdown-menu";
+} from "@coforms/ui/components/dropdown-menu";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Download, Inbox } from "lucide-react";
 import { useState } from "react";

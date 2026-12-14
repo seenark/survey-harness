@@ -1,4 +1,4 @@
-import type { Answers, Form } from "@survey-harness/engine";
+import type { Answers, Form } from "@coforms/engine";
 
 export type PublicForm = { versionNumber: number; document: Form };
 

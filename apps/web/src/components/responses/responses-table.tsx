@@ -1,4 +1,4 @@
-import { Card } from "@survey-harness/ui/components/card";
+import { Card } from "@coforms/ui/components/card";
 
 import {
   fileUrl,

@@ -1,4 +1,4 @@
-import { defaultTheme, type Form } from "@survey-harness/engine";
+import { defaultTheme, type Form } from "@coforms/engine";
 import type * as React from "react";
 
 const RADIUS = { none: "0px", small: "4px", medium: "8px", large: "16px" } as const;
@@ -18,24 +18,24 @@ function contrastOn(hex: string): string {
   return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
-/** CSS variables (`--sh-*`) the renderer's components read, derived from `form.theme`. */
+/** CSS variables (`--co-*`) the renderer's components read, derived from `form.theme`. */
 export function themeStyle(form: Form): React.CSSProperties {
   const t = { ...defaultTheme, ...form.theme };
   const lightBg = contrastOn(t.background) === "#000000";
   return {
-    "--sh-brand": t.brandColor,
-    "--sh-on-brand": contrastOn(t.brandColor),
-    "--sh-text": t.textColor,
-    "--sh-bg": t.background,
+    "--co-brand": t.brandColor,
+    "--co-on-brand": contrastOn(t.brandColor),
+    "--co-text": t.textColor,
+    "--co-bg": t.background,
     // Neutral error red, tuned to read on light or dark backgrounds.
-    "--sh-error": lightBg ? "#c0352b" : "#ff8f85",
-    "--sh-surface": `color-mix(in srgb, ${t.textColor} ${lightBg ? 4 : 6}%, ${t.background})`,
+    "--co-error": lightBg ? "#c0352b" : "#ff8f85",
+    "--co-surface": `color-mix(in srgb, ${t.textColor} ${lightBg ? 4 : 6}%, ${t.background})`,
     // Native controls (date picker, select, file input) follow the form's background, not the admin theme.
     colorScheme: lightBg ? "light" : "dark",
-    "--sh-radius": RADIUS[t.roundness],
-    "--sh-border": `color-mix(in srgb, ${t.textColor} 30%, transparent)`,
-    "--sh-muted": `color-mix(in srgb, ${t.textColor} 65%, transparent)`,
-    "--sh-brand-soft": `color-mix(in srgb, ${t.brandColor} 12%, ${t.background})`,
+    "--co-radius": RADIUS[t.roundness],
+    "--co-border": `color-mix(in srgb, ${t.textColor} 30%, transparent)`,
+    "--co-muted": `color-mix(in srgb, ${t.textColor} 65%, transparent)`,
+    "--co-brand-soft": `color-mix(in srgb, ${t.brandColor} 12%, ${t.background})`,
     backgroundColor: t.background,
     color: t.textColor,
   } as React.CSSProperties;

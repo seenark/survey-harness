@@ -1,4 +1,4 @@
-import { cn } from "@survey-harness/ui/lib/utils";
+import { cn } from "@coforms/ui/lib/utils";
 
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
   return (

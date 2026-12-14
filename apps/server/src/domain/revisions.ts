@@ -1,5 +1,5 @@
-import { parseForm, type Form } from "@survey-harness/engine";
-import type { Database } from "@survey-harness/db";
+import { parseForm, type Form } from "@coforms/engine";
+import type { Database } from "@coforms/db";
 
 import { publish, publishWorkspace } from "../events";
 import { toActivity } from "./activity";

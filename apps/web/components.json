@@ -13,8 +13,8 @@
   "iconLibrary": "lucide",
   "aliases": {
     "components": "@/components",
-    "utils": "@survey-harness/ui/lib/utils",
-    "ui": "@survey-harness/ui/components",
+    "utils": "@coforms/ui/lib/utils",
+    "ui": "@coforms/ui/components",
     "lib": "@/lib",
     "hooks": "@/hooks"
   },

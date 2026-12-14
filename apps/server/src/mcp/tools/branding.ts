@@ -1,5 +1,5 @@
-import type { Database } from "@survey-harness/db";
-import { Operation } from "@survey-harness/engine";
+import type { Database } from "@coforms/db";
+import { Operation } from "@coforms/engine";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 

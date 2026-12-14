@@ -1,4 +1,4 @@
-# survey-harness
+# coforms
 
 This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack that combines React, TanStack Start, Elysia, and more.
 
@@ -70,7 +70,7 @@ npx shadcn@latest add accordion dialog popover sheet table -c packages/ui
 Import shared components like this:
 
 ```tsx
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 ```
 
 ### Add app-specific blocks
@@ -111,7 +111,7 @@ For more details, see the guide on [Deploying with Docker Compose](https://www.b
 ## Project Structure
 
 ```
-survey-harness/
+coforms/
 ├── apps/
 │   ├── web/         # Frontend application (React + TanStack Start)
 │   └── server/      # Backend API (Elysia)

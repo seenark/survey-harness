@@ -1,4 +1,4 @@
-import type { Form, Question } from "@survey-harness/engine";
+import type { Form, Question } from "@coforms/engine";
 
 /** Indented outline of the Form, for the AI to read after each change. */
 export function treeSummary(form: Form): string {

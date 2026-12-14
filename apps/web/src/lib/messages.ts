@@ -1,9 +1,4 @@
-import {
-  describeCondition,
-  type ConditionNode,
-  type Form,
-  type TestDiff,
-} from "@survey-harness/engine";
+import { describeCondition, type ConditionNode, type Form, type TestDiff } from "@coforms/engine";
 
 type Params = Record<string, unknown>;
 const s = (v: unknown) => String(v ?? "");

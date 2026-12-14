@@ -5,7 +5,7 @@ import {
   type Form,
   type Question,
   type Simulation,
-} from "@survey-harness/engine";
+} from "@coforms/engine";
 import * as React from "react";
 
 import { Field, GROUP_TYPES } from "./fields";
@@ -33,8 +33,8 @@ export type FormRendererProps = {
 };
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2";
-const primaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-lg font-medium text-[color:var(--sh-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`;
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2";
+const primaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`;
 
 function widthClass(device: FormRendererProps["device"]): string {
   if (device === "mobile") return "max-w-[390px]";
@@ -95,7 +95,7 @@ export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void
         {form.welcome?.title ?? form.title}
       </h1>
       {form.welcome?.body ? (
-        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--sh-muted)]">
+        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--co-muted)]">
           {form.welcome.body}
         </p>
       ) : null}
@@ -118,7 +118,7 @@ export function EndingCard({ form }: { form: Form }) {
     <Screen form={form}>
       <span
         aria-hidden
-        className="mb-6 flex size-14 items-center justify-center rounded-full bg-[var(--sh-brand-soft)] text-[color:var(--sh-brand)]"
+        className="mb-6 flex size-14 items-center justify-center rounded-full bg-[var(--co-brand-soft)] text-[color:var(--co-brand)]"
       >
         <svg viewBox="0 0 24 24" className="size-7 fill-none stroke-current stroke-[2.5]">
           <path d="m5 12 5 5L20 7" />
@@ -128,7 +128,7 @@ export function EndingCard({ form }: { form: Form }) {
         {form.ending?.title ?? "ขอบคุณ"}
       </h1>
       {form.ending?.body ? (
-        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--sh-muted)]">
+        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--co-muted)]">
           {form.ending.body}
         </p>
       ) : null}
@@ -181,7 +181,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       {q.title}
       {required ? (
         <>
-          <span aria-hidden className="ml-0.5 text-[color:var(--sh-error)]">
+          <span aria-hidden className="ml-0.5 text-[color:var(--co-error)]">
             *
           </span>
           <span className="sr-only"> (จำเป็น)</span>
@@ -208,14 +208,14 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   const meta = (
     <>
       {q.description ? (
-        <p id={descId} className="mt-1.5 text-base text-[color:var(--sh-muted)]">
+        <p id={descId} className="mt-1.5 text-base text-[color:var(--co-muted)]">
           {q.description}
         </p>
       ) : null}
     </>
   );
   const errorText = error ? (
-    <p id={errorId} role="alert" className="mt-3 text-base text-[color:var(--sh-error)]">
+    <p id={errorId} role="alert" className="mt-3 text-base text-[color:var(--co-error)]">
       {error}
     </p>
   ) : null;
@@ -226,7 +226,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
         data-qid={q.id}
         id={`q-${q.id}`}
         className={
-          nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--sh-border)] pb-10"
+          nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--co-border)] pb-10"
         }
       >
         {GROUP_TYPES.includes(q.type) ? (
@@ -248,7 +248,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
         )}
         {ctx.extras?.(q)}
         {q.children && q.children.length > 0 ? (
-          <div className="mt-8 ml-1 border-l border-[color:var(--sh-border)] pl-5 @md:ml-3 @md:pl-8">
+          <div className="mt-8 ml-1 border-l border-[color:var(--co-border)] pl-5 @md:ml-3 @md:pl-8">
             {q.children.map((child) => (
               <QuestionNode key={child.id} q={child} ctx={ctx} nested />
             ))}
@@ -281,10 +281,10 @@ function Progress({ answered, total }: { answered: number; total: number }) {
       aria-valuemax={total}
       aria-valuenow={answered}
       aria-valuetext={`ตอบแล้ว ${answered} จาก ${total} ข้อ`}
-      className="sticky top-0 z-10 h-0.5 w-full bg-[var(--sh-surface)]"
+      className="sticky top-0 z-10 h-0.5 w-full bg-[var(--co-surface)]"
     >
       <div
-        className="h-full bg-[var(--sh-brand)] transition-[width] duration-300 ease-out motion-reduce:transition-none"
+        className="h-full bg-[var(--co-brand)] transition-[width] duration-300 ease-out motion-reduce:transition-none"
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -390,9 +390,9 @@ export function FormRenderer({
             ref={summaryRef}
             tabIndex={-1}
             role="alert"
-            className="mb-10 border-l-2 border-[color:var(--sh-error)] py-1 pl-4 focus-visible:outline-none"
+            className="mb-10 border-l-2 border-[color:var(--co-error)] py-1 pl-4 focus-visible:outline-none"
           >
-            <p className="font-medium text-[color:var(--sh-error)]">
+            <p className="font-medium text-[color:var(--co-error)]">
               {`${summary.length} ข้อที่ต้องตรวจสอบ`}
             </p>
             <ul className="mt-2 space-y-1">

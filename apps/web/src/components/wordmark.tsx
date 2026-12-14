@@ -1,4 +1,4 @@
-import { cn } from "@survey-harness/ui/lib/utils";
+import { cn } from "@coforms/ui/lib/utils";
 
 /** Type-only wordmark. */
 export function Wordmark({ className }: { className?: string }) {

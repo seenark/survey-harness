@@ -1,4 +1,4 @@
-import type { Form } from "@survey-harness/engine";
+import type { Form } from "@coforms/engine";
 
 export type FormActivity = {
   id: string;

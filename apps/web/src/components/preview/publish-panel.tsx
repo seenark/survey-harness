@@ -1,5 +1,5 @@
-import { Button } from "@survey-harness/ui/components/button";
-import { Sheet } from "@survey-harness/ui/components/sheet";
+import { Button } from "@coforms/ui/components/button";
+import { Sheet } from "@coforms/ui/components/sheet";
 import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2Icon,

@@ -1,19 +1,19 @@
 # Dev infrastructure only: Postgres + RustFS. The apps run on the host via `bun run dev`.
 # Production (all services, built on the host) lives in compose.prod.yaml.
-name: survey-harness
+name: coforms
 
 services:
   postgres:
     image: postgres:18
-    container_name: survey-harness-postgres
+    container_name: coforms-postgres
     environment:
-      POSTGRES_DB: survey-harness
+      POSTGRES_DB: coforms
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
     ports:
       - "5442:5432"
     volumes:
-      - survey-harness_postgres_data:/var/lib/postgresql
+      - coforms_postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -24,7 +24,7 @@ services:
   # S3-compatible object storage (Apache-2.0). Dev keys are public defaults.
   rustfs:
     image: rustfs/rustfs:1.0.7
-    container_name: survey-harness-rustfs
+    container_name: coforms-rustfs
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -36,7 +36,7 @@ services:
       - "9100:9000" # S3 API
       - "9101:9001" # console
     volumes:
-      - survey-harness_rustfs_data:/data
+      - coforms_rustfs_data:/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
       interval: 10s
@@ -58,10 +58,12 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket survey-harness 2>/dev/null \
-          || aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket survey-harness
+        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket coforms 2>/dev/null \
+          || aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket coforms
     restart: "no"
 
 volumes:
-  survey-harness_postgres_data:
-  survey-harness_rustfs_data:
+  coforms_postgres_data:
+    name: coforms_postgres_data
+  coforms_rustfs_data:
+    name: coforms_rustfs_data

@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
-import type { Form } from "@survey-harness/engine";
-import type { Database } from "@survey-harness/db";
+import type { Form } from "@coforms/engine";
+import type { Database } from "@coforms/db";
 
 import type { Storage } from "../storage";
 import { applyDraftOperation, type Actor } from "./forms";

@@ -15,7 +15,7 @@ export default function Header() {
         <nav className="flex min-w-0 items-center gap-1 sm:gap-2">
           <Link
             to="/forms"
-            aria-label="Survey Harness"
+            aria-label="coforms"
             className="mr-2 rounded-md text-base focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:mr-4"
           >
             <Wordmark />

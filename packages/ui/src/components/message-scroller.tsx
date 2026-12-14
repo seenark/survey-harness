@@ -6,8 +6,8 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller";
-import { Button } from "@survey-harness/ui/components/button";
-import { cn } from "@survey-harness/ui/lib/utils";
+import { Button } from "@coforms/ui/components/button";
+import { cn } from "@coforms/ui/lib/utils";
 import { ArrowDownIcon } from "lucide-react";
 import * as React from "react";
 

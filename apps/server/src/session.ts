@@ -1,6 +1,6 @@
-import type { Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import type { Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 export type SessionWorkspace = (request: Request) => Promise<{
   user: { id: string; name: string; email: string; image?: string | null };

@@ -1,5 +1,5 @@
-import type { Answers, Form } from "@survey-harness/engine";
-import { simulate, walkQuestions } from "@survey-harness/engine";
+import type { Answers, Form } from "@coforms/engine";
+import { simulate, walkQuestions } from "@coforms/engine";
 
 export type TryOutcome =
   | { ok: true }

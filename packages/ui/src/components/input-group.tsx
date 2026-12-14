@@ -1,9 +1,9 @@
 "use client";
 
-import { Button } from "@survey-harness/ui/components/button";
-import { Input } from "@survey-harness/ui/components/input";
-import { Textarea } from "@survey-harness/ui/components/textarea";
-import { cn } from "@survey-harness/ui/lib/utils";
+import { Button } from "@coforms/ui/components/button";
+import { Input } from "@coforms/ui/components/input";
+import { Textarea } from "@coforms/ui/components/textarea";
+import { cn } from "@coforms/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ISSUE_CODES, parseForm, type Form } from "@survey-harness/engine";
+import { ISSUE_CODES, parseForm, type Form } from "@coforms/engine";
 import { readFileSync } from "node:fs";
 
 import {

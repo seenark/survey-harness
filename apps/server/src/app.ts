@@ -5,8 +5,8 @@ import {
   issuerOf,
   mcpResourceOf,
   type Auth,
-} from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
+} from "@coforms/auth";
+import type { Database } from "@coforms/db";
 import {
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
@@ -56,7 +56,7 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
         authorization_servers: [issuerOf(env)],
         bearer_methods_supported: ["header"],
         scopes_supported: [...OAUTH_SCOPES],
-        resource_name: "survey-harness MCP",
+        resource_name: "coforms MCP",
       },
       { headers: PUBLIC_CORS },
     );

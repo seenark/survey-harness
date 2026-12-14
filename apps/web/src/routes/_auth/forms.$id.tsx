@@ -1,5 +1,5 @@
-import { Button } from "@survey-harness/ui/components/button";
-import { cn } from "@survey-harness/ui/lib/utils";
+import { Button } from "@coforms/ui/components/button";
+import { cn } from "@coforms/ui/lib/utils";
 import { Link, Outlet, createFileRoute } from "@tanstack/react-router";
 import { ChevronLeftIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";

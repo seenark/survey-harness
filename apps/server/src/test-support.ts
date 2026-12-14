@@ -1,5 +1,5 @@
-import type { Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
+import type { Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
 
 /** Empties every table so each test starts from a clean database. */
 export async function resetDb(db: Database) {

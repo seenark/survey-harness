@@ -1,4 +1,4 @@
-import type { Answers, Form } from "@survey-harness/engine";
+import type { Answers, Form } from "@coforms/engine";
 import { createFileRoute } from "@tanstack/react-router";
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -51,16 +51,14 @@ type Stage = "welcome" | "form" | "done";
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 const SAVE_DELAY_MS = 800;
-const tokenKey = (slug: string) => `sh:partial:${slug}`;
+const tokenKey = (slug: string) => `coforms:partial:${slug}`;
 
 const quietButton =
-  "inline-flex min-h-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
 
 function PoweredBy() {
   return (
-    <p className="pb-8 text-center text-xs text-[color:var(--sh-muted)]">
-      ขับเคลื่อนโดย Survey Harness
-    </p>
+    <p className="pb-8 text-center text-xs text-[color:var(--co-muted)]">ขับเคลื่อนโดย coforms</p>
   );
 }
 
@@ -110,7 +108,7 @@ function Sheet({
             aria-modal="true"
             aria-label={title}
             tabIndex={-1}
-            className="relative w-full max-w-xl rounded-t-3xl bg-[var(--sh-bg)] px-5 pb-8 shadow-2xl focus-visible:outline-none"
+            className="relative w-full max-w-xl rounded-t-3xl bg-[var(--co-bg)] px-5 pb-8 shadow-2xl focus-visible:outline-none"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
@@ -128,7 +126,7 @@ function Sheet({
               className="flex h-11 cursor-grab touch-none items-center justify-center"
               onPointerDown={(e) => controls.start(e)}
             >
-              <span aria-hidden className="h-1 w-10 rounded-full bg-[var(--sh-border)]" />
+              <span aria-hidden className="h-1 w-10 rounded-full bg-[var(--co-border)]" />
             </div>
             <h2 className="text-2xl font-semibold">{title}</h2>
             {children}
@@ -145,7 +143,7 @@ function Notice({ title, body, action }: { title: string; body: string; action?:
     <div className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
         <h1 className="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
-        <p className="mt-4 max-w-prose text-lg text-[color:var(--sh-muted)]">{body}</p>
+        <p className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]">{body}</p>
         {action ? <div className="mt-8">{action}</div> : null}
       </main>
       <PoweredBy />
@@ -389,7 +387,7 @@ function PublicFormPage() {
           <button
             type="button"
             onClick={startFresh}
-            className="inline-flex min-h-12 items-center justify-center rounded-[var(--sh-radius)] bg-[var(--sh-brand)] px-6 text-lg font-medium text-[color:var(--sh-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)] focus-visible:ring-offset-2"
+            className="inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2"
           >
             เริ่มใหม่
           </button>
@@ -420,7 +418,7 @@ function PublicFormPage() {
             />
             <div className="mx-auto w-full max-w-2xl px-5 pb-16 @md:px-8">
               {failure ? (
-                <p role="alert" className="mb-4 text-base text-[color:var(--sh-error)]">
+                <p role="alert" className="mb-4 text-base text-[color:var(--co-error)]">
                   {failure}
                 </p>
               ) : null}
@@ -436,7 +434,7 @@ function PublicFormPage() {
                 <span
                   role="status"
                   aria-live="polite"
-                  className="text-sm text-[color:var(--sh-muted)]"
+                  className="text-sm text-[color:var(--co-muted)]"
                 >
                   {saveState === "saving"
                     ? "กำลังบันทึก…"
@@ -450,12 +448,12 @@ function PublicFormPage() {
             </div>
             <Sheet open={sheetOpen} onClose={closeSheet} title="ทำต่อภายหลัง">
               {sheetError ? (
-                <p role="alert" className="mt-3 text-base text-[color:var(--sh-error)]">
+                <p role="alert" className="mt-3 text-base text-[color:var(--co-error)]">
                   {sheetError}
                 </p>
               ) : resumeLink ? (
                 <div className="mt-3 space-y-4">
-                  <p className="text-base text-[color:var(--sh-muted)]">
+                  <p className="text-base text-[color:var(--co-muted)]">
                     คำตอบของคุณถูกบันทึกไว้ 30 วัน เปิดลิงก์นี้เพื่อทำต่อจากเดิม ทุกคนที่มีลิงก์จะเห็นคำตอบของคุณได้
                     โปรดเก็บลิงก์ไว้เป็นความลับ
                   </p>
@@ -465,7 +463,7 @@ function PublicFormPage() {
                       value={resumeLink}
                       aria-label="ลิงก์สำหรับทำต่อภายหลัง"
                       onFocus={(e) => e.currentTarget.select()}
-                      className="min-h-12 min-w-0 flex-1 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-transparent px-3 text-base"
+                      className="min-h-12 min-w-0 flex-1 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-transparent px-3 text-base"
                     />
                     <button type="button" onClick={() => void copyLink()} className={quietButton}>
                       {copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์"}
@@ -473,7 +471,7 @@ function PublicFormPage() {
                   </div>
                 </div>
               ) : (
-                <p role="status" className="mt-3 text-base text-[color:var(--sh-muted)]">
+                <p role="status" className="mt-3 text-base text-[color:var(--co-muted)]">
                   กำลังบันทึก…
                 </p>
               )}

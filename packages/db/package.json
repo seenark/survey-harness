@@ -1,5 +1,5 @@
 {
-  "name": "@survey-harness/db",
+  "name": "@coforms/db",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -20,7 +20,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "@types/pg": "^8.23.1",
     "prisma": "^7.10.1",
     "typescript": "catalog:",

@@ -1,4 +1,4 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { SparklesIcon, XIcon } from "lucide-react";
 import { useState } from "react";

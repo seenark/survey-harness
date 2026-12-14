@@ -1,5 +1,5 @@
 {
-  "name": "@survey-harness/auth",
+  "name": "@coforms/auth",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -10,12 +10,12 @@
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.29",
-    "@survey-harness/db": "workspace:*",
+    "@coforms/db": "workspace:*",
     "better-auth": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "typescript": "catalog:"
   }
 }

@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createApp } from "./app";
 import { applyDraftOperation, createForm } from "./domain/forms";

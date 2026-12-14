@@ -1,4 +1,4 @@
-import type { Answers, AnswerValue, Question } from "@survey-harness/engine";
+import type { Answers, AnswerValue, Question } from "@coforms/engine";
 import * as React from "react";
 
 import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
@@ -27,11 +27,11 @@ export type FieldProps<Q extends Question = Question> = {
 };
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--sh-brand)]";
-export const inputClass = `block min-h-12 w-full rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--sh-muted)] aria-invalid:border-[color:var(--sh-error)] ${focusRing}`;
-const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--sh-brand)] has-[:checked]:border-[color:var(--sh-brand)] has-[:checked]:bg-[var(--sh-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)] has-[:disabled]:opacity-50`;
-const nativeControl = "size-5 shrink-0 accent-[var(--sh-brand)]";
-const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] bg-[var(--sh-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--sh-brand)] disabled:opacity-40 ${focusRing}`;
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
+export const inputClass = `block min-h-12 w-full rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 py-2 text-lg placeholder:text-[color:var(--co-muted)] aria-invalid:border-[color:var(--co-error)] ${focusRing}`;
+const chipClass = `flex min-h-12 cursor-pointer items-center gap-3 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-4 py-2 text-lg transition-colors motion-reduce:transition-none hover:border-[color:var(--co-brand)] has-[:checked]:border-[color:var(--co-brand)] has-[:checked]:bg-[var(--co-brand-soft)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)] has-[:disabled]:opacity-50`;
+const nativeControl = "size-5 shrink-0 accent-[var(--co-brand)]";
+const smallButton = `inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-[var(--co-bg)] px-3 text-sm transition-colors enabled:hover:border-[color:var(--co-brand)] disabled:opacity-40 ${focusRing}`;
 
 const asString = (v: Answers[string]) => (typeof v === "string" ? v : "");
 const asNumber = (v: Answers[string]) => (typeof v === "number" ? v : undefined);
@@ -127,7 +127,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
     <button
       type="button"
       onClick={onClick}
-      className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--sh-muted)] underline underline-offset-4"
+      className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--co-muted)] underline underline-offset-4"
     >
       ล้างตัวเลือก
     </button>
@@ -185,7 +185,7 @@ function MultiChoice({
           : null;
   return (
     <div>
-      {hint ? <p className="mb-2 text-sm text-[color:var(--sh-muted)]">{hint}</p> : null}
+      {hint ? <p className="mb-2 text-sm text-[color:var(--co-muted)]">{hint}</p> : null}
       <div className="space-y-2">
         {options.map((o) => {
           const checked = current.includes(o.value);
@@ -230,7 +230,7 @@ function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldP
       <svg
         aria-hidden
         viewBox="0 0 24 24"
-        className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 fill-none stroke-current stroke-2 text-[color:var(--sh-muted)]"
+        className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 fill-none stroke-current stroke-2 text-[color:var(--co-muted)]"
       >
         <path d="m6 9 6 6 6-6" />
       </svg>
@@ -277,10 +277,10 @@ function Scale({
               {stars ? (
                 <span
                   aria-hidden
-                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] text-3xl leading-none transition-transform hover:scale-110 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)] ${
+                  className={`flex size-11 cursor-pointer items-center justify-center rounded-[var(--co-radius)] text-3xl leading-none transition-transform hover:scale-110 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--co-brand)] ${
                     value !== undefined && n <= value
-                      ? "text-[color:var(--sh-brand)]"
-                      : "text-[color:var(--sh-border)]"
+                      ? "text-[color:var(--co-brand)]"
+                      : "text-[color:var(--co-border)]"
                   }`}
                 >
                   ★
@@ -288,7 +288,7 @@ function Scale({
               ) : (
                 <span
                   aria-hidden
-                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] text-base transition-colors hover:border-[color:var(--sh-brand)] peer-checked:border-[color:var(--sh-brand)] peer-checked:bg-[var(--sh-brand)] peer-checked:text-[color:var(--sh-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--sh-brand)]"
+                  className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] text-base transition-colors hover:border-[color:var(--co-brand)] peer-checked:border-[color:var(--co-brand)] peer-checked:bg-[var(--co-brand)] peer-checked:text-[color:var(--co-on-brand)] peer-focus-visible:ring-2 peer-focus-visible:ring-[color:var(--co-brand)]"
                 >
                   {n}
                 </span>
@@ -298,7 +298,7 @@ function Scale({
         })}
       </div>
       {labels ? (
-        <div className="mt-1 flex justify-between gap-4 text-xs text-[color:var(--sh-muted)]">
+        <div className="mt-1 flex justify-between gap-4 text-xs text-[color:var(--co-muted)]">
           <span>{labels[0]}</span>
           <span className="text-right">{labels[1]}</span>
         </div>
@@ -356,13 +356,13 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
           </thead>
           <tbody>
             {q.rows.map((r) => (
-              <tr key={r.value} className="border-t border-[color:var(--sh-border)]">
+              <tr key={r.value} className="border-t border-[color:var(--co-border)]">
                 <th scope="row" className="py-1 pr-3 text-left font-normal">
                   {r.label}
                 </th>
                 {q.columns.map((c) => (
                   <td key={c.value} className="p-0 text-center">
-                    <label className="flex min-h-11 cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--sh-brand)]">
+                    <label className="flex min-h-11 cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[color:var(--co-brand)]">
                       <input
                         type="radio"
                         name={`${id}-${r.value}-t`}
@@ -423,16 +423,16 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
   };
   return (
     <div>
-      <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--sh-muted)]">
+      <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--co-muted)]">
         ใช้ปุ่มลูกศรเรียงตัวเลือกตามลำดับของคุณ โดยให้ข้อที่ชอบที่สุดอยู่บนสุด
       </p>
       <ol className="space-y-2" aria-describedby={`${id}-hint`}>
         {order.map((v, i) => (
           <li
             key={v}
-            className="flex items-center gap-2 rounded-[var(--sh-radius)] border border-[color:var(--sh-border)] py-1 pl-3 pr-1"
+            className="flex items-center gap-2 rounded-[var(--co-radius)] border border-[color:var(--co-border)] py-1 pl-3 pr-1"
           >
-            <span aria-hidden className="w-5 text-sm text-[color:var(--sh-muted)]">
+            <span aria-hidden className="w-5 text-sm text-[color:var(--co-muted)]">
               {i + 1}.
             </span>
             <span className="min-w-0 flex-1 text-lg">{labelOf.get(v)}</span>

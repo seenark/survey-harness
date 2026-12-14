@@ -1,4 +1,4 @@
-import type { Database } from "@survey-harness/db";
+import type { Database } from "@coforms/db";
 import { Elysia, t } from "elysia";
 
 import {

@@ -1,8 +1,8 @@
 # Deploy
 
-`scripts/deploy.sh` rsyncs the repo to `local-ubuntu-server:~/survey-harness` and runs
+`scripts/deploy.sh` rsyncs the repo to `local-ubuntu-server:~/coforms` and runs
 `docker compose -f compose.prod.yaml --env-file .env.prod up -d --build` there.
-Create `~/survey-harness/.env.prod` on the host first, from `deploy/env.prod.example`
+Create `~/coforms/.env.prod` on the host first, from `deploy/env.prod.example`
 (`--delete` rsync never touches it: `.env*` is excluded).
 
 - Only `127.0.0.1:8310` (Caddy) is published. Point the Cloudflare tunnel hostname at `http://localhost:8310`.
@@ -20,13 +20,22 @@ Create `~/survey-harness/.env.prod` on the host first, from `deploy/env.prod.exa
 
 ## Backups
 
-The `backup` service writes `survey-harness-<UTC timestamp>.sql.gz` daily to `BACKUP_DIR`
-(default `/home/codesook/backups/survey-harness`), keeping 14 days. Object storage (RustFS volume) is not backed up.
+The `backup` service writes `coforms-<UTC timestamp>.sql.gz` daily to `BACKUP_DIR`
+(default `/home/codesook/backups/coforms`), keeping 14 days. Object storage (RustFS volume) is not backed up.
 
 ## Restore
 
 ```sh
-cd ~/survey-harness
-gunzip -c /home/codesook/backups/survey-harness/survey-harness-<stamp>.sql.gz \
-  | docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres psql -U postgres -d survey-harness
+cd ~/coforms
+gunzip -c /home/codesook/backups/coforms/coforms-<stamp>.sql.gz \
+  | docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres psql -U postgres -d coforms
 ```
+
+## Cut-over from survey-harness (manual)
+
+1. In Cloudflare Tunnel, add public hostname `coforms.codesook.dev` with service `HTTP` and URL `localhost:8310`.
+2. In the Google OAuth client, add authorised origin `https://coforms.codesook.dev` and redirect URI `https://coforms.codesook.dev/api/auth/callback/google`.
+3. On the server, create `~/coforms/.env.prod` by copying `~/survey-harness/.env.prod`; change the URLs, `S3_BUCKET` and database name to coforms.
+4. Deploy coforms.
+5. Stop and remove the old survey-harness stack and its volumes. Remove `/home/codesook/backups/survey-harness` and `~/survey-harness`.
+6. Re-add the MCP connector in each AI client with `https://coforms.codesook.dev/mcp`.

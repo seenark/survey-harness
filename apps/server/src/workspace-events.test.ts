@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createForm } from "./domain/forms";
 import { issueMcpAccessToken, createSignedInUser, resetDb } from "./test-support";

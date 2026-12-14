@@ -14,7 +14,7 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
   if (!authed.ok) return authed.response;
 
   const server = new McpServer(
-    { name: "survey-harness", version: "0.1.0" },
+    { name: "coforms", version: "0.1.0" },
     { instructions: INSTRUCTIONS },
   );
   for (const register of toolModules) register(server, deps);

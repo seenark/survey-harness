@@ -3,12 +3,12 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "survey-harness",
+      "name": "coforms",
       "dependencies": {
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@types/bun": "catalog:",
         "rolldown": "1.3.4",
         "typescript": "catalog:",
@@ -23,9 +23,9 @@
         "@better-auth/oauth-provider": "1.7.29",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@sinclair/typebox": "^0.34.52",
-        "@survey-harness/auth": "workspace:*",
-        "@survey-harness/db": "workspace:*",
-        "@survey-harness/engine": "workspace:*",
+        "@coforms/auth": "workspace:*",
+        "@coforms/db": "workspace:*",
+        "@coforms/engine": "workspace:*",
         "better-auth": "catalog:",
         "elysia": "^1.4.32",
         "exceljs": "^4.4.0",
@@ -33,7 +33,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@types/bun": "catalog:",
         "tsdown": "^0.23.7",
         "typescript": "catalog:",
@@ -43,8 +43,8 @@
       "name": "web",
       "dependencies": {
         "@better-auth/oauth-provider": "1.7.29",
-        "@survey-harness/engine": "workspace:*",
-        "@survey-harness/ui": "workspace:*",
+        "@coforms/engine": "workspace:*",
+        "@coforms/ui": "workspace:*",
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/react-form": "^1.33.5",
         "@tanstack/react-query": "^5.107.1",
@@ -64,7 +64,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@tanstack/react-router-devtools": "^1.167.3",
         "@testing-library/dom": "^10.4.2",
         "@testing-library/react": "^16.3.3",
@@ -78,24 +78,24 @@
       },
     },
     "packages/auth": {
-      "name": "@survey-harness/auth",
+      "name": "@coforms/auth",
       "dependencies": {
         "@better-auth/oauth-provider": "1.7.29",
-        "@survey-harness/db": "workspace:*",
+        "@coforms/db": "workspace:*",
         "better-auth": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "typescript": "catalog:",
       },
     },
     "packages/config": {
-      "name": "@survey-harness/config",
+      "name": "@coforms/config",
       "version": "0.0.0",
     },
     "packages/db": {
-      "name": "@survey-harness/db",
+      "name": "@coforms/db",
       "dependencies": {
         "@prisma/adapter-pg": "^7.10.1",
         "@prisma/client": "^7.10.1",
@@ -103,7 +103,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@types/pg": "^8.23.1",
         "prisma": "^7.10.1",
         "typescript": "catalog:",
@@ -111,7 +111,7 @@
       },
     },
     "packages/engine": {
-      "name": "@survey-harness/engine",
+      "name": "@coforms/engine",
       "dependencies": {
         "@bufbuild/cel": "^0.6.2",
         "@bufbuild/cel-spec": "0.6.2",
@@ -119,13 +119,13 @@
         "zod": "catalog:",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
     "packages/ui": {
-      "name": "@survey-harness/ui",
+      "name": "@coforms/ui",
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
@@ -145,7 +145,7 @@
         "tw-animate-css": "^1.4.0",
       },
       "devDependencies": {
-        "@survey-harness/config": "workspace:*",
+        "@coforms/config": "workspace:*",
         "@tailwindcss/postcss": "^4.3.5",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
@@ -514,15 +514,15 @@
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
-    "@survey-harness/auth": ["@survey-harness/auth@workspace:packages/auth"],
+    "@coforms/auth": ["@coforms/auth@workspace:packages/auth"],
 
-    "@survey-harness/config": ["@survey-harness/config@workspace:packages/config"],
+    "@coforms/config": ["@coforms/config@workspace:packages/config"],
 
-    "@survey-harness/db": ["@survey-harness/db@workspace:packages/db"],
+    "@coforms/db": ["@coforms/db@workspace:packages/db"],
 
-    "@survey-harness/engine": ["@survey-harness/engine@workspace:packages/engine"],
+    "@coforms/engine": ["@coforms/engine@workspace:packages/engine"],
 
-    "@survey-harness/ui": ["@survey-harness/ui@workspace:packages/ui"],
+    "@coforms/ui": ["@coforms/ui@workspace:packages/ui"],
 
     "@tailwindcss/node": ["@tailwindcss/node@4.3.5", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "enhanced-resolve": "^5.24.5", "jiti": "^2.7.0", "lightningcss": "1.33.0", "magic-string": "^1.1.0", "source-map-js": "^1.2.1", "tailwindcss": "4.3.5" } }, "sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g=="],
 

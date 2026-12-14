@@ -1,8 +1,8 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { cn } from "@survey-harness/ui/lib/utils";
-import { crossFade, springs } from "@survey-harness/ui/lib/motion";
+import { cn } from "@coforms/ui/lib/utils";
+import { crossFade, springs } from "@coforms/ui/lib/motion";
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from "motion/react";
 import { XIcon } from "lucide-react";
 import * as React from "react";

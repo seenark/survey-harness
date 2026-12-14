@@ -233,5 +233,5 @@ The admin connects their own AI client to our MCP server and builds the form by 
 
 - The source is published under the Elastic License 2.0 (ADR 0001). Outside contributions wait for a CLA.
 - The first customer segment is Thai SMEs, which decides the order of the Later items (QR codes and LINE first), not the MVP.
-- `survey-harness` is a working name.
+- `survey-harness` is a working name (later renamed to coforms).
 - Domain terms follow `GLOSSARY.md`.

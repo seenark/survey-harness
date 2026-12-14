@@ -1,5 +1,5 @@
 {
-  "name": "@survey-harness/engine",
+  "name": "@coforms/engine",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -15,7 +15,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 
 import { createApp } from "./app";
 import { applyDraftOperation, createForm } from "./domain/forms";

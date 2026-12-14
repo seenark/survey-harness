@@ -14,11 +14,11 @@
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.29",
+    "@coforms/auth": "workspace:*",
+    "@coforms/db": "workspace:*",
+    "@coforms/engine": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@sinclair/typebox": "^0.34.52",
-    "@survey-harness/auth": "workspace:*",
-    "@survey-harness/db": "workspace:*",
-    "@survey-harness/engine": "workspace:*",
     "better-auth": "catalog:",
     "elysia": "^1.4.32",
     "exceljs": "^4.4.0",
@@ -26,7 +26,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@survey-harness/config": "workspace:*",
+    "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
     "tsdown": "^0.23.7",
     "typescript": "catalog:"

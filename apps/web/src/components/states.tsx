@@ -1,4 +1,4 @@
-import { Button } from "@survey-harness/ui/components/button";
+import { Button } from "@coforms/ui/components/button";
 import {
   Empty,
   EmptyContent,
@@ -6,9 +6,9 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-} from "@survey-harness/ui/components/empty";
-import { Skeleton } from "@survey-harness/ui/components/skeleton";
-import { cn } from "@survey-harness/ui/lib/utils";
+} from "@coforms/ui/components/empty";
+import { Skeleton } from "@coforms/ui/components/skeleton";
+import { cn } from "@coforms/ui/lib/utils";
 import { AlertCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 

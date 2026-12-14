@@ -1,5 +1,5 @@
-import type { Form, Question } from "@survey-harness/engine";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@survey-harness/ui/components/tooltip";
+import type { Form, Question } from "@coforms/engine";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@coforms/ui/components/tooltip";
 
 import { formatCondition } from "@/lib/messages";
 

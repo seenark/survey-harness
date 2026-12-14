@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 import ExcelJS from "exceljs";
 
 import { createApp } from "./app";

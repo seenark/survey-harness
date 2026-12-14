@@ -1,6 +1,6 @@
-import { issuerOf, mcpResourceOf, type Auth } from "@survey-harness/auth";
-import type { Database } from "@survey-harness/db";
-import { getOrCreateWorkspace } from "@survey-harness/db/workspace";
+import { issuerOf, mcpResourceOf, type Auth } from "@coforms/auth";
+import type { Database } from "@coforms/db";
+import { getOrCreateWorkspace } from "@coforms/db/workspace";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { APIError, isAPIError } from "better-auth/api";
 import { requestToResourceInput, verifyAccessTokenRequest } from "better-auth/oauth2";
