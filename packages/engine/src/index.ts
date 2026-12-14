@@ -64,3 +64,4 @@ export {
   type ConditionOp,
 } from "./describe-condition";
 export * from "./rich-text";
+export { prefillFromParams } from "./prefill";

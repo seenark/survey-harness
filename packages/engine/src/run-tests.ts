@@ -17,6 +17,8 @@ export type TestCase = {
     required?: string[];
     /** Per question: exactly these option values must be visible (order ignored). */
     options?: Record<string, string[]>;
+    /** Exactly these questions must fail at least one Validation rule (order ignored). */
+    invalid?: string[];
   };
 };
 
@@ -29,18 +31,19 @@ export const TestCase: z.ZodType<TestCase> = z.strictObject({
     hidden: z.array(z.string()).optional(),
     required: z.array(z.string()).optional(),
     options: z.record(z.string(), z.array(z.string())).optional(),
+    invalid: z.array(z.string()).optional(),
   }),
 });
 
 export type TestDiff = {
-  key: "visible" | "hidden" | "required" | "options";
+  key: "visible" | "hidden" | "required" | "options" | "invalid";
   /** Set for `options` entries. */
   questionId?: string;
   /** What the test expected: the listed ids / option values. */
   expected: string[];
   /**
    * What actually happened. `visible`: all visible questions; `hidden`: all hidden questions;
-   * `required`: all required questions; `options`: that question's visible options (empty when hidden).
+   * `required`: all required questions; `invalid`: all questions failing a rule; `options`: that question's visible options (empty when hidden).
    */
   actual: string[];
   message: string;
@@ -125,6 +128,15 @@ export function runTests(form: Form, testCases: readonly TestCase[]): RunTestsRe
         expected: ex.required,
         actual: sim.requiredQuestions,
         message: `Required questions differ. Expected: ${names(ex.required)}; actual: ${names(sim.requiredQuestions)}`,
+      });
+    }
+    const failing = Object.keys(sim.failedRules);
+    if (ex.invalid && !sameSet(ex.invalid, failing)) {
+      diff.push({
+        key: "invalid",
+        expected: ex.invalid,
+        actual: failing,
+        message: `Questions failing a Validation rule differ. Expected: ${names(ex.invalid)}; actual: ${names(failing)}`,
       });
     }
     for (const [questionId, expected] of Object.entries(ex.options ?? {})) {

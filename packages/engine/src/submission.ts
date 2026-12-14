@@ -22,6 +22,7 @@ export type CleanSubmission =
  * - Choice values must belong to the question's visible options; a value from a hidden option is an error.
  * - A required question must be answered (a required consent must be accepted, a required matrix needs every row).
  * - Empty answers to optional questions are dropped.
+ * - A visible answer that fails a Validation rule is an error carrying the rule's message.
  * - File answers are checked for count only; type and size are checked at upload.
  */
 export function cleanSubmission(
@@ -32,7 +33,7 @@ export function cleanSubmission(
   const invalid: SubmissionError[] = [];
   const clean: Record<string, AnswerValue> = {};
 
-  simulateWithHooks(form, answers as Answers, {
+  const { failedRules } = simulateWithHooks(form, answers as Answers, {
     resolveAnswer(q, raw, { visibleOptions, required }) {
       const fail = (message: string) => {
         invalid.push({ questionId: q.id, message });
@@ -70,6 +71,10 @@ export function cleanSubmission(
       return value;
     },
   });
+
+  for (const [questionId, failed] of Object.entries(failedRules)) {
+    for (const f of failed) invalid.push({ questionId, message: f.message });
+  }
 
   return missing.length > 0 || invalid.length > 0
     ? { ok: false, missing, invalid }

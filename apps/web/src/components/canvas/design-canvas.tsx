@@ -1,5 +1,8 @@
 import {
+  isQuestion,
   simulate,
+  stripRichText,
+  walkItems,
   walkQuestions,
   type Answers,
   type Form,
@@ -39,7 +42,7 @@ import {
 } from "@coforms/ui/components/dropdown-menu";
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
-import { FormRenderer } from "@/components/form-renderer";
+import { FormRenderer, type Block } from "@/components/form-renderer";
 import {
   buildExpectation,
   reportWrongPath,
@@ -231,9 +234,22 @@ export function DesignCanvas({
 
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commenting, setCommenting] = useState<string | null>(null);
+  // Every commentable thing: sections, groups, text blocks, images, rows and questions.
   const titles = useMemo(() => {
     const map = new Map<string, string>();
-    walkQuestions(document, (q) => map.set(q.id, q.title));
+    for (const sec of document.sections) map.set(sec.id, stripRichText(sec.title));
+    walkItems(document, (item) => {
+      const label = isQuestion(item)
+        ? item.title
+        : item.type === "group"
+          ? item.title
+          : item.type === "text_block"
+            ? item.body
+            : item.type === "image"
+              ? item.alt
+              : item.id;
+      map.set(item.id, stripRichText(label).slice(0, 80) || item.id);
+    });
     return map;
   }, [document]);
   const openCounts = useMemo(() => {
@@ -321,6 +337,37 @@ export function DesignCanvas({
       setBusy(false);
     }
   }
+
+  const pin = (id: string) => {
+    const count = openCounts.get(id) ?? 0;
+    return (
+        <div className="comment-action-row relative h-0 font-sans">
+          <div className="absolute top-2 left-0 flex items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="comment-action opacity-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+              onClick={() => setCommenting(id)}
+            >
+              <MessageSquarePlusIcon />
+              ความคิดเห็น
+            </Button>
+            {count > 0 ? (
+              <button
+                type="button"
+                aria-label={`ความคิดเห็นที่ยังเปิดอยู่ ${count}`}
+                onClick={() => setCommentsOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+              >
+                <MessageSquareIcon className="size-3" />
+                {count}
+              </button>
+            ) : null}
+          </div>
+        </div>
+    );
+  };
 
   if (document.sections.length === 0 || document.sections.every((s) => s.items.length === 0)) {
     return (
@@ -474,9 +521,28 @@ export function DesignCanvas({
                 }
               : undefined
           }
+          renderBlockExtras={(block: Block) => {
+            const list = issuesByQuestion.get(block.id);
+            return (
+              <>
+                {logic ? (
+                  <div className="mt-2">
+                    <QuestionLogic form={document} q={block} />
+                  </div>
+                ) : null}
+                {list ? (
+                  <ul className="mt-2 space-y-1.5 font-sans">
+                    {list.map((issue, i) => (
+                      <IssueNote key={`${issue.code}-${i}`} issue={issue} />
+                    ))}
+                  </ul>
+                ) : null}
+                {pin(block.id)}
+              </>
+            );
+          }}
           renderQuestionExtras={(q) => {
             const list = issuesByQuestion.get(q.id);
-            const count = openCounts.get(q.id) ?? 0;
             return (
               <>
                 {logic ? (
@@ -503,31 +569,7 @@ export function DesignCanvas({
                     ))}
                   </ul>
                 ) : null}
-                <div className="comment-action-row relative h-0 font-sans">
-                  <div className="absolute top-2 left-0 flex items-center gap-2">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      className="comment-action opacity-0 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-                      onClick={() => setCommenting(q.id)}
-                    >
-                      <MessageSquarePlusIcon />
-                      ความคิดเห็น
-                    </Button>
-                    {count > 0 ? (
-                      <button
-                        type="button"
-                        aria-label={`ความคิดเห็นที่ยังเปิดอยู่ ${count}`}
-                        onClick={() => setCommentsOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-                      >
-                        <MessageSquareIcon className="size-3" />
-                        {count}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
+                {pin(q.id)}
               </>
             );
           }}

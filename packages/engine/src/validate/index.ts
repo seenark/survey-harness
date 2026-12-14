@@ -2,6 +2,7 @@ import type { Form } from "../schema";
 import { exploreIssues } from "./explore";
 import type { Issue } from "./issue";
 import { buildModel } from "./model";
+import { ruleIssues } from "./rules";
 import { staticIssues } from "./static";
 
 export { ISSUE_CODES, type Issue, type IssueSeverity, type Params } from "./issue";
@@ -13,5 +14,5 @@ export { ISSUE_CODES, type Issue, type IssueSeverity, type Params } from "./issu
 export function validate(form: Form): Issue[] {
   const model = buildModel(form);
   const { issues, unreliable } = staticIssues(model);
-  return [...issues, ...exploreIssues(form, model, unreliable)];
+  return [...issues, ...ruleIssues(model), ...exploreIssues(form, model, unreliable)];
 }

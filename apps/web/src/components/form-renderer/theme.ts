@@ -35,6 +35,8 @@ export function themeStyle(form: Form): React.CSSProperties {
     "--co-radius": RADIUS[t.roundness],
     "--co-border": `color-mix(in srgb, ${t.textColor} 30%, transparent)`,
     "--co-muted": `color-mix(in srgb, ${t.textColor} 65%, transparent)`,
+    "--co-warning": lightBg ? "#8a5a00" : "#ffcf66",
+    "--co-warning-soft": `color-mix(in srgb, ${lightBg ? "#e0a100" : "#ffcf66"} 14%, ${t.background})`,
     "--co-brand-soft": `color-mix(in srgb, ${t.brandColor} 12%, ${t.background})`,
     backgroundColor: t.background,
     color: t.textColor,

@@ -1,7 +1,12 @@
-import type { Answers, AnswerValue, Question } from "@coforms/engine";
+import type { Answers, AnswerValue, Form, Question } from "@coforms/engine";
+import { DatePicker } from "@coforms/ui/components/date-picker";
+import { Listbox } from "@coforms/ui/components/listbox";
 import * as React from "react";
 
+import { RichText } from "@/components/rich-text";
+
 import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
+import { formImageUrl } from "./images";
 import { SignaturePad } from "./signature-pad";
 
 /** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
@@ -24,6 +29,8 @@ export type FieldProps<Q extends Question = Question> = {
   removeFile?: RemoveFile;
   /** Design-time notes beside a choice option; absent for respondents. */
   optionExtras?: (option: Choice) => React.ReactNode;
+  /** The Form, for its image library and language. */
+  form?: Form;
 };
 
 const focusRing =
@@ -40,6 +47,28 @@ const asRecord = (v: Answers[string]): Record<string, string> =>
   v !== null && typeof v === "object" && !Array.isArray(v)
     ? { ...(v as Record<string, string>) }
     : {};
+
+const STRINGS = {
+  th: { search: "ค้นหา", empty: "ไม่พบตัวเลือก", choose: "เลือก...", today: "วันนี้", clear: "ล้าง" },
+  en: { search: "Search", empty: "No options found", choose: "Choose...", today: "Today", clear: "Clear" },
+} as const;
+const langOf = (form: Form | undefined) => (form?.language === "en" ? "en" : "th");
+
+function optionImage(form: Form | undefined, q: Question, value: string): string | undefined {
+  const id = "options" in q ? q.options.find((o) => o.value === value)?.image : undefined;
+  return form && id ? formImageUrl(form, id) : undefined;
+}
+
+/** Option label with its image (~48px) to the left; the label is inline rich text. */
+function OptionLabel({ form, q, option }: { form?: Form; q: Question; option: Choice }) {
+  const src = optionImage(form, q, option.value);
+  return (
+    <>
+      {src ? <img src={src} alt="" className="size-12 shrink-0 rounded object-cover" /> : null}
+      <RichText md={option.label} mode="inline" />
+    </>
+  );
+}
 
 function TextField({ q, id, value, onChange, invalid, describedBy }: FieldProps) {
   const props = {
@@ -108,18 +137,60 @@ function DatetimeField({
   onChange,
   invalid,
   describedBy,
+  form,
 }: FieldProps<Of<"datetime">>) {
-  const type = { date: "date", time: "time", datetime: "datetime-local" }[q.mode ?? "datetime"];
-  return (
-    <input
+  const mode = q.mode ?? "datetime";
+  const lang = langOf(form);
+  const s = STRINGS[lang];
+  const text = asString(value);
+  const [timeDraft, setTimeDraft] = React.useState("");
+  const date = mode === "time" ? "" : text.slice(0, 10);
+  const time = mode === "time" ? text : text.slice(11, 16) || timeDraft;
+  if (mode === "time") {
+    return (
+      <input
+        id={id}
+        type="time"
+        value={text}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={`${inputClass} sm:max-w-xs`}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      />
+    );
+  }
+  const picker = (
+    <DatePicker
       id={id}
-      type={type}
-      value={asString(value)}
-      aria-invalid={invalid || undefined}
+      value={date || undefined}
+      onChange={(d) => onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)}
+      min={q.minDate}
+      max={q.maxDate}
+      calendar={lang === "th" ? "buddhist" : "gregorian"}
+      language={lang}
+      todayLabel={s.today}
+      clearLabel={s.clear}
+      aria-invalid={invalid}
       aria-describedby={describedBy}
       className={`${inputClass} sm:max-w-xs`}
-      onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
     />
+  );
+  if (mode === "date") return picker;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {picker}
+      <input
+        type="time"
+        aria-label={q.title}
+        value={time}
+        disabled={!date}
+        className={`${inputClass} sm:max-w-36`}
+        onChange={(e) => {
+          setTimeDraft(e.target.value);
+          if (date) onChange(`${date}T${e.target.value || "00:00"}`);
+        }}
+      />
+    </div>
   );
 }
 
@@ -136,7 +207,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
   );
 }
 
-function SingleChoice({ q, id, value, onChange, options, optionExtras }: FieldProps) {
+function SingleChoice({ q, id, value, onChange, options, optionExtras, form }: FieldProps) {
   const current = asString(value);
   return (
     <div>
@@ -150,7 +221,7 @@ function SingleChoice({ q, id, value, onChange, options, optionExtras }: FieldPr
               checked={current === o.value}
               onChange={() => onChange(o.value)}
             />
-            {o.label}
+            <OptionLabel form={form} q={q} option={o} />
             {optionExtras?.(o)}
           </label>
         ))}
@@ -167,6 +238,7 @@ function MultiChoice({
   onChange,
   options,
   optionExtras,
+  form,
 }: FieldProps<Of<"multi_choice">>) {
   const current = asList(value);
   const toggle = (v: string, on: boolean) => {
@@ -201,7 +273,7 @@ function MultiChoice({
                 disabled={!checked && hi !== undefined && current.length >= hi}
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
-              {o.label}
+              <OptionLabel form={form} q={q} option={o} />
               {optionExtras?.(o)}
             </label>
           );
@@ -211,32 +283,29 @@ function MultiChoice({
   );
 }
 
-function Dropdown({ id, value, onChange, options, invalid, describedBy }: FieldProps) {
+function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form }: FieldProps) {
+  const s = STRINGS[langOf(form)];
   return (
-    <div className="relative">
-      <select
-        id={id}
-        value={asString(value)}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        className={`${inputClass} cursor-pointer appearance-none pr-10`}
-        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
-      >
-        <option value="">เลือก…</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <svg
-        aria-hidden
-        viewBox="0 0 24 24"
-        className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 fill-none stroke-current stroke-2 text-[color:var(--co-muted)]"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
+    <Listbox
+      id={id}
+      value={asString(value) || undefined}
+      onChange={(v) => onChange(v)}
+      options={options.map((o) => {
+        const src = optionImage(form, q, o.value);
+        return {
+          value: o.value,
+          label: <RichText md={o.label} mode="inline" />,
+          searchText: o.label,
+          image: src ? { src } : undefined,
+        };
+      })}
+      placeholder={s.choose}
+      searchPlaceholder={s.search}
+      emptyText={s.empty}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      className="min-h-12 text-lg"
+    />
   );
 }
 
@@ -407,7 +476,7 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
   );
 }
 
-function Ranking({ id, value, onChange, options }: FieldProps) {
+function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
   const answered = Array.isArray(value);
   const chosen = asList(value);
   const known = new Set(options.map((o) => o.value));
@@ -437,7 +506,9 @@ function Ranking({ id, value, onChange, options }: FieldProps) {
             <span aria-hidden className="w-5 text-sm text-[color:var(--co-muted)]">
               {i + 1}.
             </span>
-            <span className="min-w-0 flex-1 text-lg">{labelOf.get(v)}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-3 text-lg">
+              <OptionLabel form={form} q={q} option={{ value: v, label: labelOf.get(v) ?? v }} />
+            </span>
             <button
               type="button"
               className={smallButton}

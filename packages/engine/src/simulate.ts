@@ -1,4 +1,4 @@
-import { evaluateCondition, isAnswered } from "./conditions";
+import { evaluateCondition, evaluateRule, isAnswered } from "./conditions";
 import {
   isQuestion,
   type Answers,
@@ -20,7 +20,10 @@ export type Simulation = {
   visibleSections: string[];
   /** Every visible non-Section item id (groups, text blocks, images, rows, questions) in document order. */
   visibleItems: string[];
-  /** Failed Validation rules per question id. Always empty until rules are evaluated. */
+  /**
+   * Failed Validation rules per question id, for visible answered questions only. A rule that reads an
+   * unset question passes. Rules see the answers of earlier visible questions and the question itself.
+   */
   failedRules: Record<string, { index: number; message: string }[]>;
 };
 
@@ -105,7 +108,12 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
     const a = hooks.resolveAnswer
       ? hooks.resolveAnswer(q, raw, { visibleOptions: out.visibleOptions[q.id], required })
       : raw;
-    if (isAnswered(a)) effective[q.id] = a as AnswerValue;
+    if (!isAnswered(a)) return;
+    effective[q.id] = a as AnswerValue;
+    const failed = (q.validations ?? []).flatMap((v, index) =>
+      evaluateRule(v.rule, effective) ? [] : [{ index, message: v.message }],
+    );
+    if (failed.length > 0) out.failedRules[q.id] = failed;
   };
 
   const visit = (item: Item) => {

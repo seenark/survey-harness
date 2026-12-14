@@ -17,7 +17,7 @@ export async function fetchPublicForm(slug: string): Promise<PublicForm> {
   return res.json();
 }
 
-export type StartedPartial = PublicForm & { token: string };
+export type StartedPartial = PublicForm & { token: string; sectionId: string | null };
 
 export async function createPartial(slug: string): Promise<StartedPartial> {
   const res = await fetch(`/api/public/forms/${enc(slug)}/partials`, { method: "POST" });
@@ -28,6 +28,7 @@ export async function createPartial(slug: string): Promise<StartedPartial> {
 
 export type PartialFile = { fileId: string; questionId: string; filename: string; size: number };
 export type LoadedPartial = PublicForm & {
+  sectionId: string | null;
   slug: string;
   answers: Answers;
   files: PartialFile[];
@@ -41,11 +42,15 @@ export async function fetchPartial(token: string): Promise<LoadedPartial> {
   return res.json();
 }
 
-export async function savePartial(token: string, answers: Answers): Promise<void> {
+export async function savePartial(
+  token: string,
+  answers: Answers,
+  sectionId?: string,
+): Promise<void> {
   const res = await fetch(`/api/public/partials/${enc(token)}`, {
     method: "PUT",
     headers: jsonHeaders,
-    body: JSON.stringify({ answers }),
+    body: JSON.stringify({ answers, ...(sectionId ? { sectionId } : {}) }),
   });
   if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");

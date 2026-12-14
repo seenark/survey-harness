@@ -1,4 +1,4 @@
-import type { Answers, Form } from "@coforms/engine";
+import { prefillFromParams, type Answers, type Form } from "@coforms/engine";
 import { createFileRoute } from "@tanstack/react-router";
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -169,11 +169,13 @@ function PublicFormPage() {
   const [sheetError, setSheetError] = useState<string | null>(null);
   const laterButton = useRef<HTMLButtonElement>(null);
   const [files, setFiles] = useState<FileMeta>({});
+  const [initialSectionId, setInitialSectionId] = useState<string | undefined>();
 
   const token = useRef<string | null>(null);
   const creating = useRef<Promise<string> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const answersRef = useRef<Answers>({});
+  const sectionRef = useRef<string | undefined>(undefined);
 
   const forget = useCallback(() => {
     token.current = null;
@@ -200,6 +202,15 @@ function PublicFormPage() {
     const stored = localStorage.getItem(tokenKey(slug));
     const saved = fromUrl ?? stored;
     if (!saved) {
+      // A new partial starts from the link's prefilled answers.
+      const prefilled = prefillFromParams(
+        latest.document,
+        Object.fromEntries(url.searchParams),
+      );
+      if (Object.keys(prefilled).length > 0) {
+        setAnswers(prefilled);
+        answersRef.current = prefilled;
+      }
       setChecking(false);
       return;
     }
@@ -221,6 +232,8 @@ function PublicFormPage() {
           ),
         );
         answersRef.current = partial.answers;
+        sectionRef.current = partial.sectionId ?? undefined;
+        setInitialSectionId(sectionRef.current);
         setStage(
           Object.keys(partial.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
         );
@@ -265,7 +278,7 @@ function PublicFormPage() {
     timer.current = null;
     setSaveState("saving");
     try {
-      await savePartial(await ensureToken(), answersRef.current);
+      await savePartial(await ensureToken(), answersRef.current, sectionRef.current);
       setSaveState("saved");
     } catch (error) {
       setSaveState("error");
@@ -289,6 +302,14 @@ function PublicFormPage() {
     answersRef.current = next;
     setErrors({});
     setSaveState("idle");
+    clearTimeout(timer.current ?? undefined);
+    timer.current = setTimeout(() => void flush().catch(() => {}), SAVE_DELAY_MS);
+  }
+
+  function onSectionChange(sectionId: string) {
+    sectionRef.current = sectionId;
+    // Before the first answer there is no partial yet; the section is saved with it.
+    if (!token.current) return;
     clearTimeout(timer.current ?? undefined);
     timer.current = setTimeout(() => void flush().catch(() => {}), SAVE_DELAY_MS);
   }
@@ -415,6 +436,7 @@ function PublicFormPage() {
               uploadFile={uploadFile}
               files={files}
               removeFile={removeFile}
+              {...{ initialSectionId, onSectionChange }}
             />
             <div className="mx-auto w-full max-w-2xl px-5 pb-16 @md:px-8">
               {failure ? (

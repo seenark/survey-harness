@@ -1,4 +1,4 @@
-import type { Form, Question } from "@coforms/engine";
+import { stripRichText, type Form, type Question } from "@coforms/engine";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@coforms/ui/components/tooltip";
 
 import { formatCondition } from "@/lib/messages";
@@ -32,7 +32,14 @@ export function ConditionChip({
   );
 }
 
-export function QuestionLogic({ form, q }: { form: Form; q: Question }) {
+/** The id and conditions of any item or section (questions also show `required_if`). */
+export function QuestionLogic({
+  form,
+  q,
+}: {
+  form: Form;
+  q: { id: string; show_if?: string; required_if?: string };
+}) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 font-sans">
       <code className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{q.id}</code>
@@ -53,7 +60,7 @@ export function HiddenQuestions({ form, questions }: { form: Form; questions: Qu
       <ul className="space-y-2">
         {questions.map((q) => (
           <li key={q.id} className="space-y-1 opacity-60">
-            <p className="text-sm">{q.title}</p>
+            <p className="text-sm">{stripRichText(q.title)}</p>
             <QuestionLogic form={form} q={q} />
           </li>
         ))}

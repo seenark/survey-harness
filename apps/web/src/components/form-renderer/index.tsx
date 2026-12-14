@@ -1,21 +1,37 @@
 import {
+  cleanSubmission,
   isQuestion,
   simulate,
+  stripRichText,
+  walkItems,
   walkQuestions,
   type Answers,
   type AnswerValue,
   type Form,
+  type Group,
+  type ImageItem,
   type Item,
   type Question,
+  type Row,
+  type Section,
   type Simulation,
+  type TextBlock,
 } from "@coforms/engine";
 import * as React from "react";
 
+import { RichText } from "@/components/rich-text";
 import { Field, GROUP_TYPES } from "./fields";
 import type { FileMeta, RemoveFile, UploadFile } from "./file-field";
+import { formImage, formImageUrl } from "./images";
+import { strings, type Strings } from "./strings";
 import { themeStyle } from "./theme";
 
 export { themeStyle };
+/** Alias kept for the settings page, which previews the logo. */
+export const imageSrc = formImageUrl;
+
+/** Items of a Form that are not questions; the design canvas hangs notes and pins on them. */
+export type Block = Section | Exclude<Item, Question>;
 
 export type FormRendererProps = {
   form: Form;
@@ -29,8 +45,14 @@ export type FormRendererProps = {
   files?: FileMeta;
   removeFile?: RemoveFile;
   device?: "mobile" | "desktop";
+  /** Paged layout: the Section to open first (falls back to the first visible one). */
+  initialSectionId?: string;
+  /** Paged layout: called when the respondent moves to another page. */
+  onSectionChange?: (sectionId: string) => void;
   /** Extra content rendered under each question (e.g. design-time notes); absent for respondents. */
   renderQuestionExtras?: (q: Question) => React.ReactNode;
+  /** Extra content under each section heading, group, text block, image and row; absent for respondents. */
+  renderBlockExtras?: (block: Block) => React.ReactNode;
   /** Extra content beside each choice option (design-time notes); absent for respondents. */
   renderOptionExtras?: (q: Question, option: { value: string; label: string }) => React.ReactNode;
 };
@@ -38,11 +60,38 @@ export type FormRendererProps = {
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2";
 const primaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 ${focusRing}`;
+const secondaryButton = `inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-6 text-lg font-medium transition-colors hover:border-[color:var(--co-brand)] ${focusRing}`;
+
+type Align = "start" | "center" | "end";
+const TEXT_ALIGN: Record<Align, string> = {
+  start: "text-start",
+  center: "text-center",
+  end: "text-end",
+};
+const SELF_ALIGN: Record<Align, string> = { start: "mr-auto", center: "mx-auto", end: "ml-auto" };
+const IMAGE_WIDTH = { small: "25%", medium: "50%", large: "75%", full: "100%" } as const;
+const LOGO_HEIGHT = { small: "h-12", medium: "h-20", large: "h-32" } as const;
+const COVER_HEIGHT = { short: "h-32 @md:h-44", tall: "h-56 @md:h-80" } as const;
+const GROUP_HEADING = ["h3", "h4", "h5", "h6"] as const;
+const GROUP_HEADING_CLASS = ["text-xl", "text-lg", "text-lg", "text-base"] as const;
+const VALIGN = { top: "items-start", center: "items-center", bottom: "items-end" } as const;
 
 function widthClass(device: FormRendererProps["device"]): string {
   if (device === "mobile") return "max-w-[390px]";
   if (device === "desktop") return "max-w-3xl";
   return "max-w-2xl";
+}
+
+function Cover({ form }: { form: Form }) {
+  const src = form.cover && formImageUrl(form, form.cover.image);
+  if (!form.cover || !src) return null;
+  return (
+    <img
+      src={src}
+      alt={form.cover.alt}
+      className={`block w-full object-cover ${COVER_HEIGHT[form.cover.height ?? "short"]}`}
+    />
+  );
 }
 
 /** Themed page background plus a centred, container-query-enabled column. */
@@ -59,26 +108,32 @@ function Frame({
   children: React.ReactNode;
 }) {
   return (
-    <div style={themeStyle(form)} className="min-h-full w-full">
+    <div
+      style={themeStyle(form)}
+      lang={form.language ?? "th"}
+      className="@container min-h-full w-full"
+    >
       {top}
-      <div className={`@container mx-auto w-full px-5 py-12 @md:px-8 ${widthClass(device)}`}>
-        {children}
+      <Cover form={form} />
+      <div className={`mx-auto w-full ${widthClass(device)}`}>
+        <div className="px-5 py-12 @md:px-8">{children}</div>
       </div>
     </div>
   );
 }
 
-/** Public URL of an image in the Form's library, or undefined when the library lacks it. */
-export function imageSrc(form: Form, image: string): string | undefined {
-  const fileId = form.images?.find((i) => i.id === image)?.fileId;
-  return fileId ? `/api/public/logos/${fileId}` : undefined;
-}
-
 function Logo({ form }: { form: Form }) {
-  const src = form.logo && imageSrc(form, form.logo.image);
-  if (!src) return null;
+  const src = form.logo && formImageUrl(form, form.logo.image);
+  if (!form.logo || !src) return null;
+  const centered = form.logo.align === "center";
   return (
-    <img src={src} alt="" className="mb-6 h-12 w-auto max-w-full object-contain object-left" />
+    <img
+      src={src}
+      alt={formImage(form, form.logo.image)?.alt ?? ""}
+      className={`mb-6 block w-auto max-w-full object-contain ${LOGO_HEIGHT[form.logo.size ?? "small"]} ${
+        centered ? "mx-auto object-center" : "object-left"
+      }`}
+    />
   );
 }
 
@@ -98,15 +153,17 @@ export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void
   return (
     <Screen form={form}>
       <h1 className="text-4xl font-semibold tracking-tight text-balance @md:text-5xl">
-        {form.welcome?.title ?? form.title}
+        <RichText md={form.welcome?.title ?? form.title} mode="inline" />
       </h1>
       {form.welcome?.body ? (
-        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--co-muted)]">
-          {form.welcome.body}
-        </p>
+        <RichText
+          md={form.welcome.body}
+          mode="block"
+          className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]"
+        />
       ) : null}
       <button type="button" onClick={onStart} className={`${primaryButton} mt-8 self-start`}>
-        {form.welcome?.buttonLabel || "เริ่มเลย"}
+        {form.welcome?.buttonLabel || strings(form).start}
         <svg
           aria-hidden
           viewBox="0 0 24 24"
@@ -131,12 +188,14 @@ export function EndingCard({ form }: { form: Form }) {
         </svg>
       </span>
       <h1 className="text-4xl font-semibold tracking-tight text-balance @md:text-5xl" role="status">
-        {form.ending?.title ?? "ขอบคุณ"}
+        <RichText md={form.ending?.title ?? strings(form).thanks} mode="inline" />
       </h1>
       {form.ending?.body ? (
-        <p className="mt-4 max-w-prose whitespace-pre-wrap text-lg text-[color:var(--co-muted)]">
-          {form.ending.body}
-        </p>
+        <RichText
+          md={form.ending.body}
+          mode="block"
+          className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]"
+        />
       ) : null}
     </Screen>
   );
@@ -159,18 +218,23 @@ function Reveal({ show, children }: { show: boolean; children: React.ReactNode }
 
 type Ctx = {
   form: Form;
+  t: Strings;
   sim: Simulation;
   visible: ReadonlySet<string>;
   visibleItems: ReadonlySet<string>;
   required: ReadonlySet<string>;
   answers: Answers;
   errors: Record<string, string>;
+  /** Whether Validation rule messages show for this question yet (touched, or after Next/submit). */
+  rulesShown: (id: string) => boolean;
+  touch: (id: string) => void;
   uid: string;
   uploadFile: UploadFile | undefined;
   files: FileMeta | undefined;
   removeFile: RemoveFile | undefined;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
   extras: ((q: Question) => React.ReactNode) | undefined;
+  blockExtras: ((b: Block) => React.ReactNode) | undefined;
   optionExtras: FormRendererProps["renderOptionExtras"];
 };
 
@@ -178,21 +242,25 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   const id = `${ctx.uid}-${q.id}`;
   const required = ctx.required.has(q.id);
   const error = ctx.errors[q.id];
+  const rules = ctx.rulesShown(q.id)
+    ? (ctx.sim.failedRules[q.id] ?? []).filter((r) => r.message !== error)
+    : [];
+  const invalid = error !== undefined || rules.length > 0;
   const descId = q.description ? `${id}-desc` : undefined;
-  const errorId = error ? `${id}-error` : undefined;
+  const errorId = invalid ? `${id}-error` : undefined;
   const describedBy = [descId, errorId].filter(Boolean).join(" ") || undefined;
   const options =
     "options" in q ? q.options.filter((o) => ctx.sim.visibleOptions[q.id]?.includes(o.value)) : [];
 
   const title = (
     <>
-      {q.title}
+      <RichText md={q.title} mode="inline" />
       {required ? (
         <>
           <span aria-hidden className="ml-0.5 text-[color:var(--co-error)]">
             *
           </span>
-          <span className="sr-only"> (จำเป็น)</span>
+          <span className="sr-only"> ({ctx.t.required})</span>
         </>
       ) : null}
     </>
@@ -202,10 +270,11 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
     <Field
       q={q}
       id={id}
+      form={ctx.form}
       value={ctx.answers[q.id]}
       onChange={(v) => ctx.setAnswer(q.id, v)}
       options={options}
-      invalid={error !== undefined}
+      invalid={invalid}
       describedBy={describedBy}
       uploadFile={ctx.uploadFile}
       files={ctx.files}
@@ -213,19 +282,22 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       optionExtras={ctx.optionExtras ? (o) => ctx.optionExtras?.(q, o) : undefined}
     />
   );
-  const meta = (
-    <>
-      {q.description ? (
-        <p id={descId} className="mt-1.5 text-base text-[color:var(--co-muted)]">
-          {q.description}
-        </p>
-      ) : null}
-    </>
-  );
-  const errorText = error ? (
-    <p id={errorId} role="alert" className="mt-3 text-base text-[color:var(--co-error)]">
-      {error}
-    </p>
+  const meta = q.description ? (
+    <div id={descId} className="mt-1.5 text-base text-[color:var(--co-muted)]">
+      <RichText md={q.description} mode="block" />
+    </div>
+  ) : null;
+  const errorText = invalid ? (
+    <div
+      id={errorId}
+      role="alert"
+      className="mt-3 space-y-1 text-base text-[color:var(--co-error)]"
+    >
+      {error ? <p>{error}</p> : null}
+      {rules.map((r) => (
+        <p key={r.index}>{r.message}</p>
+      ))}
+    </div>
   ) : null;
 
   return (
@@ -233,12 +305,21 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       <div
         data-qid={q.id}
         id={`q-${q.id}`}
+        onBlur={(e) => {
+          // Child questions live inside this element; only react to this question's own controls.
+          const target = e.target as HTMLElement;
+          if (
+            target.closest("[data-qid]") === e.currentTarget &&
+            !e.currentTarget.contains(e.relatedTarget as Node | null)
+          )
+            ctx.touch(q.id);
+        }}
         className={
           nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--co-border)] pb-10"
         }
       >
         {GROUP_TYPES.includes(q.type) ? (
-          <fieldset aria-describedby={describedBy} aria-invalid={error !== undefined || undefined}>
+          <fieldset aria-describedby={describedBy} aria-invalid={invalid || undefined}>
             <legend className={`${titleClass} mb-0 w-full`}>{title}</legend>
             {meta}
             <div className="mt-4">{field}</div>
@@ -267,45 +348,130 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   );
 }
 
-/** Questions render in full; groups, text blocks, images and rows get a minimal rendering. */
-function ItemNode({ item, ctx }: { item: Item; ctx: Ctx }) {
-  if (isQuestion(item)) return <QuestionNode q={item} ctx={ctx} />;
-  let body: React.ReactNode = null;
+function GroupNode({ group, ctx, depth }: { group: Group; ctx: Ctx; depth: number }) {
+  const level = Math.min(depth, GROUP_HEADING.length - 1);
+  const H = GROUP_HEADING[level]!;
+  const align = TEXT_ALIGN[group.align ?? "start"];
+  return (
+    <>
+      <H className={`${GROUP_HEADING_CLASS[level]} font-semibold ${align}`}>
+        <RichText md={group.title} mode="inline" />
+      </H>
+      {group.body ? (
+        <RichText
+          md={group.body}
+          mode="block"
+          className={`mt-1.5 text-base text-[color:var(--co-muted)] ${align}`}
+        />
+      ) : null}
+      <div className="mt-6 ml-1 border-l border-[color:var(--co-border)] pl-5 @md:ml-3 @md:pl-8">
+        {group.items.map((child) => (
+          <ItemNode key={child.id} item={child} ctx={ctx} depth={depth + 1} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+function TextBlockNode({ block }: { block: TextBlock }) {
+  const style = block.style ?? "plain";
+  const box =
+    style === "note"
+      ? "rounded-[var(--co-radius)] border-l-4 border-[color:var(--co-brand)] bg-[var(--co-brand-soft)] p-4"
+      : style === "warning"
+        ? "rounded-[var(--co-radius)] border-l-4 border-[color:var(--co-warning)] bg-[var(--co-warning-soft)] p-4"
+        : "";
+  return (
+    <RichText
+      md={block.body}
+      mode="block"
+      className={`text-lg ${box} ${TEXT_ALIGN[block.align ?? "start"]}`}
+    />
+  );
+}
+
+function ImageNode({ item, form }: { item: ImageItem; form: Form }) {
+  const src = formImageUrl(form, item.image);
+  if (!src) return null;
+  const meta = formImage(form, item.image);
+  const align = item.align ?? "start";
+  return (
+    <figure
+      className={`max-w-full ${SELF_ALIGN[align]}`}
+      style={{ width: IMAGE_WIDTH[item.size ?? "medium"] }}
+    >
+      <img
+        src={src}
+        alt={item.alt}
+        width={meta?.width}
+        height={meta?.height}
+        className="h-auto w-full"
+      />
+      {item.caption ? (
+        <figcaption className={`mt-2 text-sm text-[color:var(--co-muted)] ${TEXT_ALIGN[align]}`}>
+          <RichText md={item.caption} mode="inline" />
+        </figcaption>
+      ) : null}
+    </figure>
+  );
+}
+
+function RowNode({ row, ctx, depth }: { row: Row; ctx: Ctx; depth: number }) {
+  const widths = row.widths ?? "equal";
+  const [first, rest] = widths === "2:1" ? [2, 1] : [1, 2];
+  const tracks = row.columns
+    .map((_, i) => `minmax(0,${widths === "equal" ? 1 : i === 0 ? first : rest}fr)`)
+    .join(" ");
+  return (
+    <div
+      className={`grid grid-cols-1 gap-x-8 @[640px]:grid-cols-[var(--row-cols)] ${VALIGN[row.valign ?? "top"]}`}
+      style={{ "--row-cols": tracks } as React.CSSProperties}
+    >
+      {row.columns.map((cell, c) => (
+        <div key={c} className="min-w-0">
+          {cell.map((item) => (
+            <ItemNode key={item.id} item={item} ctx={ctx} depth={depth} inRow />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** `depth` counts the Groups around the item (heading level and indentation). */
+function ItemNode({
+  item,
+  ctx,
+  depth = 0,
+  inRow = false,
+}: {
+  item: Item;
+  ctx: Ctx;
+  depth?: number;
+  inRow?: boolean;
+}) {
+  if (isQuestion(item)) return <QuestionNode q={item} ctx={ctx} nested={inRow} />;
+  let body: React.ReactNode;
   switch (item.type) {
     case "group":
-      body = (
-        <>
-          <h3 className="text-xl font-semibold">{item.title}</h3>
-          {item.body ? <p className="mt-1.5 whitespace-pre-line">{item.body}</p> : null}
-          <div className="mt-6">
-            {item.items.map((child) => (
-              <ItemNode key={child.id} item={child} ctx={ctx} />
-            ))}
-          </div>
-        </>
-      );
+      body = <GroupNode group={item} ctx={ctx} depth={depth} />;
       break;
     case "text_block":
-      body = <p className="whitespace-pre-line">{item.body}</p>;
+      body = <TextBlockNode block={item} />;
       break;
-    case "image": {
-      const src = imageSrc(ctx.form, item.image);
-      body = src ? (
-        <figure>
-          <img src={src} alt={item.alt} className="h-auto max-w-full" />
-          {item.caption ? <figcaption className="mt-2 text-base">{item.caption}</figcaption> : null}
-        </figure>
-      ) : null;
+    case "image":
+      body = <ImageNode item={item} form={ctx.form} />;
       break;
-    }
     case "row":
-      body = item.columns.flat().map((cell) => <ItemNode key={cell.id} item={cell} ctx={ctx} />);
+      body = <RowNode row={item} ctx={ctx} depth={depth} />;
       break;
   }
-  if (body === null) return null;
   return (
     <Reveal show={ctx.visibleItems.has(item.id)}>
-      <div className="mb-10">{body}</div>
+      <div data-qid={item.id} id={`q-${item.id}`} className={inRow ? "mb-6" : "mb-10"}>
+        {body}
+        {ctx.blockExtras?.(item)}
+      </div>
     </Reveal>
   );
 }
@@ -318,16 +484,24 @@ function isAnswered(v: Answers[string]): boolean {
 }
 
 /** Thin bar pinned to the top; counts only questions the respondent can currently see. */
-function Progress({ answered, total }: { answered: number; total: number }) {
+function Progress({
+  answered,
+  total,
+  t,
+}: {
+  answered: number;
+  total: number;
+  t: Strings;
+}) {
   const pct = total === 0 ? 0 : Math.round((answered / total) * 100);
   return (
     <div
       role="progressbar"
-      aria-label="คำถามที่ตอบแล้ว"
+      aria-label={t.answeredLabel}
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={answered}
-      aria-valuetext={`ตอบแล้ว ${answered} จาก ${total} ข้อ`}
+      aria-valuetext={t.answeredText(answered, total)}
       className="sticky top-0 z-10 h-0.5 w-full bg-[var(--co-surface)]"
     >
       <div
@@ -335,6 +509,20 @@ function Progress({ answered, total }: { answered: number; total: number }) {
         style={{ width: `${pct}%` }}
       />
     </div>
+  );
+}
+
+/** The visible Section to show: `wanted` when visible, else the nearest visible one (later wins a tie). */
+function pickPage(form: Form, visible: readonly string[], wanted: string | undefined) {
+  if (visible.length === 0) return undefined;
+  if (wanted && visible.includes(wanted)) return wanted;
+  const at = Math.max(
+    0,
+    form.sections.findIndex((s) => s.id === wanted),
+  );
+  const pos = (id: string) => form.sections.findIndex((s) => s.id === id);
+  return visible.reduce((best, id) =>
+    Math.abs(pos(id) - at) <= Math.abs(pos(best) - at) ? id : best,
   );
 }
 
@@ -350,14 +538,57 @@ export function FormRenderer({
   files,
   removeFile,
   device,
+  initialSectionId,
+  onSectionChange,
   renderQuestionExtras,
+  renderBlockExtras,
   renderOptionExtras,
 }: FormRendererProps) {
   const uid = React.useId();
+  const t = strings(form);
   const sim = React.useMemo(() => simulate(form, answers), [form, answers]);
   const visible = React.useMemo(() => new Set(sim.visibleQuestions), [sim]);
   const visibleItems = React.useMemo(() => new Set(sim.visibleItems), [sim]);
   const required = React.useMemo(() => new Set(sim.requiredQuestions), [sim]);
+
+  // Question ids per Section, for validating one page at a time.
+  const idsBySection = React.useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    walkItems(form, (item, { section }) => {
+      if (!isQuestion(item)) return;
+      const set = map.get(section.id) ?? new Set<string>();
+      set.add(item.id);
+      map.set(section.id, set);
+    });
+    return map;
+  }, [form]);
+
+  const paged = form.layout === "paged";
+  const [wantedPage, setWantedPage] = React.useState(initialSectionId);
+  const page = paged ? pickPage(form, sim.visibleSections, wantedPage) : undefined;
+  const pageIndex = page ? sim.visibleSections.indexOf(page) : -1;
+  const lastPage = pageIndex === sim.visibleSections.length - 1;
+  // A page that became hidden hands over to the nearest visible one.
+  React.useEffect(() => {
+    if (page && page !== wantedPage) setWantedPage(page);
+  }, [page, wantedPage]);
+  const reportedPage = React.useRef(page);
+  const frameTop = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!page || page === reportedPage.current) return;
+    reportedPage.current = page;
+    onSectionChange?.(page);
+    frameTop.current?.scrollIntoView({ block: "start" });
+  }, [page]);
+
+  // Validation rule messages show once a question was touched, and for everything after Next/submit.
+  const [touched, setTouched] = React.useState<ReadonlySet<string>>(new Set());
+  const [allShown, setAllShown] = React.useState(false);
+  const touch = React.useCallback(
+    (id: string) => setTouched((s) => (s.has(id) ? s : new Set(s).add(id))),
+    [],
+  );
+  const [pageErrors, setPageErrors] = React.useState<Record<string, string>>({});
 
   // Hidden questions keep their answers in state (the server drops them); never write stale
   // closures: always build from the latest answers.
@@ -369,6 +600,7 @@ export function FormRenderer({
       if (value === undefined) delete next[id];
       else next[id] = value;
       latest.current = next;
+      setPageErrors((p) => (Object.keys(p).length > 0 ? {} : p));
       onChange(next);
     },
     [onChange],
@@ -376,34 +608,51 @@ export function FormRenderer({
 
   const ctx: Ctx = {
     form,
+    t,
     sim,
     visible,
     visibleItems,
     required,
     answers,
-    errors: errors ?? {},
+    errors: { ...pageErrors, ...errors },
+    rulesShown: (id) => allShown || touched.has(id),
+    touch,
     uid,
     uploadFile,
     files,
     removeFile,
     setAnswer,
     extras: renderQuestionExtras,
+    blockExtras: renderBlockExtras,
     optionExtras: renderOptionExtras,
   };
 
+  const pageIds = page ? idsBySection.get(page) : undefined;
   const summaryRef = React.useRef<HTMLDivElement>(null);
   const summary = React.useMemo(() => {
     const out: { id: string; title: string; message: string }[] = [];
     walkQuestions(form, (q) => {
-      const message = errors?.[q.id];
-      if (message) out.push({ id: q.id, title: q.title, message });
+      if (paged && !pageIds?.has(q.id)) return;
+      const message =
+        ctx.errors[q.id] ??
+        (allShown || touched.has(q.id) ? sim.failedRules[q.id]?.[0]?.message : undefined);
+      if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
     });
     return out;
-  }, [form, errors]);
+  }, [form, errors, pageErrors, sim, touched, allShown, paged, pageIds]);
   // Errors arrive after a failed submit: bring the summary into view and focus it.
   React.useEffect(() => {
     if (summary.length > 0) summaryRef.current?.focus();
   }, [summary.length > 0]);
+
+  // Server errors on another page: open the first page that has one.
+  React.useEffect(() => {
+    if (!paged || !errors || pageIds === undefined) return;
+    const ids = Object.keys(errors);
+    if (ids.length === 0 || ids.some((id) => pageIds.has(id))) return;
+    const target = sim.visibleSections.find((s) => ids.some((id) => idsBySection.get(s)?.has(id)));
+    if (target) setWantedPage(target);
+  }, [errors]);
 
   function goTo(id: string) {
     const el = document.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`);
@@ -411,26 +660,63 @@ export function FormRenderer({
     el?.querySelector<HTMLElement>("input,textarea,select,button")?.focus({ preventScroll: true });
   }
 
+  /** Errors that block leaving the current page; also reveals its rule messages. */
+  function pageBlocked(): boolean {
+    if (!pageIds) return false;
+    setTouched((s) => new Set([...s, ...pageIds]));
+    const out: Record<string, string> = {};
+    const r = cleanSubmission(form, answers);
+    if (!r.ok) {
+      for (const id of r.missing) if (pageIds.has(id)) out[id] = t.requiredMessage;
+      for (const e of r.invalid) if (pageIds.has(e.questionId)) out[e.questionId] ??= e.message;
+    }
+    setPageErrors(out);
+    return (
+      Object.keys(out).length > 0 ||
+      [...pageIds].some((id) => (sim.failedRules[id]?.length ?? 0) > 0)
+    );
+  }
+
+  function move(delta: 1 | -1) {
+    const target = sim.visibleSections[pageIndex + delta];
+    if (delta === 1 && pageBlocked()) return;
+    if (target) setWantedPage(target);
+  }
+
   return (
     <Frame
       form={form}
       device={device}
       top={
-        <Progress
-          answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
-          total={sim.visibleQuestions.length}
-        />
+        paged ? null : (
+          <Progress
+            t={t}
+            answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
+            total={sim.visibleQuestions.length}
+          />
+        )
       }
     >
+      <div ref={frameTop} className="scroll-mt-4" />
       <Logo form={form} />
       <form
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (onSubmit && !submitting) onSubmit();
+          if (!onSubmit || submitting) return;
+          setAllShown(true);
+          if (paged && pageBlocked()) return;
+          onSubmit();
         }}
       >
-        <h1 className="mb-12 text-4xl font-semibold tracking-tight text-balance">{form.title}</h1>
+        <h1 className="mb-12 text-4xl font-semibold tracking-tight text-balance">
+          <RichText md={form.title} mode="inline" />
+        </h1>
+        {paged && page ? (
+          <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
+            {t.page(pageIndex + 1, sim.visibleSections.length)}
+          </p>
+        ) : null}
         {summary.length > 0 ? (
           <div
             ref={summaryRef}
@@ -438,9 +724,7 @@ export function FormRenderer({
             role="alert"
             className="mb-10 border-l-2 border-[color:var(--co-error)] py-1 pl-4 focus-visible:outline-none"
           >
-            <p className="font-medium text-[color:var(--co-error)]">
-              {`${summary.length} ข้อที่ต้องตรวจสอบ`}
-            </p>
+            <p className="font-medium text-[color:var(--co-error)]">{t.toCheck(summary.length)}</p>
             <ul className="mt-2 space-y-1">
               {summary.map((s) => (
                 <li key={s.id}>
@@ -456,31 +740,58 @@ export function FormRenderer({
             </ul>
           </div>
         ) : null}
-        {form.sections.map((section) => (
-          <Reveal key={section.id} show={sim.visibleSections.includes(section.id)}>
-            {/* A lone section's title is noise to respondents; only label sections when there are several. */}
+        {form.sections.map((section) => {
+          const shown = paged ? section.id === page : sim.visibleSections.includes(section.id);
+          const content = (
+            // A lone section's title is noise to respondents; only label sections when there are several.
             <section
               aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
               className="pb-2"
             >
-              {form.sections.length > 1 ? (
-                <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
-                  {section.title}
-                </h2>
-              ) : null}
+              <div data-qid={section.id} id={`q-${section.id}`}>
+                {form.sections.length > 1 ? (
+                  <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
+                    <RichText md={section.title} mode="inline" />
+                  </h2>
+                ) : null}
+                {renderBlockExtras?.(section)}
+              </div>
               {section.items.map((item) => (
                 <ItemNode key={item.id} item={item} ctx={ctx} />
               ))}
             </section>
-          </Reveal>
-        ))}
-        {onSubmit ? (
+          );
+          if (paged) return shown ? <div key={section.id}>{content}</div> : null;
+          return (
+            <Reveal key={section.id} show={shown}>
+              {content}
+            </Reveal>
+          );
+        })}
+        {paged ? (
+          <div className="mt-2 flex flex-wrap gap-3">
+            {pageIndex > 0 ? (
+              <button type="button" onClick={() => move(-1)} className={secondaryButton}>
+                {t.back}
+              </button>
+            ) : null}
+            {!lastPage ? (
+              <button type="button" onClick={() => move(1)} className={primaryButton}>
+                {t.next}
+              </button>
+            ) : onSubmit ? (
+              <button type="submit" disabled={submitting} className={primaryButton}>
+                {submitting ? t.submitting : (submitLabel ?? t.submit)}
+              </button>
+            ) : null}
+          </div>
+        ) : onSubmit ? (
           <button
             type="submit"
             disabled={submitting}
             className={`${primaryButton} mt-2 w-full @md:w-auto`}
           >
-            {submitting ? "กำลังส่ง…" : (submitLabel ?? "ส่งคำตอบ")}
+            {submitting ? t.submitting : (submitLabel ?? t.submit)}
           </button>
         ) : null}
       </form>
