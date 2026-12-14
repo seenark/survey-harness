@@ -5,7 +5,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
 
 /** Where Better Auth mounts its routes; also the OAuth issuer path. */
@@ -31,7 +31,7 @@ export type AuthConfig = {
   CORS_ORIGIN: string;
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
-  /** Comma-separated sign-up allowlist; empty or unset lets anyone sign up. */
+  /** Comma-separated emails that get a workspace to build Forms; empty or unset gives everyone one. Anyone can sign up as a Member. */
   ALLOWED_EMAILS?: string;
 };
 
@@ -50,6 +50,8 @@ export function createAuth(
   fetchMetadata: typeof fetchClientMetadataResource = fetchClientMetadataResource,
 ) {
   const allowedEmails = parseAllowedEmails(env.ALLOWED_EMAILS);
+  const mayBuild = (email: string) =>
+    allowedEmails.length === 0 || allowedEmails.includes(email.toLowerCase());
   return betterAuth({
     database: prismaAdapter(database, {
       provider: "postgresql",
@@ -77,18 +79,42 @@ export function createAuth(
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
-            if (allowedEmails.length > 0 && !allowedEmails.includes(user.email.toLowerCase())) {
-              throw new APIError("FORBIDDEN", {
-                message: "This email address is not allowed to sign up.",
-              });
-            }
-          },
           after: async (user) => {
-            await getOrCreateWorkspace(database, user.id);
+            if (mayBuild(user.email)) await getOrCreateWorkspace(database, user.id);
           },
         },
       },
+      session: {
+        create: {
+          // An allowlisted user who signed up before being invited gets their workspace on sign-in.
+          after: async (session) => {
+            const user = await database.user.findUnique({
+              where: { id: session.userId },
+              select: { email: true },
+            });
+            if (user && mayBuild(user.email)) await getOrCreateWorkspace(database, session.userId);
+          },
+        },
+      },
+    },
+    hooks: {
+      // MCP is for Form builders: refuse OAuth consent to a user without a workspace.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent") return;
+        const session = await getSessionFromCtx(ctx);
+        if (!session) return;
+        const workspace = await database.workspace.findUnique({
+          where: { ownerId: session.user.id },
+          select: { id: true },
+        });
+        if (!workspace) {
+          throw new APIError("FORBIDDEN", {
+            error: "access_denied",
+            error_description: "This account cannot connect an AI client to build Forms",
+            code: "no_workspace",
+          });
+        }
+      }),
     },
     // The JWT plugin signs OAuth access tokens. Its session-JWT paths stay closed (see the
     // OAuth Provider Mode section of the Better Auth JWT docs).

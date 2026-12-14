@@ -1,6 +1,7 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
 import Header from "@/components/header";
+import { NoWorkspace } from "@/components/no-workspace";
 import { fetchMe } from "@/lib/me";
 
 export const Route = createFileRoute("/_auth")({
@@ -16,11 +17,12 @@ export const Route = createFileRoute("/_auth")({
 });
 
 function AuthLayout() {
+  const { me } = Route.useRouteContext();
   return (
     <div className="flex min-h-svh flex-col">
-      <Header />
+      <Header canBuild={me.workspace !== null} />
       <div className="min-h-0 flex-1 bg-background">
-        <Outlet />
+        {me.workspace ? <Outlet /> : <NoWorkspace />}
       </div>
     </div>
   );

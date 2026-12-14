@@ -12,6 +12,9 @@ import {
   formatCondition,
   formatOperation,
   formatIssue,
+  NO_WORKSPACE_CODE,
+  NO_WORKSPACE_MCP_MESSAGE,
+  NO_WORKSPACE_MESSAGE,
 } from "./messages";
 
 const THAI = /[฀-๿]/;
@@ -44,6 +47,14 @@ describe("catalogue coverage", () => {
     for (const kind of [...ACTIVITY_KINDS, ...ISSUE_CODES]) {
       expect(formatActivity({ kind, params: {}, message: "EN" })).toMatch(THAI);
     }
+  });
+});
+
+describe("account errors", () => {
+  test("the no-workspace code has Thai text for the admin shell and for MCP consent", () => {
+    expect(NO_WORKSPACE_CODE).toBe("no_workspace");
+    expect(NO_WORKSPACE_MESSAGE).toMatch(THAI);
+    expect(NO_WORKSPACE_MCP_MESSAGE).toMatch(THAI);
   });
 });
 

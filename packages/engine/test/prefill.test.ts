@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseForm, prefillFromParams, type Form } from "../src/index";
+import { parseForm, prefillFromMember, prefillFromParams, type Form } from "../src/index";
 
 const opts = (...v: string[]) => v.map((value) => ({ value, label: value }));
 const form = (): Form => {
@@ -55,6 +55,42 @@ describe("prefillFromParams", () => {
     expect(prefillFromParams(form(), { q_plan: "pro", q_name: "vip" })).toEqual({
       q_plan: "pro",
       q_name: "vip",
+    });
+  });
+});
+
+describe("prefillFromMember", () => {
+  const memberForm = () => {
+    const r = parseForm({
+      schemaVersion: 1,
+      title: "T",
+      sections: [
+        {
+          id: "s_a",
+          title: "A",
+          items: [
+            { type: "email", id: "q_mail", title: "m", prefill_from_member: "email" },
+            { type: "text", id: "q_name", title: "n", prefill_from_member: "name" },
+            { type: "text", id: "q_wrong", title: "w", prefill_from_member: "email" },
+            { type: "text", id: "q_plain", title: "p" },
+          ],
+        },
+      ],
+    });
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    return r.form;
+  };
+
+  test("fills email and name questions from the profile, skipping mismatched and plain ones", () => {
+    expect(prefillFromMember(memberForm(), { email: "a@b.co", name: "Ada" })).toEqual({
+      q_mail: "a@b.co",
+      q_name: "Ada",
+    });
+  });
+
+  test("a profile value that fails the answer schema is skipped", () => {
+    expect(prefillFromMember(memberForm(), { email: "not-an-email", name: "Ada" })).toEqual({
+      q_name: "Ada",
     });
   });
 });

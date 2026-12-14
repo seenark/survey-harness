@@ -6,6 +6,9 @@ import { optionsOf } from "./model";
 
 type Location = Issue["location"];
 
+/** The only question type each member profile field can fill. */
+const MEMBER_PREFILL_TYPE = { email: "email", name: "text" } as const;
+
 /** Issues in the Form's own content: Markdown fields, images, rows, groups and the missing cover or logo. */
 export function contentIssues(form: Form): Issue[] {
   const issues: Issue[] = [];
@@ -128,6 +131,24 @@ export function contentIssues(form: Form): Issue[] {
         return;
     }
     if (!isQuestion(item)) return;
+    if (item.prefill_from_member && item.type !== MEMBER_PREFILL_TYPE[item.prefill_from_member]) {
+      const want = MEMBER_PREFILL_TYPE[item.prefill_from_member];
+      issues.push({
+        code: "prefill_member_type_mismatch",
+        severity: "error",
+        message: `Question ${item.id} is ${item.type} but prefill_from_member "${item.prefill_from_member}" needs a ${want} question.`,
+        params: {
+          questionId: item.id,
+          prefill: item.prefill_from_member,
+          type: item.type,
+          expected: want,
+        },
+        location: { questionId: item.id, field: "prefill_from_member" },
+        suggested_fix: {
+          description: `Change ${item.id} to ${want}, or remove prefill_from_member.`,
+        },
+      });
+    }
     markdown(item.title, "inline", { questionId: item.id, field: "title" });
     markdown(item.description, "block", { questionId: item.id, field: "description" });
     for (const o of optionsOf(item) ?? []) {

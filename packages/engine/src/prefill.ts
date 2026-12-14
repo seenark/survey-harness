@@ -54,3 +54,19 @@ export function prefillFromParams(form: Form, params: Record<string, string>): A
   }
   return answers;
 }
+
+/**
+ * Answers for the questions that opt in with `prefill_from_member`, from the signed-in Member's
+ * profile. A question of the wrong type (see `prefill_member_type_mismatch`) or a value that fails
+ * its answer schema is skipped. Merge URL prefill over this: the admin's link wins.
+ */
+export function prefillFromMember(form: Form, profile: { email: string; name: string }): Answers {
+  const answers: Record<string, AnswerValue> = {};
+  walkQuestions(form, (q) => {
+    const field = q.prefill_from_member;
+    if (!field || q.type !== (field === "email" ? "email" : "text")) return;
+    const value = profile[field];
+    if (value && answerSchema(q).safeParse(value).success) answers[q.id] = value;
+  });
+  return answers;
+}

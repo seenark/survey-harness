@@ -1,6 +1,5 @@
 import { issuerOf, mcpResourceOf, type Auth } from "@coforms/auth";
 import type { Database } from "@coforms/db";
-import { getOrCreateWorkspace } from "@coforms/db/workspace";
 import { createResourceServerChallenge } from "@better-auth/oauth-provider";
 import { APIError, isAPIError } from "better-auth/api";
 import { requestToResourceInput, verifyAccessTokenRequest } from "better-auth/oauth2";
@@ -50,7 +49,7 @@ export async function authenticateMcpRequest(
     // One indexed lookup doubles as the revocation check: the user must still have a consent or a
     // live refresh token for this client, so revoking takes effect on already-issued JWTs.
     const [workspace, client] = await Promise.all([
-      getOrCreateWorkspace(db, user.id),
+      db.workspace.findUnique({ where: { ownerId: user.id } }),
       db.oauthClient.findFirst({
         where: {
           clientId,
@@ -66,6 +65,12 @@ export async function authenticateMcpRequest(
         select: { name: true },
       }),
     ]);
+    if (!workspace) {
+      throw new APIError("FORBIDDEN", {
+        error: "access_denied",
+        error_description: "This account cannot build Forms yet",
+      });
+    }
     if (!client) {
       throw new APIError("UNAUTHORIZED", {
         error: "invalid_token",

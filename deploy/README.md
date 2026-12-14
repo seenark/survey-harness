@@ -14,7 +14,7 @@ Create `~/coforms/.env.prod` on the host first, from `deploy/env.prod.example`
 - Caddy adds `nosniff`, `Referrer-Policy` and `X-Frame-Options: DENY`. Bucket responses get a sandbox CSP;
   `/<S3_BUCKET>/uploads/*` is always served as an attachment, logos stay inline.
 - Caddy forwards `CF-Connecting-IP` untouched; Better Auth reads it first for rate limiting.
-- `ALLOWED_EMAILS` (comma-separated) limits who can sign up; empty means any Google account. Existing users are unaffected.
+- `ALLOWED_EMAILS` (comma-separated) decides who gets a workspace to build Forms; empty means every account gets one. Any Google account can sign up as a Member (answers only, no workspace).
 - Admin API mutations under `/api/*` (except `/api/auth/*` and `/api/public/*`) require an `Origin` header equal to `BETTER_AUTH_URL`.
 - Generate secrets with `openssl rand -hex 32`.
 

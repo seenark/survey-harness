@@ -8,10 +8,17 @@ model Response {
   /// Question ids and option values, never labels.
   answers     Json
   submittedAt DateTime @default(now())
+  /// The Member who linked this Response. Never exposed to the Form's admin.
+  memberUserId   String?
+  memberUser     User?     @relation(fields: [memberUserId], references: [id], onDelete: SetNull)
+  /// SHA-256 of the claim token handed out on submit; cleared once claimed.
+  claimTokenHash String?   @unique
+  claimExpiresAt DateTime?
 
   uploadedFiles UploadedFile[]
 
   @@index([formId, submittedAt])
+  @@index([memberUserId, submittedAt])
   @@map("response")
 }
 
@@ -29,10 +36,14 @@ model PartialResponse {
   currentSectionId String?
   updatedAt DateTime @updatedAt
   expiresAt DateTime
+  /// The signed-in Member who started it. Never exposed to the Form's admin.
+  memberUserId String?
+  memberUser   User?   @relation(fields: [memberUserId], references: [id], onDelete: Cascade)
 
   uploadedFiles UploadedFile[]
 
   @@index([expiresAt])
+  @@index([memberUserId, formId])
   @@map("partialResponse")
 }
 

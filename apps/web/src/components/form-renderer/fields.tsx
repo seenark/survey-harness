@@ -37,6 +37,8 @@ export type FieldProps<Q extends Question = Question> = {
   optionExtras?: (option: Choice) => React.ReactNode;
   /** The Form, for its image library and language. */
   form?: Form;
+  /** Answers are shown, never edited (a Member reading what they sent). */
+  readOnly?: boolean;
 };
 
 const focusRing =
@@ -599,6 +601,7 @@ function Upload({
   uploadFile,
   files,
   removeFile,
+  readOnly,
 }: FieldProps<Of<"file_upload">>) {
   return (
     <FileField
@@ -612,6 +615,7 @@ function Upload({
       uploadFile={uploadFile}
       files={files}
       removeFile={removeFile}
+      readOnly={readOnly}
       describedBy={describedBy}
     />
   );

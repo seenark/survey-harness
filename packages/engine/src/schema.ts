@@ -82,6 +82,8 @@ const questionBase = {
   validations: z.array(validationRule).optional(),
   /** Fill the answer from the `?<question id>=` query parameter of the public link. */
   prefill_from_url: z.boolean().optional(),
+  /** Fill a new answer from the signed-in Member's profile: `email` on email questions, `name` on text questions. */
+  prefill_from_member: z.enum(["email", "name"]).optional(),
 };
 
 export const option = z.strictObject({

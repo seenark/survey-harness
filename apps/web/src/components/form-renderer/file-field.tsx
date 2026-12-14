@@ -6,7 +6,7 @@ export type UploadFile = (
 ) => Promise<{ fileId: string; filename: string }>;
 
 /** fileId -> metadata of files already attached (e.g. after resuming saved answers). */
-export type FileMeta = Record<string, { filename: string; size?: number }>;
+export type FileMeta = Record<string, { filename: string; size?: number; url?: string }>;
 export type RemoveFile = (questionId: string, fileId: string) => Promise<void>;
 type Props = {
   id: string;
@@ -20,6 +20,8 @@ type Props = {
   describedBy?: string;
   files?: FileMeta;
   removeFile?: RemoveFile;
+  /** Show the attached files as download links; nothing can be added or removed. */
+  readOnly?: boolean;
 };
 
 function matchesType(file: File, allowed: string[]): boolean {
@@ -47,6 +49,7 @@ export function FileField({
   describedBy,
   files,
   removeFile,
+  readOnly,
 }: Props) {
   const [names, setNames] = React.useState<Record<string, string>>({});
   const [uploading, setUploading] = React.useState(0);
@@ -57,6 +60,33 @@ export function FileField({
   latest.current = value;
 
   const nameOf = (fileId: string) => names[fileId] ?? files?.[fileId]?.filename ?? fileId;
+
+  if (readOnly) {
+    return value.length === 0 ? (
+      <p id={id} className="text-base text-[color:var(--co-muted)]">
+        ไม่มีไฟล์
+      </p>
+    ) : (
+      <ul id={id} className="space-y-2">
+        {value.map((fileId) => (
+          <li key={fileId} className="text-base">
+            {files?.[fileId]?.url ? (
+              <a
+                href={files[fileId].url}
+                className="underline underline-offset-4"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {nameOf(fileId)}
+              </a>
+            ) : (
+              nameOf(fileId)
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   if (!uploadFile) {
     return (

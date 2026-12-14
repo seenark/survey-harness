@@ -1,4 +1,4 @@
-import { prefillFromParams, type Answers, type Form } from "@coforms/engine";
+import { prefillFromMember, prefillFromParams, type Answers, type Form } from "@coforms/engine";
 import { createFileRoute } from "@tanstack/react-router";
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -6,6 +6,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
 import type { FileMeta } from "@/components/form-renderer/file-field";
 import type { FieldError } from "@/components/form-renderer/strings";
+import { authClient } from "@/lib/auth-client";
+import { fetchMe } from "@/lib/me";
+import {
+  claimResponse,
+  forgetClaim,
+  resumeMemberPartial,
+  storeClaim,
+  storedClaim,
+} from "@/lib/member-api";
 import {
   PartialExpiredError,
   PartialNotFoundError,
@@ -50,12 +59,61 @@ export const Route = createFileRoute("/f/$slug")({
 
 type Stage = "welcome" | "form" | "done";
 type SaveState = "idle" | "saving" | "saved" | "error";
+/** The ending card's offer to keep a copy: open, taken (the Response is the Member's) or turned down. */
+type CopyOffer = "offer" | "kept" | "dismissed";
 
 const SAVE_DELAY_MS = 800;
 const tokenKey = (slug: string) => `coforms:partial:${slug}`;
 
 const quietButton =
   "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
+
+function KeepCopy({
+  slug,
+  state,
+  onDismiss,
+}: {
+  slug: string;
+  state: CopyOffer;
+  onDismiss: () => void;
+}) {
+  if (state === "dismissed") return null;
+  if (state === "kept") {
+    return (
+      <p role="status" className="mt-8 text-lg">
+        เก็บสำเนาแล้ว ดูได้ที่{" "}
+        <a href="/me/responses" className="font-medium underline underline-offset-4">
+          คำตอบของฉัน
+        </a>
+      </p>
+    );
+  }
+  return (
+    <section aria-labelledby="keep-copy" className="mt-10 max-w-prose space-y-3">
+      <h2 id="keep-copy" className="text-xl font-medium">
+        เก็บสำเนาคำตอบนี้ไว้ดูภายหลัง
+      </h2>
+      <p className="text-base text-[color:var(--co-muted)]">ผู้สร้างฟอร์มจะไม่รู้ว่าคุณคือใคร</p>
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={() =>
+            void authClient.signIn.social({
+              provider: "google",
+              callbackURL: `/f/${slug}?keep=1`,
+            })
+          }
+          className="inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2"
+        >
+          เข้าสู่ระบบด้วย Google
+        </button>
+        <button type="button" onClick={onDismiss} className={quietButton}>
+          ไม่เป็นไร
+        </button>
+      </div>
+    </section>
+  );
+}
 
 function PoweredBy() {
   return (
@@ -171,6 +229,8 @@ function PublicFormPage() {
   const laterButton = useRef<HTMLButtonElement>(null);
   const [files, setFiles] = useState<FileMeta>({});
   const [initialSectionId, setInitialSectionId] = useState<string | undefined>();
+  const [copyOffer, setCopyOffer] = useState<CopyOffer>("dismissed");
+  const signedIn = useRef(false);
 
   const token = useRef<string | null>(null);
   const creating = useRef<Promise<string> | null>(null);
@@ -196,29 +256,57 @@ function PublicFormPage() {
     setStage(latest.document.welcome ? "welcome" : "form");
   }, [forget, latest]);
 
-  // Resume from ?resume=<token> or the token this browser stored; runs once on the client.
+  // Resume from ?resume=<token>, a signed-in Member's unsent copy, or the token this browser
+  // stored; runs once on the client.
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const fromUrl = url.searchParams.get("resume");
-    const stored = localStorage.getItem(tokenKey(slug));
-    const saved = fromUrl ?? stored;
-    if (!saved) {
-      // A new partial starts from the link's prefilled answers.
-      const prefilled = prefillFromParams(latest.document, Object.fromEntries(url.searchParams));
-      if (Object.keys(prefilled).length > 0) {
-        setAnswers(prefilled);
-        answersRef.current = prefilled;
-      }
-      setChecking(false);
-      return;
-    }
-    // A token from a link this browser did not create is someone else's: continue on a copy, so the
-    // link's owner cannot read or overwrite what is typed here.
-    const foreign = fromUrl !== null && fromUrl !== stored;
     let cancelled = false;
-    (foreign ? forkPartial(saved) : Promise.resolve(saved))
-      .then(async (own) => ({ own, partial: await fetchPartial(own) }))
-      .then(({ own, partial }) => {
+    void (async () => {
+      const me = await fetchMe().catch(() => null);
+      if (cancelled) return;
+      signedIn.current = me !== null;
+      const url = new URL(window.location.href);
+
+      // Back from "keep a copy" sign-in: link the Response just sent, then show the ending again.
+      if (me && url.searchParams.has("keep")) {
+        url.searchParams.delete("keep");
+        window.history.replaceState(null, "", url);
+        const claim = storedClaim(slug);
+        const kept = claim ? await claimResponse(claim.token).catch(() => false) : false;
+        if (cancelled) return;
+        if (claim && kept) forgetClaim(slug);
+        setCopyOffer(kept ? "kept" : "dismissed");
+        setStage("done");
+        setChecking(false);
+        return;
+      }
+
+      const fromUrl = url.searchParams.get("resume");
+      const stored = localStorage.getItem(tokenKey(slug));
+      const resumed =
+        me && !fromUrl
+          ? await resumeMemberPartial(slug, stored ?? undefined).catch(() => null)
+          : null;
+      if (cancelled) return;
+      const saved = fromUrl ?? resumed?.token ?? stored;
+      if (!saved) {
+        // A new partial starts from the profile and the link's prefilled answers; the link wins.
+        const prefilled = {
+          ...(me ? prefillFromMember(latest.document, me.user) : {}),
+          ...prefillFromParams(latest.document, Object.fromEntries(url.searchParams)),
+        };
+        if (Object.keys(prefilled).length > 0) {
+          setAnswers(prefilled);
+          answersRef.current = prefilled;
+        }
+        setChecking(false);
+        return;
+      }
+      // A token from a link this browser did not create is someone else's: continue on a copy, so the
+      // link's owner cannot read or overwrite what is typed here.
+      const foreign = fromUrl !== null && fromUrl !== stored;
+      try {
+        const own = foreign ? await forkPartial(saved) : saved;
+        const partial = await fetchPartial(own);
         if (cancelled) return;
         token.current = own;
         localStorage.setItem(tokenKey(slug), own);
@@ -235,20 +323,20 @@ function PublicFormPage() {
         setStage(
           Object.keys(partial.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
         );
-      })
-      .catch((error) => {
+      } catch (error) {
         if (cancelled) return;
         forget();
         if (error instanceof PartialExpiredError) setExpired(true);
-      })
-      .finally(() => {
-        if (cancelled) return;
-        if (fromUrl) {
-          url.searchParams.delete("resume");
-          window.history.replaceState(null, "", url);
+      } finally {
+        if (!cancelled) {
+          if (fromUrl) {
+            url.searchParams.delete("resume");
+            window.history.replaceState(null, "", url);
+          }
+          setChecking(false);
         }
-        setChecking(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -373,6 +461,12 @@ function PublicFormPage() {
       await flush();
       const outcome = await submitPartial(await ensureToken());
       if (outcome.ok) {
+        // A signed-in Member's Response is linked already; anyone else may keep a copy later.
+        if (signedIn.current) setCopyOffer("kept");
+        else {
+          storeClaim(slug, outcome.claimToken, outcome.claimExpiresAt);
+          setCopyOffer("offer");
+        }
         forget();
         setErrors({});
         setResumeLink(null);
@@ -421,7 +515,9 @@ function PublicFormPage() {
         {stage === "welcome" ? (
           <WelcomeCard form={form} onStart={() => setStage("form")} />
         ) : stage === "done" ? (
-          <EndingCard form={form} />
+          <EndingCard form={form}>
+            <KeepCopy slug={slug} state={copyOffer} onDismiss={() => setCopyOffer("dismissed")} />
+          </EndingCard>
         ) : (
           <>
             <FormRenderer

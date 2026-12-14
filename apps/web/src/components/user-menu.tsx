@@ -54,6 +54,8 @@ export default function UserMenu() {
             {session.user.email}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem render={<Link to="/me/responses" />}>คำตอบของฉัน</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs text-muted-foreground">ธีม</DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={mounted && theme ? theme : "system"}

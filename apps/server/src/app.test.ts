@@ -54,13 +54,15 @@ describe("GET /api/me", () => {
     expect(await db.workspace.count({ where: { ownerId: user.id } })).toBe(1);
   });
 
-  test("self-heals a missing workspace", async () => {
+  test("a user without a workspace is still signed in, with workspace null", async () => {
     const { cookie, user } = await createSignedInUser(auth, {
       name: "Ada",
       email: "ada@example.com",
     });
     await db.workspace.deleteMany({ where: { ownerId: user.id } });
-    expect((await get("/api/me", cookie)).status).toBe(200);
-    expect(await db.workspace.count({ where: { ownerId: user.id } })).toBe(1);
+    const res = await get("/api/me", cookie);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { workspace: unknown }).workspace).toBeNull();
+    expect(await db.workspace.count({ where: { ownerId: user.id } })).toBe(0);
   });
 });

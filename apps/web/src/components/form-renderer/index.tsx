@@ -50,6 +50,8 @@ export type FormRendererProps = {
   files?: FileMeta;
   removeFile?: RemoveFile;
   device?: "mobile" | "desktop";
+  /** Shows the answers as sent: every Section on one page, controls disabled, no progress, no submit. */
+  readOnly?: boolean;
   /** Paged layout: the Section to open first (falls back to the first visible one). */
   initialSectionId?: string;
   /** Paged layout: called when the respondent moves to another page. */
@@ -189,7 +191,8 @@ export function WelcomeCard({ form, onStart }: { form: Form; onStart: () => void
   );
 }
 
-export function EndingCard({ form }: { form: Form }) {
+/** The thank-you screen; `children` renders under the message (the Member's offer to keep a copy). */
+export function EndingCard({ form, children }: { form: Form; children?: React.ReactNode }) {
   return (
     <Screen form={form}>
       <span
@@ -210,6 +213,7 @@ export function EndingCard({ form }: { form: Form }) {
           className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]"
         />
       ) : null}
+      {children}
     </Screen>
   );
 }
@@ -250,6 +254,7 @@ type Ctx = {
   uploadFile: UploadFile | undefined;
   files: FileMeta | undefined;
   removeFile: RemoveFile | undefined;
+  readOnly: boolean;
   setAnswer: (id: string, value: AnswerValue | undefined) => void;
   extras: ((q: Question) => React.ReactNode) | undefined;
   blockExtras: ((b: Block) => React.ReactNode) | undefined;
@@ -298,6 +303,7 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
       uploadFile={ctx.uploadFile}
       files={ctx.files}
       removeFile={ctx.removeFile}
+      readOnly={ctx.readOnly}
       optionExtras={ctx.optionExtras ? (o) => ctx.optionExtras?.(q, o) : undefined}
     />
   );
@@ -559,6 +565,7 @@ export function FormRenderer({
   files,
   removeFile,
   device,
+  readOnly = false,
   initialSectionId,
   onSectionChange,
   renderQuestionExtras,
@@ -585,7 +592,7 @@ export function FormRenderer({
     return map;
   }, [form]);
 
-  const paged = form.layout === "paged";
+  const paged = form.layout === "paged" && !readOnly;
   const [wantedPage, setWantedPage] = React.useState(initialSectionId);
   const page = paged ? pickPage(form, sim.visibleSections, wantedPage) : undefined;
   const pageIndex = page ? sim.visibleSections.indexOf(page) : -1;
@@ -650,6 +657,7 @@ export function FormRenderer({
     uploadFile,
     files,
     removeFile,
+    readOnly,
     setAnswer,
     extras: renderQuestionExtras,
     blockExtras: renderBlockExtras,
@@ -724,7 +732,7 @@ export function FormRenderer({
       form={form}
       device={device}
       top={
-        paged ? null : (
+        paged || readOnly ? null : (
           <Progress
             t={t}
             answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
@@ -746,100 +754,104 @@ export function FormRenderer({
           onSubmit();
         }}
       >
-        <h1
-          className={`mb-12 text-4xl font-semibold tracking-tight text-balance ${
-            form.logo?.align === "center" ? "text-center" : ""
-          }`}
-        >
-          {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
-        </h1>
-        {paged && page ? (
-          <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
-            {t.page(pageIndex + 1, sim.visibleSections.length)}
-          </p>
-        ) : null}
-        {summary.length > 0 ? (
-          <div
-            ref={summaryRef}
-            tabIndex={-1}
-            role="alert"
-            className="mb-10 border-l-2 border-[color:var(--co-error)] py-1 pl-4 focus-visible:outline-none"
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+          <h1
+            className={`mb-12 text-4xl font-semibold tracking-tight text-balance ${
+              form.logo?.align === "center" ? "text-center" : ""
+            }`}
           >
-            <p className="font-medium text-[color:var(--co-error)]">{t.toCheck(summary.length)}</p>
-            <ul className="mt-2 space-y-1">
-              {summary.map((s) => (
-                <li key={s.id}>
-                  <button
-                    type="button"
-                    onClick={() => goTo(s.id)}
-                    className={`min-h-11 text-left text-base underline underline-offset-4 ${focusRing}`}
-                  >
-                    {s.title}: {s.message}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {form.sections.map((section) => {
-          const shown = paged ? section.id === page : sim.visibleSections.includes(section.id);
-          const content = (
-            // A lone section's title is noise to respondents; only label sections when there are several.
-            <section
-              aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
-              className="pb-2"
+            {withText(ctx, "form", "title", <RichText md={form.title} mode="inline" />)}
+          </h1>
+          {paged && page ? (
+            <p aria-live="polite" className="-mt-8 mb-8 text-base text-[color:var(--co-muted)]">
+              {t.page(pageIndex + 1, sim.visibleSections.length)}
+            </p>
+          ) : null}
+          {summary.length > 0 ? (
+            <div
+              ref={summaryRef}
+              tabIndex={-1}
+              role="alert"
+              className="mb-10 border-l-2 border-[color:var(--co-error)] py-1 pl-4 focus-visible:outline-none"
             >
-              <div data-qid={section.id} id={`q-${section.id}`}>
-                {form.sections.length > 1 ? (
-                  <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
-                    {withText(
-                      ctx,
-                      section.id,
-                      "title",
-                      <RichText md={section.title} mode="inline" />,
-                    )}
-                  </h2>
-                ) : null}
-                {renderBlockExtras?.(section)}
-              </div>
-              {section.items.map((item) => (
-                <ItemNode key={item.id} item={item} ctx={ctx} />
-              ))}
-            </section>
-          );
-          if (paged) return shown ? <div key={section.id}>{content}</div> : null;
-          return (
-            <Reveal key={section.id} show={shown}>
-              {content}
-            </Reveal>
-          );
-        })}
-        {paged ? (
-          <div className="mt-2 flex flex-wrap gap-3">
-            {pageIndex > 0 ? (
-              <button type="button" onClick={() => move(-1)} className={secondaryButton}>
-                {t.back}
-              </button>
-            ) : null}
-            {!lastPage ? (
-              <button key="next" type="button" onClick={() => move(1)} className={primaryButton}>
-                {t.next}
-              </button>
-            ) : onSubmit ? (
-              <button key="submit" type="submit" disabled={submitting} className={primaryButton}>
-                {submitting ? t.submitting : (submitLabel ?? t.submit)}
-              </button>
-            ) : null}
-          </div>
-        ) : onSubmit ? (
-          <button
-            type="submit"
-            disabled={submitting}
-            className={`${primaryButton} mt-2 w-full @md:w-auto`}
-          >
-            {submitting ? t.submitting : (submitLabel ?? t.submit)}
-          </button>
-        ) : null}
+              <p className="font-medium text-[color:var(--co-error)]">
+                {t.toCheck(summary.length)}
+              </p>
+              <ul className="mt-2 space-y-1">
+                {summary.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => goTo(s.id)}
+                      className={`min-h-11 text-left text-base underline underline-offset-4 ${focusRing}`}
+                    >
+                      {s.title}: {s.message}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {form.sections.map((section) => {
+            const shown = paged ? section.id === page : sim.visibleSections.includes(section.id);
+            const content = (
+              // A lone section's title is noise to respondents; only label sections when there are several.
+              <section
+                aria-labelledby={form.sections.length > 1 ? `${uid}-${section.id}` : undefined}
+                className="pb-2"
+              >
+                <div data-qid={section.id} id={`q-${section.id}`}>
+                  {form.sections.length > 1 ? (
+                    <h2 id={`${uid}-${section.id}`} className="mt-4 mb-8 text-2xl font-semibold">
+                      {withText(
+                        ctx,
+                        section.id,
+                        "title",
+                        <RichText md={section.title} mode="inline" />,
+                      )}
+                    </h2>
+                  ) : null}
+                  {renderBlockExtras?.(section)}
+                </div>
+                {section.items.map((item) => (
+                  <ItemNode key={item.id} item={item} ctx={ctx} />
+                ))}
+              </section>
+            );
+            if (paged) return shown ? <div key={section.id}>{content}</div> : null;
+            return (
+              <Reveal key={section.id} show={shown}>
+                {content}
+              </Reveal>
+            );
+          })}
+          {paged ? (
+            <div className="mt-2 flex flex-wrap gap-3">
+              {pageIndex > 0 ? (
+                <button type="button" onClick={() => move(-1)} className={secondaryButton}>
+                  {t.back}
+                </button>
+              ) : null}
+              {!lastPage ? (
+                <button key="next" type="button" onClick={() => move(1)} className={primaryButton}>
+                  {t.next}
+                </button>
+              ) : onSubmit ? (
+                <button key="submit" type="submit" disabled={submitting} className={primaryButton}>
+                  {submitting ? t.submitting : (submitLabel ?? t.submit)}
+                </button>
+              ) : null}
+            </div>
+          ) : onSubmit ? (
+            <button
+              type="submit"
+              disabled={submitting}
+              className={`${primaryButton} mt-2 w-full @md:w-auto`}
+            >
+              {submitting ? t.submitting : (submitLabel ?? t.submit)}
+            </button>
+          ) : null}
+        </fieldset>
       </form>
     </Frame>
   );

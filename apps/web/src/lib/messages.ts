@@ -1,5 +1,10 @@
 import { describeCondition, type ConditionNode, type Form, type TestDiff } from "@coforms/engine";
 
+/** Code of the 403 every admin API (and the MCP sign-in) answers for an account without a Workspace. */
+export const NO_WORKSPACE_CODE = "no_workspace";
+export const NO_WORKSPACE_MESSAGE = "บัญชีนี้ยังสร้างฟอร์มไม่ได้ ตอนนี้เปิดให้เฉพาะผู้ที่ได้รับเชิญ";
+export const NO_WORKSPACE_MCP_MESSAGE = "บัญชีนี้ยังเชื่อม AI เพื่อสร้างฟอร์มไม่ได้";
+
 type Params = Record<string, unknown>;
 const s = (v: unknown) => String(v ?? "");
 const list = (v: unknown) => (Array.isArray(v) ? v.map(s).join(", ") : s(v));
@@ -72,6 +77,7 @@ export const ISSUE_LABELS: Record<string, string> = {
   no_cover: "ฟอร์มที่ยังไม่มีภาพปก",
   no_logo: "ฟอร์มที่ยังไม่มีโลโก้",
   long_form_not_paged: "ฟอร์มยาวที่ยังแสดงทั้งหน้าในครั้งเดียว",
+  prefill_member_type_mismatch: "ข้อที่ตั้งให้เติมจากโปรไฟล์สมาชิกแต่ชนิดคำถามไม่ตรง",
 };
 
 /** `ใน X` for the item an Issue concerns, or nothing when its params do not name one. */
@@ -161,6 +167,10 @@ const ISSUES: Record<string, (p: Params) => { title: string; fix?: string }> = {
   validation_forward_reference: (p) => ({
     title: `กฎตรวจคำตอบ${inItem(p)}อ้างถึง${p.name ? ` “${s(p.name)}”` : "ข้อ"}ซึ่งอยู่ถัดไป จึงยังไม่มีคำตอบ`,
     fix: "อ้างถึงข้อที่อยู่ก่อนหน้า หรือย้ายข้อนั้นขึ้นมา",
+  }),
+  prefill_member_type_mismatch: (p) => ({
+    title: `ข้อ${inItem(p)}ตั้งให้เติม${p.prefill === "name" ? "ชื่อ" : "อีเมล"}จากโปรไฟล์สมาชิก แต่ชนิดคำถามไม่ตรง`,
+    fix: "ใช้ชื่อกับคำถามข้อความสั้น และอีเมลกับคำถามอีเมล หรือเอาการเติมอัตโนมัติออก",
   }),
   row_column_count: (p) => ({
     title: `แถว${inItem(p)}มี ${s(p.count ?? "จำนวนที่ไม่ถูกต้อง")} คอลัมน์ ต้องมี 2 หรือ 3 คอลัมน์`,

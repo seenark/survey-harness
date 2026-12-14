@@ -33,6 +33,7 @@ export const ISSUE_CODES = [
   "no_cover",
   "no_logo",
   "long_form_not_paged",
+  "prefill_member_type_mismatch",
 ] as const;
 
 export type Issue = {

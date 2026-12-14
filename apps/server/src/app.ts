@@ -18,11 +18,12 @@ import { brandingRoutes } from "./routes/branding";
 import { clientsRoutes } from "./routes/clients";
 import { publicRoutes } from "./routes/public";
 import { publishRoutes } from "./routes/publish";
+import { meRoutes } from "./routes/me";
 import { responsesRoutes } from "./routes/responses";
 import { tryRoutes } from "./routes/try";
 import { handleMcpRequest } from "./mcp/server";
 import { createMcpRateLimit } from "./rate-limit";
-import { createSessionWorkspace } from "./session";
+import { NoWorkspaceError, createSessionUser, createSessionWorkspace } from "./session";
 import { type Storage } from "./storage";
 
 export type AppDeps = {
@@ -63,11 +64,20 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
       { headers: PUBLIC_CORS },
     );
 
-  const sessionWorkspace = createSessionWorkspace(db, auth);
+  const sessionUser = createSessionUser(auth);
+  const sessionWorkspace = createSessionWorkspace(db, sessionUser);
   const appOrigin = new URL(baseUrl).origin;
 
   return (
     new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
+      .onError(({ error }) => {
+        if (error instanceof NoWorkspaceError) {
+          return Response.json(
+            { error: "This account cannot build Forms yet", code: "no_workspace" },
+            { status: 403 },
+          );
+        }
+      })
       // CSRF: cookie-authenticated mutations must come from the app's own origin. Better Auth
       // checks its own routes; /api/public is anonymous and called cross-origin by design.
       .onRequest(({ request }) => {
@@ -97,19 +107,22 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
       .get("/.well-known/oauth-protected-resource", protectedResourceMetadata)
       .get(`/.well-known/oauth-protected-resource${MCP_PATH}`, protectedResourceMetadata)
       .all(MCP_PATH, ({ request }) => limitMcp(request) ?? handleMcpRequest(request, mcpDeps))
+      // Any signed-in user; `workspace` is null for a Member who may not build Forms.
       .get("/api/me", async ({ request, status }) => {
-        const current = await sessionWorkspace(request);
-        if (!current) return status(401, { error: "Unauthorized" });
-        const { id, name, email, image } = current.user;
-        return {
-          user: { id, name, email, image: image ?? null },
-          workspace: { id: current.workspace.id, name: current.workspace.name },
-        };
+        const user = await sessionUser(request);
+        if (!user) return status(401, { error: "Unauthorized" });
+        const { id, name, email, image } = user;
+        const workspace = await db.workspace.findUnique({
+          where: { ownerId: id },
+          select: { id: true, name: true },
+        });
+        return { user: { id, name, email, image: image ?? null }, workspace };
       })
+      .use(meRoutes({ db, storage, sessionUser }))
       .use(previewRoutes({ db, auth, baseUrl, sessionWorkspace }))
       .use(publishRoutes({ db, auth, baseUrl, storage, sessionWorkspace }))
       .use(responsesRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
-      .use(publicRoutes({ db, storage }))
+      .use(publicRoutes({ db, storage, sessionUser }))
       .use(tryRoutes({ db, auth, baseUrl, sessionWorkspace }))
       .use(brandingRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
       .use(clientsRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))

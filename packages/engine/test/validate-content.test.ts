@@ -159,3 +159,27 @@ describe("validate: independent components", () => {
     expect(of(issues, "question_never_visible").map((i) => i.location.questionId)).toEqual(["q_y"]);
   });
 });
+
+describe("validate: prefill_from_member", () => {
+  test("email fits email questions and name fits text questions", () => {
+    const items = [
+      { id: "q_e", type: "email", title: "e", prefill_from_member: "email" },
+      text("q_n", { prefill_from_member: "name" }),
+    ];
+    expect(of(check({}, items), "prefill_member_type_mismatch")).toEqual([]);
+  });
+
+  test("any other pairing is an error on that question", () => {
+    const items = [
+      text("q_a", { prefill_from_member: "email" }),
+      { id: "q_e", type: "email", title: "e", prefill_from_member: "name" },
+      { id: "q_l", type: "long_text", title: "l", prefill_from_member: "name" },
+    ];
+    const found = of(check({}, items), "prefill_member_type_mismatch");
+    expect(found.map((i) => [i.location.questionId, i.severity])).toEqual([
+      ["q_a", "error"],
+      ["q_e", "error"],
+      ["q_l", "error"],
+    ]);
+  });
+});

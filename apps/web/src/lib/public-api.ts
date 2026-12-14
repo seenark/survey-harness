@@ -21,6 +21,7 @@ export async function fetchPublicForm(slug: string): Promise<PublicForm> {
 
 export type StartedPartial = PublicForm & { token: string; sectionId: string | null };
 
+/** Starts a partial; for a signed-in Member the server links it to them. */
 export async function createPartial(slug: string): Promise<StartedPartial> {
   const res = await fetch(`/api/public/forms/${enc(slug)}/partials`, { method: "POST" });
   if (res.status === 404) throw new PublicNotFoundError("This form is not published.");
@@ -72,13 +73,13 @@ export async function forkPartial(token: string): Promise<string> {
 }
 
 export type SubmitOutcome =
-  | { ok: true; responseId: string }
+  | { ok: true; responseId: string; claimToken: string; claimExpiresAt: string }
   | { ok: false; errors: Record<string, FieldError>; message?: string };
 
 /** Submits the saved answers of a partial; maps server errors by question id. */
 export async function submitPartial(token: string): Promise<SubmitOutcome> {
   const res = await fetch(`/api/public/partials/${enc(token)}/submit`, { method: "POST" });
-  if (res.status === 201) return { ok: true, responseId: (await res.json()).responseId };
+  if (res.status === 201) return { ok: true, ...(await res.json()) };
   if (res.status === 422) {
     const body: { errors: SubmissionError[] } = await res.json();
     return {

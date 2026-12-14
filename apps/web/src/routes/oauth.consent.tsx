@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Wordmark } from "@/components/wordmark";
 import { authClient } from "@/lib/auth-client";
+import { NO_WORKSPACE_CODE, NO_WORKSPACE_MCP_MESSAGE } from "@/lib/messages";
 
 export const Route = createFileRoute("/oauth/consent")({
   ssr: false,
@@ -52,7 +53,11 @@ function ConsentPage() {
     setError(undefined);
     const { error } = await authClient.oauth2.consent({ accept });
     if (error) {
-      setError(error.message ?? "เกิดข้อผิดพลาด เริ่มใหม่จากแอป AI ของคุณ");
+      setError(
+        (error as { code?: string }).code === NO_WORKSPACE_CODE
+          ? NO_WORKSPACE_MCP_MESSAGE
+          : (error.message ?? "เกิดข้อผิดพลาด เริ่มใหม่จากแอป AI ของคุณ"),
+      );
       setBusy(false);
     }
   }
