@@ -585,12 +585,12 @@ export function FormRenderer({
 
   // Question ids per Section, for validating one page at a time.
   const idsBySection = React.useMemo(() => {
-    const map = new Map<string, Set<string>>();
+    // Every Section gets an entry, even one without questions: a missing entry would make a page
+    // check fall back to the whole Form and block Next on errors from other pages.
+    const map = new Map<string, Set<string>>(form.sections.map((s) => [s.id, new Set<string>()]));
     walkItems(form, (item, { section }) => {
       if (!isQuestion(item)) return;
-      const set = map.get(section.id) ?? new Set<string>();
-      set.add(item.id);
-      map.set(section.id, set);
+      map.get(section.id)!.add(item.id);
     });
     return map;
   }, [form]);
