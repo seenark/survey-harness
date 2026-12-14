@@ -14,7 +14,7 @@ import { Input } from "@coforms/ui/components/input";
 import { Textarea } from "@coforms/ui/components/textarea";
 import { Sheet } from "@coforms/ui/components/sheet";
 import { crossFade, springs } from "@coforms/ui/lib/motion";
-import { useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertTriangleIcon,
   ArrowDownIcon,
@@ -239,16 +239,17 @@ export function DesignCanvas({
   const pageNumber = (id: string) =>
     document.sections.findIndex((s) => s.id === sectionOf.get(id)) + 1;
 
-  // Readiness sheet links land here as #q-<id>: open its page, scroll to the question and flash it once.
+  // Readiness sheet links land here as #q-<id>: open its page, scroll to the question and flash it.
+  // The hash is then cleared, so clicking the same link again is a new navigation and jumps again.
   const hash = useRouterState({ select: (s) => s.location.hash });
-  const flashed = useRef<string | null>(null);
+  const navigate = useNavigate();
   useEffect(() => {
-    if (!hash.startsWith("q-") || flashed.current === hash) return;
+    if (!hash.startsWith("q-")) return;
     const id = hash.slice(2);
     const here = !paged || sectionOf.get(id) === current;
     if (!sectionOf.has(id) || (here && !globalThis.document.getElementById(hash))) return;
-    flashed.current = hash;
     reveal(id, true);
+    void navigate({ to: ".", hash: "", replace: true, resetScroll: false });
   }, [hash]);
 
   // Questions the AI just changed: ease in and glow when in view; never scroll by itself.
@@ -287,7 +288,9 @@ export function DesignCanvas({
     const check = () => {
       const section = sectionOf.get(offscreenId);
       if (paged && section && section !== current) {
-        return setOffscreen((prev) => (prev && prev.dir !== "page" ? { ...prev, dir: "page" } : prev));
+        return setOffscreen((prev) =>
+          prev && prev.dir !== "page" ? { ...prev, dir: "page" } : prev,
+        );
       }
       const el = globalThis.document.getElementById(`q-${offscreenId}`);
       const r = el?.getBoundingClientRect();
