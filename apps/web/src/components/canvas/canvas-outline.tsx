@@ -286,6 +286,9 @@ function ReadinessRow({ readiness }: { readiness: Readiness }) {
 const issuesTitle = (issues: Issue[]) =>
   issues.every((i) => i.severity === "suggestion") ? "คำแนะนำของฟอร์ม" : "ปัญหาของฟอร์ม";
 
+const issuesShort = (issues: Issue[]) =>
+  issues.every((i) => i.severity === "suggestion") ? "คำแนะนำ" : "ปัญหา";
+
 /** Fades at the edges that have more content, so a cut-off list is never silent. */
 function FadeScroll({ children }: { children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -309,17 +312,19 @@ function FadeScroll({ children }: { children: React.ReactNode }) {
     };
   }, []);
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div ref={box} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {children}
       </div>
       <div
         aria-hidden
-        className={`pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-card to-transparent transition-opacity motion-reduce:transition-none ${edge.top ? "opacity-100" : "opacity-0"}`}
+        style={{ background: "linear-gradient(to bottom, var(--card), transparent)" }}
+        className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-10 transition-opacity motion-reduce:transition-none ${edge.top ? "opacity-100" : "opacity-0"}`}
       />
       <div
         aria-hidden
-        className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card to-transparent transition-opacity motion-reduce:transition-none ${edge.bottom ? "opacity-100" : "opacity-0"}`}
+        style={{ background: "linear-gradient(to top, var(--card), transparent)" }}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-12 transition-opacity motion-reduce:transition-none ${edge.bottom ? "opacity-100" : "opacity-0"}`}
       />
     </div>
   );
@@ -347,7 +352,7 @@ export function OutlinePanel({
   return (
     <aside
       aria-label="ภาพรวมฟอร์ม"
-      className="sticky hidden self-start flex-col rounded-lg border bg-card pt-3 xl:flex"
+      className="sticky hidden self-start flex-col overflow-hidden rounded-lg border bg-card pt-3 xl:flex"
       style={{ top: offset, maxHeight: `calc(100dvh - ${offset + 16}px)` }}
     >
       <FadeScroll>
@@ -484,10 +489,17 @@ export function OutlineBar({
           variant="outline"
           className={`shrink-0 rounded-full ${PILL_TONE[worst]}`}
           aria-haspopup="dialog"
+          aria-label={`${issuesTitle(formIssues)} ${formIssues.length}`}
+          title={`${issuesTitle(formIssues)} ${formIssues.length}`}
           onClick={() => setIssuesOpen(true)}
         >
           {SEVERITY_ICON[worst]}
-          {issuesTitle(formIssues)} {formIssues.length}
+          <span className="sm:hidden" aria-hidden>
+            {issuesShort(formIssues)} {formIssues.length}
+          </span>
+          <span className="hidden sm:inline">
+            {issuesTitle(formIssues)} {formIssues.length}
+          </span>
         </Button>
       ) : null}
 

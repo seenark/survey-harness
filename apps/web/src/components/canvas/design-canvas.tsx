@@ -623,12 +623,12 @@ export function DesignCanvas({
         ) : null}
 
         <OutlineBar
-        outline={outline}
-        paged={paged}
-        current={current}
-        onSelect={setPageId}
-        readiness={readiness}
-      />
+          outline={outline}
+          paged={paged}
+          current={current}
+          onSelect={setPageId}
+          readiness={readiness}
+        />
 
         <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
           <FormRenderer
