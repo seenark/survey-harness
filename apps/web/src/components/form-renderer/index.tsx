@@ -20,6 +20,7 @@ import {
 import * as React from "react";
 
 import { RichText } from "@/components/rich-text";
+import { collectErrors } from "./collect-errors";
 import { Field, GROUP_TYPES } from "./fields";
 import type { FileMeta, RemoveFile, UploadFile } from "./file-field";
 import { formImage, formImageUrl } from "./images";
@@ -706,21 +707,12 @@ export function FormRenderer({
 
   /** Errors that block leaving the current page (or submitting, when not paged); reveals rule messages. */
   function pageBlocked(): boolean {
-    const inScope = (id: string) => !pageIds || pageIds.has(id);
     if (pageIds) setTouched((s) => new Set([...s, ...pageIds]));
-    const out: Record<string, string> = {};
-    const r = cleanSubmission(form, answers);
-    if (!r.ok) {
-      for (const id of r.missing) if (inScope(id)) out[id] = t.error("required", {});
-      for (const e of r.invalid) {
-        if (inScope(e.questionId)) out[e.questionId] ??= fieldErrorText(t, e);
-      }
-    }
-    setPageErrors(out);
-    return (
-      Object.keys(out).length > 0 ||
-      Object.entries(sim.failedRules).some(([id, rules]) => inScope(id) && rules.length > 0)
+    const found = collectErrors(form, answers, pageIds);
+    setPageErrors(
+      Object.fromEntries(Object.entries(found).map(([id, e]) => [id, fieldErrorText(t, e)])),
     );
+    return Object.keys(found).length > 0;
   }
 
   function move(delta: 1 | -1) {
