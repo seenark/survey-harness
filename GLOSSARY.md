@@ -71,8 +71,12 @@ _Thai_: คำตอบ (counted as รายการ). A single question's val
 _Avoid_: ผลตอบ
 
 **Partial response**
-Answers a respondent has started but not submitted. It is pinned to the Version it started on and expires after 30 days.
+Answers a respondent has started but not submitted. It is pinned to the Version it started on. When it is resumed, it moves to the latest Version if that is a Compatible Version; otherwise the respondent chooses to keep answering the pinned Version or to start over on the latest one. It expires after 30 days.
 _Thai_: คำตอบที่ยังไม่ส่ง
+
+**Compatible Version**
+A later Version of the same Form that changes only how the Form reads and looks: the same questions, Sections and Groups in the same order, with the same answer choices, Conditions and Validation rules. A Partial response moves to it without asking the respondent.
+_Thai_: เวอร์ชันที่เข้ากันได้
 
 **Test response**
 Answers entered by the admin in try mode against the Draft. It never appears among real Responses and is discarded when the Draft is published.
