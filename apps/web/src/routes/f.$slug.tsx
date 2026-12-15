@@ -7,7 +7,7 @@ import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/
 import type { FileMeta } from "@/components/form-renderer/file-field";
 import type { FieldError } from "@/components/form-renderer/strings";
 import { authClient } from "@/lib/auth-client";
-import { fetchMe } from "@/lib/me";
+import { fetchMe, type Me } from "@/lib/me";
 import {
   claimResponse,
   forgetClaim,
@@ -21,6 +21,7 @@ import {
   PublicNotFoundError,
   createPartial,
   deletePartialFile,
+  discardPartial,
   fetchPartial,
   forkPartial,
   fetchPublicForm,
@@ -61,12 +62,25 @@ type Stage = "welcome" | "form" | "done";
 type SaveState = "idle" | "saving" | "saved" | "error";
 /** The ending card's offer to keep a copy: open, taken (the Response is the Member's) or turned down. */
 type CopyOffer = "offer" | "kept" | "dismissed";
+/** The notice about a newer Version: closed, open, or asking to confirm starting over. */
+type VersionPrompt = null | "notice" | "confirm";
+
+/** A new partial starts from the Member's profile and the link's prefilled answers; the link wins. */
+function freshAnswers(form: Form, me: Me | null, params: URLSearchParams): Answers {
+  return {
+    ...(me ? prefillFromMember(form, me.user) : {}),
+    ...prefillFromParams(form, Object.fromEntries(params)),
+  };
+}
 
 const SAVE_DELAY_MS = 800;
 const tokenKey = (slug: string) => `coforms:partial:${slug}`;
 
 const quietButton =
   "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
+
+const primaryButton =
+  "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-4 text-base font-medium text-[color:var(--co-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2 disabled:opacity-60";
 
 function KeepCopy({
   slug,
@@ -230,7 +244,11 @@ function PublicFormPage() {
   const [files, setFiles] = useState<FileMeta>({});
   const [initialSectionId, setInitialSectionId] = useState<string | undefined>();
   const [copyOffer, setCopyOffer] = useState<CopyOffer>("dismissed");
-  const signedIn = useRef(false);
+  const member = useRef<Me | null>(null);
+  const [versionPrompt, setVersionPrompt] = useState<VersionPrompt>(null);
+  const [discardError, setDiscardError] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [startKey, setStartKey] = useState(0);
 
   const token = useRef<string | null>(null);
   const creating = useRef<Promise<string> | null>(null);
@@ -244,15 +262,25 @@ function PublicFormPage() {
     localStorage.removeItem(tokenKey(slug));
   }, [slug]);
 
+  /** Opens the latest Version as for someone who has not started. */
   const startFresh = useCallback(() => {
     forget();
     setExpired(false);
     setLive(latest);
-    setAnswers({});
-    answersRef.current = {};
+    const prefilled = freshAnswers(
+      latest.document,
+      member.current,
+      new URL(window.location.href).searchParams,
+    );
+    setAnswers(prefilled);
+    answersRef.current = prefilled;
     setFiles({});
     setErrors({});
     setResumeLink(null);
+    sectionRef.current = undefined;
+    setInitialSectionId(undefined);
+    setStartKey((k) => k + 1);
+    setVersionPrompt(null);
     setStage(latest.document.welcome ? "welcome" : "form");
   }, [forget, latest]);
 
@@ -263,7 +291,7 @@ function PublicFormPage() {
     void (async () => {
       const me = await fetchMe().catch(() => null);
       if (cancelled) return;
-      signedIn.current = me !== null;
+      member.current = me;
       const url = new URL(window.location.href);
 
       // Back from "keep a copy" sign-in: link the Response just sent, then show the ending again.
@@ -289,11 +317,7 @@ function PublicFormPage() {
       if (cancelled) return;
       const saved = fromUrl ?? resumed?.token ?? stored;
       if (!saved) {
-        // A new partial starts from the profile and the link's prefilled answers; the link wins.
-        const prefilled = {
-          ...(me ? prefillFromMember(latest.document, me.user) : {}),
-          ...prefillFromParams(latest.document, Object.fromEntries(url.searchParams)),
-        };
+        const prefilled = freshAnswers(latest.document, me, url.searchParams);
         if (Object.keys(prefilled).length > 0) {
           setAnswers(prefilled);
           answersRef.current = prefilled;
@@ -323,6 +347,7 @@ function PublicFormPage() {
         setStage(
           Object.keys(partial.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
         );
+        if (partial.newerVersionNumber !== null) setVersionPrompt("notice");
       } catch (error) {
         if (cancelled) return;
         forget();
@@ -435,6 +460,31 @@ function PublicFormPage() {
     laterButton.current?.focus();
   }, []);
 
+  const closeVersionPrompt = useCallback(() => {
+    setVersionPrompt((prompt) => (prompt === "confirm" ? "notice" : null));
+    setDiscardError(false);
+  }, []);
+
+  async function startOver() {
+    const own = token.current;
+    setDiscarding(true);
+    setDiscardError(false);
+    try {
+      if (own) {
+        await discardPartial(own).catch((error) => {
+          if (!(error instanceof PartialNotFoundError || error instanceof PartialExpiredError)) {
+            throw error;
+          }
+        });
+      }
+      startFresh();
+    } catch {
+      setDiscardError(true);
+    } finally {
+      setDiscarding(false);
+    }
+  }
+
   async function showResumeLink() {
     setSheetOpen(true);
     setSheetError(null);
@@ -462,7 +512,7 @@ function PublicFormPage() {
       const outcome = await submitPartial(await ensureToken());
       if (outcome.ok) {
         // A signed-in Member's Response is linked already; anyone else may keep a copy later.
-        if (signedIn.current) setCopyOffer("kept");
+        if (member.current) setCopyOffer("kept");
         else {
           storeClaim(slug, outcome.claimToken, outcome.claimExpiresAt);
           setCopyOffer("offer");
@@ -521,6 +571,7 @@ function PublicFormPage() {
         ) : (
           <>
             <FormRenderer
+              key={startKey}
               form={form}
               answers={answers}
               onChange={onChange}
@@ -597,6 +648,56 @@ function PublicFormPage() {
         )}
       </div>
       <PoweredBy />
+      <Sheet open={versionPrompt !== null} onClose={closeVersionPrompt} title="ฟอร์มนี้มีเวอร์ชันใหม่">
+        {versionPrompt === "confirm" ? (
+          <div className="mt-3 space-y-5">
+            <p className="text-base text-[color:var(--co-muted)]">
+              คำตอบและไฟล์ที่กรอกไว้จะถูกลบ และกู้คืนไม่ได้
+            </p>
+            {discardError ? (
+              <p role="alert" className="text-base text-[color:var(--co-error)]">
+                ลบคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-3 sm:flex-row-reverse">
+              <button
+                type="button"
+                disabled={discarding}
+                onClick={() => void startOver()}
+                className={primaryButton}
+              >
+                ลบและเริ่มใหม่
+              </button>
+              <button
+                type="button"
+                disabled={discarding}
+                onClick={closeVersionPrompt}
+                className={quietButton}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        ) : versionPrompt === "notice" ? (
+          <div className="mt-3 space-y-5">
+            <p className="text-base text-[color:var(--co-muted)]">
+              คำตอบที่กรอกไว้เป็นของเวอร์ชันเดิม คุณตอบต่อในเวอร์ชันเดิมได้ หรือเริ่มตอบใหม่ในเวอร์ชันใหม่
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row-reverse">
+              <button type="button" onClick={closeVersionPrompt} className={primaryButton}>
+                ตอบต่อในเวอร์ชันเดิม
+              </button>
+              <button
+                type="button"
+                onClick={() => setVersionPrompt("confirm")}
+                className={quietButton}
+              >
+                เริ่มใหม่ในเวอร์ชันใหม่
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Sheet>
     </div>
   );
 }

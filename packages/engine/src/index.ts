@@ -47,6 +47,7 @@ export {
   type PublishedIds,
 } from "./operations";
 export { walkItems, walkQuestions, type ItemContext } from "./tree";
+export { isCompatibleVersion } from "./compatible-version";
 export { cleanSubmission, type CleanSubmission, type SubmissionError } from "./submission";
 export {
   runTests,

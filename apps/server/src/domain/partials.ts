@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Database } from "@coforms/db";
 import {
   cleanSubmission,
+  isCompatibleVersion,
   walkQuestions,
   type CleanSubmission,
   type Form,
@@ -70,6 +71,36 @@ export async function loadPartial(
   };
 }
 
+/** What a resume sees of the pinned Version after {@link repinToLatest}. */
+type Repinned = { versionNumber: number; document: Form; newerVersionNumber: number | null };
+
+/**
+ * The one step run whenever a PartialResponse is loaded for resume. Moves it to the Form's latest
+ * Version when that is a Compatible Version of the pinned one, changing only `versionId`; when the
+ * latest Version is newer but not compatible, the pin stays and its number is reported.
+ */
+async function repinToLatest(
+  db: Database,
+  partial: Pick<LoadedPartial, "id" | "formId" | "versionId" | "versionNumber" | "document">,
+): Promise<Repinned> {
+  const latest = await db.version.findFirst({
+    where: { formId: partial.formId },
+    orderBy: { number: "desc" },
+  });
+  const stay = { versionNumber: partial.versionNumber, document: partial.document };
+  if (!latest || latest.id === partial.versionId) return { ...stay, newerVersionNumber: null };
+  const latestDocument = loadVersionDocument(latest.document);
+  if (!isCompatibleVersion(partial.document, latestDocument)) {
+    return { ...stay, newerVersionNumber: latest.number };
+  }
+  // Guarded so concurrent resumes converge on the same Version.
+  await db.partialResponse.updateMany({
+    where: { id: partial.id, versionId: partial.versionId },
+    data: { versionId: latest.id },
+  });
+  return { versionNumber: latest.number, document: latestDocument, newerVersionNumber: null };
+}
+
 /** Claim tokens stay valid for this long after submit. */
 export const CLAIM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -98,10 +129,17 @@ export async function resumeMemberPartial(
       data: { tokenHash: hashToken(token) },
     });
   }
-  return {
-    token,
+  const { versionNumber, document } = await repinToLatest(db, {
+    id: existing.id,
+    formId: existing.formId,
+    versionId: existing.versionId,
     versionNumber: existing.version.number,
     document: loadVersionDocument(existing.version.document),
+  });
+  return {
+    token,
+    versionNumber,
+    document,
     sectionId: existing.currentSectionId,
     answers: (existing.answers ?? {}) as Record<string, unknown>,
   };
@@ -186,6 +224,8 @@ export async function forkPartial(
 export type PartialView = {
   slug: string;
   versionNumber: number;
+  /** The latest Version's number when it is newer and not a Compatible Version; else null. */
+  newerVersionNumber: number | null;
   document: Form;
   answers: Record<string, unknown>;
   sectionId: string | null;
@@ -200,6 +240,7 @@ export async function getPartial(
   const loaded = await loadPartial(db, token, now);
   if (!loaded.ok) return loaded;
   const { partial } = loaded;
+  const { versionNumber, document, newerVersionNumber } = await repinToLatest(db, partial);
   const files = await db.uploadedFile.findMany({
     where: { partialResponseId: partial.id, status: "attached" },
     orderBy: { createdAt: "asc" },
@@ -209,8 +250,9 @@ export async function getPartial(
     ok: true,
     view: {
       slug: partial.slug,
-      versionNumber: partial.versionNumber,
-      document: partial.document,
+      versionNumber,
+      newerVersionNumber,
+      document,
       answers: partial.answers,
       sectionId: partial.sectionId,
       files: files.map((f) => ({
@@ -221,6 +263,22 @@ export async function getPartial(
       })),
     },
   };
+}
+
+/**
+ * Discards a PartialResponse on request, whatever Version it is pinned to. Its file rows go with
+ * it; stored objects are left for the cleanup job, as after submit.
+ */
+export async function discardPartial(
+  db: Database,
+  token: string,
+  now: Date = new Date(),
+): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" }> {
+  const loaded = await loadPartial(db, token, now);
+  if (!loaded.ok) return loaded;
+  // Deleting the PartialResponse also deletes its file rows; zero rows means another discard won.
+  await db.partialResponse.deleteMany({ where: { id: loaded.partial.id } });
+  return { ok: true };
 }
 
 /**

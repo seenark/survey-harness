@@ -3,6 +3,7 @@ import { Elysia, t } from "elysia";
 
 import {
   createPartial,
+  discardPartial,
   forkPartial,
   getPartial,
   savePartial,
@@ -63,6 +64,13 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
       },
       { body: answersBody },
     )
+    .delete("/api/public/partials/:token", async ({ params, status }) => {
+      const result = await discardPartial(db, params.token);
+      if (result.ok) return status(204);
+      return result.kind === "expired"
+        ? status(410, { error: "These saved answers have expired" })
+        : status(404, { error: "Saved answers not found" });
+    })
     .post("/api/public/partials/:token/fork", async ({ params, status }) => {
       const result = await forkPartial(db, params.token);
       if (result.ok) return { token: result.token };

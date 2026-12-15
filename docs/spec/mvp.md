@@ -117,7 +117,7 @@ The admin connects their own AI client to our MCP server and builds the form by 
 77. As a respondent, I want to reopen the link in the same browser and continue where I left off, so that interruptions do not cost me my answers.
 78. As a respondent, I want to copy a "continue later" link, so that I can finish on another device.
 79. As a respondent, I want my uploaded files still attached when I continue, so that I do not upload them again.
-80. As a respondent, I want the questions to stay the same while I am partway through, even if the admin publishes a new Version, so that the Form does not change under me.
+80. As a respondent, I want the questions to stay the same while I am partway through, even if the admin publishes a new Version, unless the new Version is a Compatible Version or I choose to start over on it, so that the Form does not change under me.
 81. As a respondent, I want a clear message when my saved progress has expired, so that I know to start again.
 82. As a respondent, I want the welcome card before the first question and the ending card after I submit, so that the experience feels finished.
 83. As an admin, I want the server to re-check every submission, drop answers to hidden questions and re-check required questions, so that a tampered browser cannot store invalid data.
