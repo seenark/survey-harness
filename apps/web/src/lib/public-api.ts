@@ -35,6 +35,8 @@ export type LoadedPartial = PublicForm & {
   slug: string;
   answers: Answers;
   files: PartialFile[];
+  /** The latest Version's number when it is newer and not a Compatible Version; otherwise null. */
+  newerVersionNumber: number | null;
 };
 
 export async function fetchPartial(token: string): Promise<LoadedPartial> {
@@ -43,6 +45,14 @@ export async function fetchPartial(token: string): Promise<LoadedPartial> {
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
   if (!res.ok) throw new Error(`Could not load saved answers (${res.status})`);
   return res.json();
+}
+
+/** Discards the saved answers and their files. 404 and 410 mean they are already gone. */
+export async function discardPartial(token: string): Promise<void> {
+  const res = await fetch(`/api/public/partials/${enc(token)}`, { method: "DELETE" });
+  if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
+  if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (!res.ok) throw new Error(`Could not discard saved answers (${res.status})`);
 }
 
 export async function savePartial(

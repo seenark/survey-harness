@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { db } from "./services";
-import { setupForm } from "./public-test-support";
-import { resetDb } from "./test-support";
+import { auth, db } from "./services";
+import { baseUrl, setupForm } from "./public-test-support";
+import { createSignedInUser, resetDb } from "./test-support";
 
 beforeEach(() => resetDb(db));
 
@@ -159,5 +159,62 @@ describe("resume", () => {
     expect(after.answers).toEqual({ q_name: "Ada" });
 
     expect((await s.req(`/api/public/partials/nope/fork`, { method: "POST" })).status).toBe(404);
+  });
+
+  test("discard is 204, deletes the partial and its files, and the token stops working", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    await s.save(token, { q_name: "Ada" });
+    const discard = (t: string) => s.req(`/api/public/partials/${t}`, { method: "DELETE" });
+    expect((await discard(token)).status).toBe(204);
+    expect(await db.partialResponse.count()).toBe(0);
+    expect(await db.uploadedFile.count()).toBe(0);
+    expect((await s.load(token)).status).toBe(404);
+    expect((await discard(token)).status).toBe(404);
+    expect((await discard("nope")).status).toBe(404);
+  });
+
+  test("discarding an expired partial is 410 and keeps it", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    await db.partialResponse.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } });
+    const res = await s.req(`/api/public/partials/${token}`, { method: "DELETE" });
+    expect(res.status).toBe(410);
+    expect(await db.partialResponse.count()).toBe(1);
+  });
+
+  test("a Member who discards starts fresh: new token, empty answers, only that partial listed", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const ada = await createSignedInUser(auth, { name: "Ada", email: "ada@member.test" });
+    const headers = { "content-type": "application/json", origin: baseUrl };
+    const start = async () =>
+      (await (
+        await s.req(
+          `/api/public/forms/${s.form.slug}/partials`,
+          { method: "POST", headers },
+          ada.cookie,
+        )
+      ).json()) as { token: string; answers: Record<string, unknown> };
+
+    const first = await start();
+    await s.save(first.token, { q_name: "Ada" });
+    const res = await s.req(
+      `/api/public/partials/${first.token}`,
+      { method: "DELETE", headers: { origin: baseUrl } },
+      ada.cookie,
+    );
+    expect(res.status).toBe(204);
+
+    const fresh = await start();
+    expect(fresh.token).not.toBe(first.token);
+    expect(fresh.answers).toEqual({});
+    expect((await s.load(first.token)).status).toBe(404);
+
+    const list = (await (await s.req("/api/me/partials", {}, ada.cookie)).json()) as unknown[];
+    expect(list).toHaveLength(1);
+    expect(await db.partialResponse.count()).toBe(1);
   });
 });
