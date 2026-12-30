@@ -105,7 +105,9 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
             contentType: result.contentType,
           };
         }
-        if (result.kind === "invalid") return status(422, { error: result.message });
+        if (result.kind === "invalid") {
+          return status(422, { error: result.message, code: result.code });
+        }
         return result.kind === "expired"
           ? status(410, { error: "These saved answers have expired" })
           : status(404, { error: "Saved answers not found" });
@@ -122,7 +124,9 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
     .post("/api/public/partials/:token/uploads/:fileId/complete", async ({ params, status }) => {
       const result = await completeUpload(db, storage, params.token, params.fileId);
       if (result.ok) return { fileId: result.fileId, filename: result.filename, size: result.size };
-      if (result.kind === "invalid") return status(422, { error: result.message });
+      if (result.kind === "invalid") {
+        return status(422, { error: result.message, code: result.code });
+      }
       return result.kind === "expired"
         ? status(410, { error: "These saved answers have expired" })
         : status(404, { error: "Upload not found" });

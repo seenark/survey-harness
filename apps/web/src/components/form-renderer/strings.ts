@@ -3,6 +3,10 @@ import type { AnswerErrorCode, AnswerErrorParams, Form, SubmissionError } from "
 /** A server or engine refusal of one answer; `code` is absent for author-written rule messages. */
 export type FieldError = Omit<SubmissionError, "questionId">;
 
+/** Why the server or the picker turns a file away. */
+export type UploadRefusal = "type" | "size" | "count" | "empty";
+type UploadLimits = { allowedTypes: string[]; maxSizeMb: number; maxFiles: number };
+
 const th = {
   start: "เริ่มเลย",
   thanks: "ขอบคุณ",
@@ -13,6 +17,11 @@ const th = {
   next: "ถัดไป",
   page: (n: number, m: number) => `หน้า ${n}/${m}`,
   toCheck: (n: number) => `${n} ข้อที่ต้องตรวจสอบ`,
+  saving: "กำลังบันทึก…",
+  saved: "บันทึกแล้ว",
+  saveRetrying: "บันทึกไม่สำเร็จ กำลังลองใหม่",
+  saveFailed: "บันทึกไม่สำเร็จ",
+  answersTooLarge: "คำตอบมีขนาดใหญ่เกินไป ลองลดข้อความหรือเซ็นใหม่",
   answeredLabel: "คำถามที่ตอบแล้ว",
   answeredText: (a: number, t: number) => `ตอบแล้ว ${a} จาก ${t} ข้อ`,
   error: (code: AnswerErrorCode, p: AnswerErrorParams): string =>
@@ -42,6 +51,14 @@ const th = {
       files_min: "อัปโหลดอย่างน้อย 1 ไฟล์",
       files_max: `อัปโหลดได้ไม่เกิน ${p.max} ไฟล์`,
     })[code] ?? "คำตอบไม่ถูกต้อง",
+  uploadRefused: (reason: UploadRefusal, q: UploadLimits): string =>
+    ({
+      type: `ไม่รองรับไฟล์ประเภทนี้ ที่รองรับ: ${q.allowedTypes.join(", ")}`,
+      size: `ไฟล์ใหญ่เกิน ${q.maxSizeMb} MB`,
+      count: `อัปโหลดได้สูงสุด ${q.maxFiles} ไฟล์`,
+      empty: "ไฟล์ว่างเปล่า",
+    })[reason],
+  uploadFailed: "อัปโหลดไม่สำเร็จ โปรดลองอีกครั้ง",
 };
 
 export type Strings = typeof th;
@@ -56,6 +73,11 @@ const en: Strings = {
   next: "Next",
   page: (n, m) => `Page ${n}/${m}`,
   toCheck: (n) => `${n} ${n === 1 ? "question needs" : "questions need"} checking`,
+  saving: "Saving…",
+  saved: "Saved",
+  saveRetrying: "Could not save. Retrying…",
+  saveFailed: "Could not save",
+  answersTooLarge: "Your answers are too large. Try shortening text or signing again.",
   answeredLabel: "Questions answered",
   answeredText: (a, t) => `${a} of ${t} answered`,
   error: (code, p) =>
@@ -85,11 +107,19 @@ const en: Strings = {
       files_min: "Upload at least one file",
       files_max: `Upload at most ${p.max} file(s)`,
     })[code] ?? "This answer is not valid",
+  uploadRefused: (reason, q) =>
+    ({
+      type: `This file type is not allowed. Allowed: ${q.allowedTypes.join(", ")}`,
+      size: `The file is larger than ${q.maxSizeMb} MB`,
+      count: `Upload at most ${q.maxFiles} file(s)`,
+      empty: "The file is empty",
+    })[reason],
+  uploadFailed: "The upload failed. Please try again",
 };
 
 /** Fixed respondent text in the Form's language (Thai unless `language` is "en"). */
-export function strings(form: Form): Strings {
-  return form.language === "en" ? en : th;
+export function strings(form: Form | undefined): Strings {
+  return form?.language === "en" ? en : th;
 }
 
 /** Respondent text for a refusal: by code in the Form's language, else the author's rule message. */

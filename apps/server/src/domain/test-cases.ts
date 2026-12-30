@@ -123,7 +123,7 @@ export async function deleteTestCase(
   return { ok: true, status: status! };
 }
 
-/** Runs the Draft's tests, records the outcome line and tells the preview. */
+/** Runs the Draft's tests, records the outcome line and tells the Form's open pages. */
 export async function runDraftTests(
   db: Database,
   input: { workspaceId: string; formId: string },

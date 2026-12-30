@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { DesignCanvas } from "@/components/canvas/design-canvas";
-import { usePreview } from "@/lib/preview";
+import { useFormLive } from "@/lib/form-live";
 
 export const Route = createFileRoute("/_auth/forms/$id/design")({ component: DesignPage });
 
 function DesignPage() {
-  const data = usePreview();
+  const data = useFormLive();
 
   return (
     <main className="mx-auto max-w-6xl px-4 pt-0 pb-6 xl:max-w-[88rem]">

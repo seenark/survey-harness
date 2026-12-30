@@ -5,7 +5,7 @@ import { CheckIcon, PlayIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 
 import { formatWhen, fullDate } from "@/lib/format";
-import { postComment, resolveComment, type CommentItem } from "@/lib/preview";
+import { postComment, resolveComment, type CommentItem } from "@/lib/form-live";
 
 /** Write a comment on one question, or on the whole form when `questionId` is null. */
 function CommentBox({

@@ -1,5 +1,9 @@
 import * as React from "react";
 
+import { UploadRefusedError } from "@/lib/public-api";
+
+import type { Strings, UploadRefusal } from "./strings";
+
 export type UploadFile = (
   questionId: string,
   file: File,
@@ -22,6 +26,8 @@ type Props = {
   removeFile?: RemoveFile;
   /** Show the attached files as download links; nothing can be added or removed. */
   readOnly?: boolean;
+  /** Fixed text in the Form's language. */
+  t: Strings;
 };
 
 function matchesType(file: File, allowed: string[]): boolean {
@@ -50,6 +56,7 @@ export function FileField({
   files,
   removeFile,
   readOnly,
+  t,
 }: Props) {
   const [names, setNames] = React.useState<Record<string, string>>({});
   const [uploading, setUploading] = React.useState(0);
@@ -103,6 +110,7 @@ export function FileField({
   }
 
   const room = maxFiles - value.length - uploading;
+  const limits = { allowedTypes, maxSizeMb, maxFiles };
 
   const pick = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -110,12 +118,15 @@ export function FileField({
     const issues: string[] = [];
     const accepted: File[] = [];
     for (const file of files) {
-      if (!matchesType(file, allowedTypes)) {
-        issues.push(`${file.name}: ไม่รองรับไฟล์ประเภทนี้ ที่รองรับ: ${allowedTypes.join(", ")}`);
-      } else if (file.size > maxSizeMb * 1024 * 1024) {
-        issues.push(`${file.name}: ไฟล์ใหญ่เกิน ${maxSizeMb} MB`);
-      } else if (accepted.length >= room) {
-        issues.push(`${file.name}: อัปโหลดได้สูงสุด ${maxFiles} ไฟล์`);
+      const reason: UploadRefusal | null = !matchesType(file, allowedTypes)
+        ? "type"
+        : file.size > maxSizeMb * 1024 * 1024
+          ? "size"
+          : accepted.length >= room
+            ? "count"
+            : null;
+      if (reason) {
+        issues.push(`${file.name}: ${t.uploadRefused(reason, limits)}`);
       } else {
         accepted.push(file);
       }
@@ -130,8 +141,12 @@ export function FileField({
           const res = await uploadFile(questionId, file);
           setNames((prev) => ({ ...prev, [res.fileId]: res.filename }));
           onChange([...latest.current.filter((f) => f !== res.fileId), res.fileId]);
-        } catch {
-          setProblems((prev) => [...prev, `${file.name}: อัปโหลดไม่สำเร็จ โปรดลองอีกครั้ง`]);
+        } catch (error) {
+          const why =
+            error instanceof UploadRefusedError
+              ? t.uploadRefused(error.reason, limits)
+              : t.uploadFailed;
+          setProblems((prev) => [...prev, `${file.name}: ${why}`]);
         } finally {
           setUploading((n) => n - 1);
         }

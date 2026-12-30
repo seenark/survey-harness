@@ -1,12 +1,9 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isPublicRoutableHost } from "@better-auth/core/utils/host";
-import type { Form } from "@coforms/engine";
+import { IMAGE_MAX_BYTES, IMAGE_TYPES, type Form } from "@coforms/engine";
 
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const IMAGE_FETCH_TIMEOUT_MS = 5_000;
-/** No SVG: it can carry scripts. */
-export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export const IMAGE_FILE_ID = /^[A-Za-z0-9_-]{6,64}$/;
 
 /** Prefix kept from when only logos were stored, so existing files stay reachable. */

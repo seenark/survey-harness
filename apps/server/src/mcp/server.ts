@@ -1,5 +1,6 @@
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 
+import { cleanText } from "../clean-text";
 import type { McpDeps, Principal } from "./context";
 import { SERVER_INSTRUCTIONS, TOOLS, type ToolDefinition } from "./definitions";
 import { runTool } from "./handlers";
@@ -22,7 +23,9 @@ export async function serveMcp(request: Request, deps: McpDeps, auth: Served): P
   const { principal, token } = auth;
   const { scopes } = auth;
   const parsedBody =
-    request.method === "POST" ? await request.json().catch(() => undefined) : undefined;
+    request.method === "POST"
+      ? cleanText<unknown>(await request.json().catch(() => undefined))
+      : undefined;
 
   // Write tools are not registered for read-only tokens, so the SDK cannot challenge a call to one.
   const denied = toolCalls(parsedBody).some((name) => {

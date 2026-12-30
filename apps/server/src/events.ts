@@ -1,6 +1,6 @@
 /** Minimal in-process bus: one listener set per Form and one per Workspace. Single server process only. */
 /**
- * Every change the live preview page reacts to. The page refetches the relevant data on each
+ * Every change the Form's open pages react to. They refetch the relevant data on each
  * event; payloads stay small.
  */
 export type FormEvent =

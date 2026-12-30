@@ -10,6 +10,9 @@ export {
   validationRule,
   answerKind,
   defaultTheme,
+  IMAGE_MAX_BYTES,
+  IMAGE_TYPES,
+  publicImageUrl,
   type AnswerKind,
   type Answers,
   type AnswerValue,
@@ -25,6 +28,7 @@ export {
 } from "./schema";
 export { answerSchema, type AnswerErrorCode, type AnswerErrorParams } from "./answers";
 export { parseForm, type FormError, type ParseResult } from "./parse-form";
+export { renameAnswers, renameExpectations, type Rename } from "./rewrite";
 export {
   compileCondition,
   conditionReferences,

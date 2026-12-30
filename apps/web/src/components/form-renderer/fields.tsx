@@ -14,6 +14,7 @@ import { RichText } from "@/components/rich-text";
 import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
 import { formImageUrl } from "./images";
 import { SignaturePad } from "./signature-pad";
+import { strings } from "./strings";
 
 /** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
 const RATING_DEFAULT_SCALE = 5;
@@ -251,7 +252,10 @@ function SingleChoice({ q, id, value, onChange, options, optionExtras, form }: F
           </label>
         ))}
       </div>
-      <ClearButton show={current !== "" && !q.required} onClick={() => onChange(undefined)} />
+      <ClearButton
+        show={options.some((o) => o.value === current) && !q.required}
+        onClick={() => onChange(undefined)}
+      />
     </div>
   );
 }
@@ -266,9 +270,11 @@ function MultiChoice({
   form,
 }: FieldProps<Of<"multi_choice">>) {
   const current = asList(value);
+  // A selection whose option is hidden stays in the raw answer but does not count.
+  const count = options.filter((o) => current.includes(o.value)).length;
   const toggle = (v: string, on: boolean) => {
-    // Keep declared order.
-    const next = options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
+    // Keep declared order, hidden selections included.
+    const next = q.options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
     onChange(next.length > 0 ? next : undefined);
   };
   const { minSelections: lo, maxSelections: hi } = q;
@@ -295,7 +301,7 @@ function MultiChoice({
                 name={id}
                 className={nativeControl}
                 checked={checked}
-                disabled={!checked && hi !== undefined && current.length >= hi}
+                disabled={!checked && hi !== undefined && count >= hi}
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
               <OptionLabel form={form} q={q} option={o} />
@@ -503,20 +509,28 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
 }
 
 function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
-  const answered = Array.isArray(value);
   const chosen = asList(value);
   const known = new Set(options.map((o) => o.value));
+  const answered = chosen.some((v) => known.has(v));
   // Current order: the answered order (still-visible options), then anything not yet placed.
   const order = [
     ...chosen.filter((v) => known.has(v)),
     ...options.map((o) => o.value).filter((v) => !chosen.includes(v)),
   ];
   const labelOf = new Map(options.map((o) => [o.value, o.label]));
+  // Hidden selections keep their place in the raw answer.
+  const save = (visible: string[]) => {
+    const next = [...visible];
+    chosen.forEach((v, i) => {
+      if (!known.has(v)) next.splice(i, 0, v);
+    });
+    onChange(next);
+  };
   const move = (index: number, delta: number) => {
     const next = [...order];
     const [item] = next.splice(index, 1);
     next.splice(index + delta, 0, item!);
-    onChange(next);
+    save(next);
   };
   return (
     <div>
@@ -557,7 +571,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
         ))}
       </ol>
       {answered ? null : (
-        <button type="button" className={`${smallButton} mt-2`} onClick={() => onChange(order)}>
+        <button type="button" className={`${smallButton} mt-2`} onClick={() => save(order)}>
           ใช้ลำดับนี้
         </button>
       )}
@@ -602,6 +616,7 @@ function Upload({
   files,
   removeFile,
   readOnly,
+  form,
 }: FieldProps<Of<"file_upload">>) {
   return (
     <FileField
@@ -617,6 +632,7 @@ function Upload({
       removeFile={removeFile}
       readOnly={readOnly}
       describedBy={describedBy}
+      t={strings(form)}
     />
   );
 }

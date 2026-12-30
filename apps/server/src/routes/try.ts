@@ -4,13 +4,13 @@ import { Elysia, t } from "elysia";
 import { submissionErrors } from "../domain/partials";
 import { getDraftStatus } from "../domain/status";
 import { upsertTestCase } from "../domain/test-cases";
-import type { PreviewRouteDeps } from "./preview";
+import type { FormRouteDeps } from "./forms";
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
 const notFound = () => Response.json({ error: "Form not found" }, { status: 404 });
 
-/** Try mode: test responses against the Draft, and "save as test" from the preview page. */
-export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
+/** Try mode: test responses against the Draft, and "save as test" from the canvas. */
+export function tryRoutes({ db, sessionWorkspace }: FormRouteDeps) {
   const scoped = async (request: Request, formId: string) => {
     const current = await sessionWorkspace(request);
     if (!current) return { error: unauthorized() } as const;

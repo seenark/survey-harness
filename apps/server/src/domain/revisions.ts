@@ -5,6 +5,9 @@ import { publish, publishWorkspace } from "../events";
 import { toActivity } from "./activity";
 import type { Actor, RevisionOperation } from "./forms";
 
+/** Revision numbers are a Postgres int4. */
+export const MAX_REVISION_NUMBER = 2_147_483_647;
+
 function loadDocument(document: unknown): Form {
   const parsed = parseForm(document);
   if (!parsed.ok) {

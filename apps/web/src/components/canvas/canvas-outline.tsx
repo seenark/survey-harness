@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { ReadinessLabel } from "@/components/preview/status-badges";
+import { ReadinessLabel } from "@/components/readiness/status-badges";
 import { formatIssue, formatSeverity } from "@/lib/messages";
-import type { DraftStatus } from "@/lib/preview";
+import type { DraftStatus } from "@/lib/form-live";
 
 export type OutlinePage = {
   id: string;

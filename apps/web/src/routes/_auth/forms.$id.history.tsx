@@ -6,12 +6,12 @@ import { RevertSheet } from "@/components/history/revert-sheet";
 import { Timeline } from "@/components/history/timeline";
 import { EmptyState, InlineError, SkeletonRows } from "@/components/states";
 import { fetchHistory, type HistoryItem } from "@/lib/history";
-import { usePreview } from "@/lib/preview";
+import { useFormLive } from "@/lib/form-live";
 
 export const Route = createFileRoute("/_auth/forms/$id/history")({ component: HistoryPage });
 
 function HistoryPage() {
-  const data = usePreview();
+  const data = useFormLive();
   const formId = data.form.id;
   const [items, setItems] = useState<HistoryItem[] | null>(null);
   const [failed, setFailed] = useState(false);

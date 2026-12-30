@@ -2,12 +2,17 @@ import {
   parseForm,
   applyOperations,
   publishedIdsOf,
+  renameAnswers,
+  renameExpectations,
   validate,
   walkItems,
+  type Answers,
   type Form,
   type FormImage,
   type Issue,
   type Operation,
+  type Rename,
+  type TestCase,
 } from "@coforms/engine";
 import type { Database } from "@coforms/db";
 
@@ -224,14 +229,66 @@ function issueParams(issue: Issue): ActivityParams {
 }
 
 /**
+ * Moves stored comments and Test cases along with `renames`, applied to each row in order so that swaps
+ * within one batch come out right. Returns which of the two changed.
+ */
+async function followRenames(
+  db: Pick<Database, "comment" | "testCase">,
+  formId: string,
+  renames: readonly Rename[],
+): Promise<{ comments: boolean; tests: boolean }> {
+  const changed = { comments: false, tests: false };
+  if (renames.length === 0) return changed;
+
+  for (const row of await db.comment.findMany({ where: { formId } })) {
+    let { questionId } = row;
+    let answers = row.answers as Answers | null;
+    for (const rename of renames) {
+      if (rename.questionId === undefined && questionId === rename.from) questionId = rename.to;
+      if (answers) answers = renameAnswers(answers, rename);
+    }
+    if (questionId === row.questionId && JSON.stringify(answers) === JSON.stringify(row.answers)) {
+      continue;
+    }
+    await db.comment.update({
+      where: { id: row.id },
+      data: { questionId, ...(answers ? { answers: answers as object } : {}) },
+    });
+    changed.comments = true;
+  }
+
+  for (const row of await db.testCase.findMany({ where: { formId } })) {
+    let answers = row.answers as Answers;
+    let expect = row.expect as TestCase["expect"];
+    for (const rename of renames) {
+      answers = renameAnswers(answers, rename);
+      expect = renameExpectations(expect, rename);
+    }
+    if (
+      JSON.stringify(answers) === JSON.stringify(row.answers) &&
+      JSON.stringify(expect) === JSON.stringify(row.expect)
+    ) {
+      continue;
+    }
+    await db.testCase.update({
+      where: { id: row.id },
+      data: { answers: answers as object, expect: expect as object },
+    });
+    changed.tests = true;
+  }
+  return changed;
+}
+
+/**
  * Applies engine Operations to the Draft as one unit: one Revision whose `operations` lists each of them,
  * one activity entry (plus one per new issue) and one `draft_changed` event. If any operation is refused
  * nothing is written and the failing index is returned. `images` are added to the Form's image library
  * first (for ops that point at them); `removeImages` are dropped from it last, and refused with `inUse`
  * while something still points at them. Library changes are recorded in the same Revision. Draft, Revision and ActivityEntries are written
  * in one transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
- * Ids that a published Version already used cannot be renamed. Returns the validation issues of the
- * result and logs the error/warning issues this write introduced.
+ * Ids that a published Version already used cannot be renamed. Comments and Test cases follow a rename in
+ * the same transaction. Returns the validation issues of the result and logs the error/warning issues this
+ * write introduced.
  */
 export async function applyDraftOperations(
   db: Database,
@@ -246,6 +303,7 @@ export async function applyDraftOperations(
 ): Promise<ApplyResult> {
   const { workspaceId, formId, ops, actor } = input;
   const lines: { kind: string; params: ActivityParams }[] = [];
+  let moved = { comments: false, tests: false };
   const result = await db.$transaction(async (tx): Promise<ApplyResult> => {
     const owned = await tx.form.findFirst({
       where: { id: formId, workspaceId },
@@ -310,6 +368,11 @@ export async function applyDraftOperations(
       ...library("remove_image", input.removeImages ?? []),
     ];
     await tx.draft.update({ where: { formId }, data: { document: form } });
+    moved = await followRenames(
+      tx,
+      formId,
+      ops.filter((op) => op.type === "rename_id"),
+    );
     const revision = await tx.revision.create({
       data: {
         formId,
@@ -345,6 +408,8 @@ export async function applyDraftOperations(
   if (result.ok) {
     publish(formId, { type: "draft_changed", revision: result.revision });
     publishWorkspace(workspaceId, { type: "draft_changed", formId });
+    if (moved.comments) publish(formId, { type: "comments_changed" });
+    if (moved.tests) publish(formId, { type: "tests_changed" });
     for (const line of lines) publish(formId, { type: "activity", ...line });
   }
   return result;

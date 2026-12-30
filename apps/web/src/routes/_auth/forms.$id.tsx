@@ -4,11 +4,11 @@ import { Link, Outlet, createFileRoute } from "@tanstack/react-router";
 import { ChevronLeftIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
 
-import { ReadinessSheet } from "@/components/preview/publish-panel";
-import { ReadinessLabel } from "@/components/preview/status-badges";
+import { ReadinessSheet } from "@/components/readiness/publish-panel";
+import { ReadinessLabel } from "@/components/readiness/status-badges";
 import { NotFoundError, fetchForm } from "@/lib/forms";
 import { ErrorState } from "@/components/states";
-import { PreviewContext, usePreviewData } from "@/lib/preview";
+import { FormLiveContext, useFormLiveData } from "@/lib/form-live";
 
 export const Route = createFileRoute("/_auth/forms/$id")({
   loader: ({ params }) => fetchForm(params.id),
@@ -36,7 +36,7 @@ const TABS = [
 
 function FormLayout() {
   const initial = Route.useLoaderData();
-  const data = usePreviewData(initial);
+  const data = useFormLiveData(initial);
   const [sheetOpen, setSheetOpen] = useState(false);
   const openSheet = () => setSheetOpen(true);
 
@@ -57,7 +57,7 @@ function FormLayout() {
   );
 
   return (
-    <PreviewContext.Provider value={{ ...data, openReadiness: openSheet }}>
+    <FormLiveContext.Provider value={{ ...data, openReadiness: openSheet }}>
       <div className="pb-24 sm:pb-0">
         <header className="bar-translucent sticky top-12 z-30 border-b">
           <div className="mx-auto max-w-6xl space-y-2 px-4 py-2">
@@ -112,6 +112,6 @@ function FormLayout() {
           refresh={data.refresh}
         />
       </div>
-    </PreviewContext.Provider>
+    </FormLiveContext.Provider>
   );
 }

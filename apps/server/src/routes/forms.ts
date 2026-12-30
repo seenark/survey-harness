@@ -6,12 +6,18 @@ import { createComment, listComments, resolveComment } from "../domain/comments"
 import { applyTextEdits } from "../domain/text-edit";
 import { getForm, listForms } from "../domain/forms";
 import { toActivity } from "../domain/activity";
-import { getRevision, listHistory, listRevisions, revertToRevision } from "../domain/revisions";
+import {
+  getRevision,
+  listHistory,
+  listRevisions,
+  MAX_REVISION_NUMBER,
+  revertToRevision,
+} from "../domain/revisions";
 import { getDraftStatus } from "../domain/status";
 import { subscribe, subscribeWorkspace } from "../events";
 import type { SessionWorkspace } from "../session";
 
-export type PreviewRouteDeps = {
+export type FormRouteDeps = {
   db: Database;
   auth: Auth;
   baseUrl: string;
@@ -22,6 +28,10 @@ const HEARTBEAT_MS = 15_000;
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
 const notFound = (what = "Form") => Response.json({ error: `${what} not found` }, { status: 404 });
+const revisionParams = t.Object({
+  id: t.String(),
+  n: t.Numeric({ minimum: 1, maximum: MAX_REVISION_NUMBER, multipleOf: 1 }),
+});
 
 /** Server-sent events: every event as a `data:` line, a comment line as heartbeat. */
 function eventStream<E extends { type: string }>(
@@ -73,7 +83,7 @@ function eventStream<E extends { type: string }>(
   });
 }
 
-export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
+export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
   /** Resolves the caller's workspace and checks the Form belongs to it. */
   const scoped = async (request: Request, formId: string) => {
     const current = await sessionWorkspace(request);
@@ -212,23 +222,31 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       if ("error" in s) return s.error;
       return { revisions: (await listRevisions(db, s.workspaceId, params.id)) ?? [] };
     })
-    .get("/api/forms/:id/revisions/:n", async ({ request, params }) => {
-      const s = await scoped(request, params.id);
-      if ("error" in s) return s.error;
-      const revision = await getRevision(db, s.workspaceId, params.id, Number(params.n));
-      return revision ?? notFound("Revision");
-    })
-    .post("/api/forms/:id/revisions/:n/revert", async ({ request, params }) => {
-      const s = await scoped(request, params.id);
-      if ("error" in s) return s.error;
-      const result = await revertToRevision(db, {
-        workspaceId: s.workspaceId,
-        formId: params.id,
-        number: Number(params.n),
-        actor: { kind: "admin", label: s.current.user.name },
-      });
-      return result.ok ? { revision: result.revision } : notFound("Revision");
-    })
+    .get(
+      "/api/forms/:id/revisions/:n",
+      async ({ request, params }) => {
+        const s = await scoped(request, params.id);
+        if ("error" in s) return s.error;
+        const revision = await getRevision(db, s.workspaceId, params.id, params.n);
+        return revision ?? notFound("Revision");
+      },
+      { params: revisionParams },
+    )
+    .post(
+      "/api/forms/:id/revisions/:n/revert",
+      async ({ request, params }) => {
+        const s = await scoped(request, params.id);
+        if ("error" in s) return s.error;
+        const result = await revertToRevision(db, {
+          workspaceId: s.workspaceId,
+          formId: params.id,
+          number: params.n,
+          actor: { kind: "admin", label: s.current.user.name },
+        });
+        return result.ok ? { revision: result.revision } : notFound("Revision");
+      },
+      { params: revisionParams },
+    )
     .patch(
       "/api/forms/:id/draft/text",
       async ({ request, params, body }) => {

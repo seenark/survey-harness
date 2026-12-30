@@ -1,4 +1,4 @@
-import type { ActivityEntry } from "@/lib/preview";
+import type { ActivityEntry } from "@/lib/form-live";
 
 export type HistoryOperation = { type: string; ids: string[]; detail?: Record<string, unknown> };
 

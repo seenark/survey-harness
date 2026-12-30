@@ -111,7 +111,7 @@ function listOfOptions(q: Extract<Question, { options: unknown }>) {
 
 /**
  * The Zod schema a respondent's answer to `question` must satisfy, ignoring
- * visibility. Option-level `show_if` is applied by `cleanSubmission`, not here.
+ * visibility. Option-level `show_if` is applied by `simulate`, not here.
  */
 export function answerSchema(question: Question): z.ZodType<AnswerValue> {
   const q = question;

@@ -6,7 +6,8 @@ import { PencilIcon } from "lucide-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RichText } from "@/components/rich-text";
-import { patchText, type TextEditInput } from "@/lib/preview";
+import { patchText, type TextEditInput } from "@/lib/form-live";
+import { BLANK_TEXT_MESSAGE } from "@/lib/messages";
 
 const HINT = "คลิกเพื่อแก้ข้อความ";
 
@@ -38,7 +39,8 @@ function TextEditor({
       await onSave(value);
       onClose();
     } catch {
-      setError("บันทึกไม่สำเร็จ ลองอีกครั้ง");
+      // A blank value only fails when it is a title or label; an optional text is removed instead.
+      setError(value.trim() ? "บันทึกไม่สำเร็จ ลองอีกครั้ง" : BLANK_TEXT_MESSAGE);
       setSaving(false);
     }
   };

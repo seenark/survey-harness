@@ -11,9 +11,10 @@ import {
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
-import { Elysia } from "elysia";
+import { Elysia, NotFoundError, ValidationError } from "elysia";
 
-import { previewRoutes } from "./routes/preview";
+import { cleanText, hasBrokenText } from "./clean-text";
+import { formRoutes } from "./routes/forms";
 import { brandingRoutes } from "./routes/branding";
 import { clientsRoutes } from "./routes/clients";
 import { publicRoutes } from "./routes/public";
@@ -70,13 +71,21 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
 
   return (
     new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
-      .onError(({ error }) => {
+      .onError(({ code, error }) => {
         if (error instanceof NoWorkspaceError) {
           return Response.json(
             { error: "This account cannot build Forms yet", code: "no_workspace" },
             { status: 403 },
           );
         }
+        // Elysia's own answers (bad input, unknown address, status()) pass through.
+        if (typeof code === "number") return;
+        if (code === "VALIDATION" || code === "PARSE" || code === "NOT_FOUND") return;
+        if (code === "INVALID_COOKIE_SIGNATURE" || code === "INVALID_FILE_TYPE") return;
+        // A failed query or header transform wraps the ValidationError.
+        if ("error" in error && error.error instanceof ValidationError) return;
+        console.error("request failed", error);
+        return Response.json({ error: "Internal server error" }, { status: 500 });
       })
       // CSRF: cookie-authenticated mutations must come from the app's own origin. Better Auth
       // checks its own routes; /api/public is anonymous and called cross-origin by design.
@@ -89,12 +98,17 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
           return Response.json({ error: "Forbidden: cross-origin request" }, { status: 403 });
         }
       })
-      .all(`${AUTH_BASE_PATH}/*`, async ({ request, status }) => {
-        if (["POST", "GET"].includes(request.method)) {
-          return auth.handler(request);
-        }
-        return status(405);
-      })
+      // `parse: "none"`: Better Auth and MCP read the request stream themselves.
+      .all(
+        `${AUTH_BASE_PATH}/*`,
+        async ({ request, status }) => {
+          if (["POST", "GET"].includes(request.method)) {
+            return auth.handler(request);
+          }
+          return status(405);
+        },
+        { parse: "none" },
+      )
       // OAuth discovery. RFC 8414 inserts the issuer path after the well-known prefix.
       .get("/.well-known/oauth-authorization-server", ({ request }) => authServerMetadata(request))
       .get(`/.well-known/oauth-authorization-server${AUTH_BASE_PATH}`, ({ request }) =>
@@ -106,7 +120,15 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
       )
       .get("/.well-known/oauth-protected-resource", protectedResourceMetadata)
       .get(`/.well-known/oauth-protected-resource${MCP_PATH}`, protectedResourceMetadata)
-      .all(MCP_PATH, ({ request }) => handleMcpRequest(request, mcpDeps, mcpLimits))
+      .all(MCP_PATH, ({ request }) => handleMcpRequest(request, mcpDeps, mcpLimits), {
+        parse: "none",
+      })
+      // Applies to the routes below.
+      .onTransform((context) => {
+        if (Object.values(context.params ?? {}).some(hasBrokenText)) throw new NotFoundError();
+        if (context.request.headers.get("content-type")?.startsWith("multipart/")) return;
+        context.body = cleanText(context.body);
+      })
       // Any signed-in user; `workspace` is null for a Member who may not build Forms.
       .get("/api/me", async ({ request, status }) => {
         const user = await sessionUser(request);
@@ -119,7 +141,7 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
         return { user: { id, name, email, image: image ?? null }, workspace };
       })
       .use(meRoutes({ db, storage, sessionUser }))
-      .use(previewRoutes({ db, auth, baseUrl, sessionWorkspace }))
+      .use(formRoutes({ db, auth, baseUrl, sessionWorkspace }))
       .use(publishRoutes({ db, auth, baseUrl, storage, sessionWorkspace }))
       .use(responsesRoutes({ db, auth, baseUrl, sessionWorkspace, storage }))
       .use(publicRoutes({ db, storage, sessionUser }))

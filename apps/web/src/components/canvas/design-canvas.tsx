@@ -48,15 +48,10 @@ import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing"
 import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
 import type { FieldError } from "@/components/form-renderer/strings";
-import {
-  buildExpectation,
-  reportWrongPath,
-  saveAsTest,
-  submitTestResponse,
-} from "@/components/preview/try-api";
+import { buildExpectation, reportWrongPath, saveAsTest, submitTestResponse } from "@/lib/try-api";
 import { EmptyState } from "@/components/states";
 import { formatIssue, formatSeverity } from "@/lib/messages";
-import type { CommentItem, DraftStatus } from "@/lib/preview";
+import type { CommentItem, DraftStatus } from "@/lib/form-live";
 
 type Device = "mobile" | "desktop";
 type Panel = "none" | "save" | "wrong";
@@ -412,7 +407,7 @@ export function DesignCanvas({
         setNotice({ tone: "ok", text: "บันทึกคำตอบทดสอบแล้ว ไม่นับเป็นคำตอบจริง" });
       } else {
         setErrors(outcome.errors);
-        // message is null when there are field errors; those show in the form's own summary.
+        // message is null when there are field errors; those show under their questions.
         setNotice(outcome.message ? { tone: "error", text: outcome.message } : null);
       }
     } catch {
@@ -637,10 +632,7 @@ export function DesignCanvas({
             page={paged ? current : undefined}
             onPageChange={setPageId}
             freePages
-            onChange={(next) => {
-              setRaw(next);
-              setErrors({});
-            }}
+            onChange={setRaw}
             errors={errors}
             onSubmit={submit}
             submitting={submitting}

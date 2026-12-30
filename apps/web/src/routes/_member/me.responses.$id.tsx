@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { FormRenderer } from "@/components/form-renderer";
@@ -7,8 +7,9 @@ import { MemberNotFoundError, fetchMemberResponse } from "@/lib/member-api";
 
 export const Route = createFileRoute("/_member/me/responses/$id")({
   loader: ({ params }) => fetchMemberResponse(params.id),
-  errorComponent: ({ error, reset }) =>
-    error instanceof MemberNotFoundError ? (
+  errorComponent: ({ error, reset }) => {
+    const router = useRouter();
+    return error instanceof MemberNotFoundError ? (
       <div className="container mx-auto max-w-3xl space-y-4 px-4 py-8">
         <p>ไม่พบคำตอบนี้</p>
         <Link to="/me/responses" className="underline underline-offset-4">
@@ -17,9 +18,16 @@ export const Route = createFileRoute("/_member/me/responses/$id")({
       </div>
     ) : (
       <div className="container mx-auto max-w-3xl px-4 py-8">
-        <InlineError message="โหลดคำตอบไม่สำเร็จ" onRetry={reset} />
+        <InlineError
+          message="โหลดคำตอบไม่สำเร็จ"
+          onRetry={() => {
+            reset();
+            void router.invalidate();
+          }}
+        />
       </div>
-    ),
+    );
+  },
   component: MyResponsePage,
 });
 

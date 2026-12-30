@@ -3,6 +3,8 @@
 // the workflow lives in SERVER_INSTRUCTIONS and in Skills (read_skill).
 import { z } from "zod";
 
+import { MAX_REVISION_NUMBER } from "../domain/revisions";
+
 export type McpScope = "forms:read" | "forms:write";
 
 export interface ToolHints {
@@ -186,7 +188,10 @@ export const TOOL_DEFINITIONS = [
     title: "Revert to Revision",
     description:
       "Restore the Draft to an earlier Revision, only when the admin asks. Later changes are replaced.",
-    inputSchema: z.object({ formId, revision: z.number().int() }),
+    inputSchema: z.object({
+      formId,
+      revision: z.number().int().min(1).max(MAX_REVISION_NUMBER),
+    }),
     annotations: { ...WRITE, destructiveHint: true },
     scope: "forms:write",
   },

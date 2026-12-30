@@ -127,6 +127,7 @@ coforms/
 │   ├── web/         # Frontend application (React + TanStack Start)
 │   └── server/      # Backend API (Elysia)
 ├── packages/
+│   ├── engine/      # Form model, conditions and validation (pure TypeScript)
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── auth/        # Authentication configuration & logic
 │   └── db/          # Database schema & queries

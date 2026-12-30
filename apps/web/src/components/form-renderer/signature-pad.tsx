@@ -104,12 +104,14 @@ export function SignaturePad({
       <canvas
         id={id}
         ref={canvasRef}
+        // Focusable so a blocked press can move here.
+        tabIndex={-1}
         role="img"
         aria-label="พื้นที่ลงลายเซ็น: วาดลายเซ็นด้วยนิ้ว ปากกา หรือเมาส์"
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={{ height: HEIGHT, touchAction: "none" }}
-        className="block w-full cursor-crosshair rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] bg-white text-black aria-invalid:border-[color:var(--co-error)]"
+        className="block w-full cursor-crosshair rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] bg-white text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] aria-invalid:border-[color:var(--co-error)]"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={end}

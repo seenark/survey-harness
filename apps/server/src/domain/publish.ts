@@ -24,7 +24,7 @@ export type RequestPublishResult =
   | { ok: true; pendingId: string; blockers: Blocker[]; publishable: boolean }
   | { ok: false; kind: "not_found" };
 
-/** Records that the AI asked to publish. Never publishes; the admin confirms on the preview page. */
+/** Records that the AI asked to publish. Never publishes; the admin confirms on the Form's page. */
 export async function requestPublish(
   db: Database,
   input: { workspaceId: string; formId: string; actor: Actor },

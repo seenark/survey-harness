@@ -145,8 +145,43 @@ export function constraintErrors(
   return errors;
 }
 
+/** How deep questions (and, separately, groups and rows) may nest. */
+const MAX_NESTING = 50;
+
+/**
+ * Refuses a raw document, Section or item nested deeper than `MAX_NESTING`. It does not recurse, so it
+ * can guard the recursive schemas against a document that would overflow them.
+ */
+export function nestingError(root: unknown): FormError | undefined {
+  const stack: { node: unknown; level: number; containers: number }[] = [
+    { node: root, level: 1, containers: 0 },
+  ];
+  const push = (list: unknown, level: number, containers: number) => {
+    if (Array.isArray(list)) for (const node of list) stack.push({ node, level, containers });
+  };
+  while (stack.length > 0) {
+    const { node, level, containers } = stack.pop()!;
+    if (typeof node !== "object" || node === null) continue;
+    if (level > MAX_NESTING || containers > MAX_NESTING) {
+      return {
+        path: "sections",
+        message: `Questions or items are nested more than ${MAX_NESTING} levels deep. Flatten the structure`,
+      };
+    }
+    const { sections, items, columns, children } = node as Record<string, unknown>;
+    push(sections, level, containers);
+    push(items, level, containers + 1);
+    // A row's columns are lists of items; a matrix's columns are plain objects with nothing inside.
+    if (Array.isArray(columns)) push(columns.flat(), level, containers + 1);
+    push(children, level + 1, containers);
+  }
+  return undefined;
+}
+
 /** Checks a document against the schema, then for duplicate ids and cross-field limits. Messages are written for an AI client. */
 export function parseForm(json: unknown): ParseResult {
+  const nested = nestingError(json);
+  if (nested) return { ok: false, errors: [nested] };
   const r = Form.safeParse(json);
   if (!r.success) return { ok: false, errors: zodIssues(r.error) };
   const errors = [...duplicateIdErrors(r.data.sections), ...constraintErrors(r.data.sections)];

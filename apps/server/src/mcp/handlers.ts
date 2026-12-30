@@ -189,6 +189,7 @@ export const handlers: Handlers = {
   },
 
   async create_form({ title }, c) {
+    if (title.trim() === "") return fail("The title is empty.", "Pass a title with visible text.");
     const form = await createForm(c.db, { workspaceId: c.p.workspaceId, title });
     return text({ formId: form.id, url: designUrl(c, form.id) });
   },
@@ -479,8 +480,20 @@ export const handlers: Handlers = {
   },
 };
 
-export const runTool = (name: string, args: unknown, c: HandlerContext): Promise<CallToolResult> =>
-  (handlers[name as ToolName] as (args: unknown, c: HandlerContext) => Promise<CallToolResult>)(
-    args,
-    c,
-  );
+export async function runTool(
+  name: string,
+  args: unknown,
+  c: HandlerContext,
+): Promise<CallToolResult> {
+  const handler = handlers[name as ToolName] as (
+    args: unknown,
+    c: HandlerContext,
+  ) => Promise<CallToolResult>;
+  try {
+    return await handler(args, c);
+  } catch (error) {
+    // The SDK would send a thrown message to the client, database text included.
+    console.error(`MCP tool ${name} failed`, error);
+    return fail("internal_error", "Try again. If it keeps failing, tell the user.");
+  }
+}

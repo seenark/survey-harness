@@ -1,6 +1,12 @@
 import { Elysia } from "elysia";
 
-import { getResponseDetail, getResponsesTable, toCsv, toXlsx } from "../domain/responses-table";
+import {
+  getResponseDetail,
+  getResponsesTable,
+  parseCursor,
+  toCsv,
+  toXlsx,
+} from "../domain/responses-table";
 import type { Storage } from "../storage";
 import type { RouteDeps } from "./publish";
 
@@ -26,10 +32,12 @@ export const responsesRoutes = ({
     .get("/api/forms/:id/responses", async ({ request, params, query, status }) => {
       const current = await sessionWorkspace(request);
       if (!current) return status(401, { error: "Unauthorized" });
+      const after = query.cursor === undefined ? undefined : parseCursor(query.cursor);
+      if (after === null) return status(400, { error: "Invalid cursor" });
       const table = await getResponsesTable(db, {
         workspaceId: current.workspace.id,
         formId: params.id,
-        offset: intParam(query.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+        after,
         limit: intParam(query.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
       });
       if (!table) return status(404, { error: "Form not found" });

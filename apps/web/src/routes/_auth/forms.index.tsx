@@ -128,7 +128,7 @@ function FormsPage() {
                 <span className="truncate font-medium">{form.title}</span>
                 <span className="text-sm">
                   <FormState form={form} />
-                  <span className="text-muted-foreground"> · {form.responseCount} คำตอบ</span>
+                  <span className="text-muted-foreground"> · {form.responseCount} รายการ</span>
                 </span>
                 {form.latestActivity ? (
                   <span className="truncate text-sm text-muted-foreground">

@@ -1,4 +1,4 @@
-import { defaultTheme, type Form } from "@coforms/engine";
+import { defaultTheme, IMAGE_MAX_BYTES, IMAGE_TYPES, type Form } from "@coforms/engine";
 import { Button } from "@coforms/ui/components/button";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
@@ -6,13 +6,13 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
 import { RichText } from "@/components/rich-text";
-import { ImageLibrary, IMAGE_TYPES, imageFileUrl } from "@/components/settings/images";
+import { ImageLibrary } from "@/components/settings/images";
+import { formImageUrl } from "@/components/form-renderer/images";
 import { themeStyle } from "@/components/form-renderer/theme";
-import { usePreview } from "@/lib/preview";
+import { useFormLive } from "@/lib/form-live";
 
 export const Route = createFileRoute("/_auth/forms/$id/settings")({ component: SettingsPage });
 
-const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 const ROUNDNESS = {
   none: "เหลี่ยม",
   small: "มนเล็กน้อย",
@@ -47,14 +47,14 @@ function Screen({ screen }: { screen: { title: string; body?: string } | undefin
 }
 
 function Logo({ formId, document }: { formId: string; document: Form }) {
-  const { refresh } = usePreview();
+  const { refresh } = useFormLive();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   async function upload(file: File) {
     setError(null);
-    if (file.size > LOGO_MAX_BYTES) {
+    if (file.size > IMAGE_MAX_BYTES) {
       setError("โลโก้ต้องมีขนาดไม่เกิน 5 MB");
       return;
     }
@@ -85,9 +85,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
       <div className="flex flex-wrap items-center gap-3">
         {document.logo ? (
           <img
-            src={imageFileUrl(
-              document.images?.find((i) => i.id === document.logo!.image)?.fileId ?? "",
-            )}
+            src={formImageUrl(document, document.logo.image)}
             alt="โลโก้ปัจจุบัน"
             className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
           />
@@ -100,7 +98,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
         <input
           ref={input}
           type="file"
-          accept={IMAGE_TYPES}
+          accept={IMAGE_TYPES.join(",")}
           className="sr-only"
           aria-label="อัปโหลดโลโก้"
           onChange={(event) => {
@@ -124,7 +122,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
 }
 
 function SettingsPage() {
-  const { form, publication } = usePreview();
+  const { form, publication } = useFormLive();
   const document = form.document;
   const theme = { ...defaultTheme, ...document.theme };
   const swatches = [

@@ -1,6 +1,12 @@
 import { z } from "zod";
-import { compileCondition, conditionReferences } from "./conditions";
-import { constraintErrors, duplicateIdErrors, zodIssues, type FormError } from "./parse-form";
+import { compileCondition, compileRule } from "./conditions";
+import {
+  constraintErrors,
+  duplicateIdErrors,
+  nestingError,
+  zodIssues,
+  type FormError,
+} from "./parse-form";
 import { renameIdentifier, renameOptionLiteral } from "./rewrite";
 import {
   Cover,
@@ -63,9 +69,9 @@ export const DeleteItemOperation = z.strictObject({
   /** A section or item id; its contents go with it. */
   id: z.string(),
   /**
-   * Without `force`, deleting is refused while other Conditions read a question being deleted.
-   * With `force`, those Conditions are removed (what they guarded becomes always visible,
-   * or no longer conditionally required, or the option always visible).
+   * Without `force`, deleting is refused while other Conditions or Validation rules read a question being
+   * deleted. With `force`, those Conditions are removed (what they guarded becomes always visible,
+   * or no longer conditionally required, or the option always visible), and so are those rules.
    */
   force: z.boolean().optional(),
 });
@@ -166,6 +172,17 @@ export function applyOperation(
   op: Operation,
   ctx: OperationContext = {},
 ): OperationResult {
+  const result = dispatch(form, op, ctx);
+  if (!result.ok || !["add_item", "update_item", "set_form"].includes(op.type)) return result;
+  // Only what this edit sets is refused: a stored Form that already has such a text stays editable.
+  const before = refusedTexts(form);
+  for (const [key, error] of refusedTexts(result.form)) {
+    if (!before.has(key)) return { ok: false, error };
+  }
+  return result;
+}
+
+function dispatch(form: Form, op: Operation, ctx: OperationContext): OperationResult {
   switch (op.type) {
     case "add_item":
       return addItem(form, op);
@@ -186,6 +203,50 @@ export function applyOperation(
     case "set_form":
       return setForm(form, op);
   }
+}
+
+const RESERVED = "__proto__";
+
+/** Every blank title or label and every reserved value in `form`, keyed by where it is and what it says. */
+function refusedTexts(form: Form): Map<string, OperationError> {
+  const found = new Map<string, OperationError>();
+  const text = (target: string, value: string | undefined) => {
+    if (value === undefined || value.trim() !== "") return;
+    found.set(`${target}\0${value}`, {
+      message: `The ${target} is empty`,
+      suggested_fix: "Give it a text that is not only spaces.",
+    });
+  };
+  text("title of the Form", form.title);
+  text("title of the welcome card", form.welcome?.title);
+  text("title of the ending card", form.ending?.title);
+  for (const s of form.sections) text(`title of ${s.id}`, s.title);
+  walkItems(form, (item) => {
+    if ("title" in item) text(`title of ${item.id}`, item.title);
+    if (item.type === "consent") text(`label of ${item.id}`, item.label);
+    const lists =
+      item.type === "matrix"
+        ? ([
+            ["matrix row", item.rows],
+            ["matrix column", item.columns],
+          ] as const)
+        : "options" in item
+          ? ([["option", item.options]] as const)
+          : [];
+    for (const [kind, entries] of lists) {
+      for (const { value, label } of entries) {
+        const target = `${kind} "${value}" of ${item.id}`;
+        text(`label of ${target}`, label);
+        if (value === RESERVED) {
+          found.set(target, {
+            message: `The ${target} uses the reserved value "${RESERVED}"`,
+            suggested_fix: "Use lowercase snake_case such as ev_tesla.",
+          });
+        }
+      }
+    }
+  });
+  return found;
 }
 
 /** Applies `ops` in order as one unit: if any fails, nothing is applied and the failing index is returned. */
@@ -283,65 +344,74 @@ function subtreeIds(item: Item | Section): Set<string> {
   return ids;
 }
 
-const structureProblems = (form: Form): FormError[] => [
-  ...duplicateIdErrors(form.sections),
-  ...constraintErrors(form.sections),
-];
+const structureProblems = (form: Form): FormError[] => {
+  const nested = nestingError(form);
+  if (nested) return [nested];
+  return [...duplicateIdErrors(form.sections), ...constraintErrors(form.sections)];
+};
 
 const describeProblems = (problems: FormError[]) =>
   problems.map((e) => `${e.path}: ${e.message}`).join("; ");
 
-/** Where a Condition lives, for messages: `q_x.show_if`, `q_x.required_if`, `q_x.options[v].show_if`. */
-type ConditionSlot = {
-  /** The section, item or question owning it. */
-  ownerId: string;
-  optionValue?: string;
-  field: "show_if" | "required_if";
-  source: string;
+/** Where a Condition or Validation rule lives, for messages: `q_x.show_if`, `q_x.validations[0].rule`. */
+type ExpressionSlot = {
   describe: string;
-  set: (condition: string | undefined) => void;
+  source: string;
+  isRule: boolean;
+  /** `undefined` removes the Condition or the whole rule. */
+  set: (source: string | undefined) => void;
 };
 
-function conditionSlots(form: Form, skip?: ReadonlySet<string>): ConditionSlot[] {
-  const slots: ConditionSlot[] = [];
-  const add = (
-    owner: { id: string },
-    field: "show_if" | "required_if",
-    source: string | undefined,
-    set: ConditionSlot["set"],
-  ) => {
-    if (source !== undefined) {
-      slots.push({ ownerId: owner.id, field, source, describe: `${owner.id}.${field}`, set });
-    }
+/** Every Condition and Validation rule of the Form, outside the sections and items in `skip`. */
+function expressionSlots(form: Form, skip?: ReadonlySet<string>): ExpressionSlot[] {
+  const slots: ExpressionSlot[] = [];
+  const add = (describe: string, source: string | undefined, set: ExpressionSlot["set"]) => {
+    if (source !== undefined) slots.push({ describe, source, isRule: false, set });
   };
   for (const s of form.sections) {
     if (skip?.has(s.id)) continue;
-    add(s, "show_if", s.show_if, (c) => (c === undefined ? delete s.show_if : (s.show_if = c)));
+    add(`${s.id}.show_if`, s.show_if, (c) =>
+      c === undefined ? delete s.show_if : (s.show_if = c),
+    );
   }
   walkItems(form, (item) => {
     if (skip?.has(item.id)) return;
-    add(item, "show_if", item.show_if, (c) =>
+    add(`${item.id}.show_if`, item.show_if, (c) =>
       c === undefined ? delete item.show_if : (item.show_if = c),
     );
     if (!isQuestion(item)) return;
-    add(item, "required_if", item.required_if, (c) =>
+    add(`${item.id}.required_if`, item.required_if, (c) =>
       c === undefined ? delete item.required_if : (item.required_if = c),
     );
     if ("options" in item) {
       for (const o of item.options) {
-        if (o.show_if === undefined) continue;
-        slots.push({
-          ownerId: item.id,
-          optionValue: o.value,
-          field: "show_if",
-          source: o.show_if,
-          describe: `${item.id}.options[${o.value}].show_if`,
-          set: (c) => (c === undefined ? delete o.show_if : (o.show_if = c)),
-        });
+        add(`${item.id}.options[${o.value}].show_if`, o.show_if, (c) =>
+          c === undefined ? delete o.show_if : (o.show_if = c),
+        );
       }
     }
+    item.validations?.forEach((v, i) => {
+      slots.push({
+        describe: `${item.id}.validations[${i}].rule`,
+        source: v.rule,
+        isRule: true,
+        set: (c) => {
+          if (c !== undefined) {
+            v.rule = c;
+            return;
+          }
+          item.validations = item.validations?.filter((x) => x !== v);
+          if (item.validations?.length === 0) delete item.validations;
+        },
+      });
+    });
   });
   return slots;
+}
+
+function readsOf({ source, isRule }: ExpressionSlot): readonly string[] {
+  const r = isRule ? compileRule(source) : compileCondition(source);
+  return r.ok ? r.condition.references : [];
 }
 
 /** Why `item` may not sit under a parent of kind `parent`, or undefined when it may. */
@@ -424,6 +494,9 @@ function insertAt(
 
 function addItem(form: Form, op: z.infer<typeof AddItemOperation>): OperationResult {
   const isSection = !("type" in op.item);
+  // Before the recursive schema, which a very deep item would overflow.
+  const nested = nestingError(op.item);
+  if (nested) return fail(`Invalid item: ${nested.message}`, "Add a shallower item.");
   const parsed = isSection ? Section.safeParse(op.item) : Item.safeParse(op.item);
   if (!parsed.success) {
     const issues = zodIssues(parsed.error).map((e) => `${e.path || "item"}: ${e.message}`);
@@ -477,7 +550,7 @@ function updateItem(form: Form, op: z.infer<typeof UpdateItemOperation>): Operat
       return fail(
         `The patch may not contain "${key}"`,
         key === "id"
-          ? "Use rename_id to change an id (it also rewrites Conditions that read it)."
+          ? "Use rename_id to change an id (it also rewrites Conditions and Validation rules that read it)."
           : "Use add_item, move_item and delete_item to change nesting.",
       );
     }
@@ -609,15 +682,22 @@ function deleteItem(form: Form, op: z.infer<typeof DeleteItemOperation>): Operat
   walkQuestions(next, (q) => {
     if (doomed.has(q.id)) doomedQuestions.add(q.id);
   });
-  const readers = conditionSlots(next, doomed).filter((s) =>
-    conditionReferences(s.source).some((id) => doomedQuestions.has(id)),
+  const readers = expressionSlots(next, doomed).filter((s) =>
+    readsOf(s).some((id) => doomedQuestions.has(id)),
   );
 
   if (readers.length > 0 && !op.force) {
     const list = readers.map((s) => `${s.describe} ("${s.source}")`).join(", ");
+    const rules = readers.filter((s) => s.isRule).length;
+    const [what, how] =
+      rules === 0
+        ? ["Conditions", "set_condition"]
+        : rules === readers.length
+          ? ["Validation rules", "set_validations"]
+          : ["Conditions and Validation rules", "set_condition and set_validations"];
     return fail(
-      `Cannot delete "${op.id}"${doomedQuestions.size > 1 || !doomedQuestions.has(op.id) ? " (or the questions inside it)" : ""}: still read by Conditions: ${list}`,
-      `Remove or rewrite those Conditions with set_condition first, or call delete_item with force: true to clear them.`,
+      `Cannot delete "${op.id}"${doomedQuestions.size > 1 || !doomedQuestions.has(op.id) ? " (or the questions inside it)" : ""}: still read by ${what}: ${list}`,
+      `Remove or rewrite those ${what} with ${how} first, or call delete_item with force: true to clear them.`,
     );
   }
   const notes = readers.map((s) => {
@@ -665,7 +745,7 @@ function renameId(
   const section = next.sections.find((s) => s.id === op.from);
   if (section) section.id = op.to;
   else locate(next, op.from)!.item.id = op.to;
-  for (const slot of conditionSlots(next)) {
+  for (const slot of expressionSlots(next)) {
     const rewritten = renameIdentifier(slot.source, op.from, op.to);
     if (rewritten !== slot.source) slot.set(rewritten);
   }
@@ -695,9 +775,9 @@ function renameOptionValue(
     );
   }
   const valid = optionValue.safeParse(op.to);
-  if (!valid.success) {
+  if (!valid.success || op.to === RESERVED) {
     return fail(
-      `Invalid new option value "${op.to}": ${valid.error.issues[0]?.message ?? "bad format"}`,
+      `Invalid new option value "${op.to}": ${valid.error?.issues[0]?.message ?? "this name is reserved"}`,
       "Use lowercase snake_case such as ev_tesla.",
     );
   }
@@ -720,7 +800,7 @@ function renameOptionValue(
   if ("options" in nq) {
     for (const o of nq.options) if (o.value === op.from) o.value = op.to;
   }
-  for (const slot of conditionSlots(next)) {
+  for (const slot of expressionSlots(next)) {
     const rewritten = renameOptionLiteral(slot.source, questionId, op.from, op.to);
     if (rewritten !== slot.source) slot.set(rewritten);
   }

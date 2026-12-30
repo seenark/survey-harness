@@ -119,7 +119,7 @@ export function changedQuestionIds(prev: Form, next: Form): Set<string> {
 const HIGHLIGHT_MS = 4000;
 const REFRESH_DEBOUNCE_MS = 80;
 
-export type PreviewData = {
+export type FormLiveData = {
   form: FormDetail;
   status: DraftStatus | null;
   publication: Publication | null;
@@ -133,10 +133,10 @@ export type PreviewData = {
 };
 
 /**
- * Live data for the preview page: loads everything, then refetches on every server event.
+ * Live data for a Form's pages: loads everything, then refetches on every server event.
  * EventSource reconnects by itself; each (re)connect triggers a refetch to catch up.
  */
-export function usePreviewData(initial: FormDetail): PreviewData {
+export function useFormLiveData(initial: FormDetail): FormLiveData {
   const formId = initial.id;
   const [form, setForm] = useState(initial);
   const [status, setStatus] = useState<DraftStatus | null>(null);
@@ -216,12 +216,12 @@ export function usePreviewData(initial: FormDetail): PreviewData {
   };
 }
 
-/** The layout calls usePreviewData once and shares it with the sub-pages through this context. */
-export type PreviewContextValue = PreviewData & { openReadiness: () => void };
-export const PreviewContext = createContext<PreviewContextValue | null>(null);
+/** The layout calls useFormLiveData once and shares it with the sub-pages through this context. */
+export type FormLiveContextValue = FormLiveData & { openReadiness: () => void };
+export const FormLiveContext = createContext<FormLiveContextValue | null>(null);
 
-export function usePreview(): PreviewContextValue {
-  const data = useContext(PreviewContext);
-  if (!data) throw new Error("usePreview must be used inside the Form layout");
+export function useFormLive(): FormLiveContextValue {
+  const data = useContext(FormLiveContext);
+  if (!data) throw new Error("useFormLive must be used inside the Form layout");
   return data;
 }

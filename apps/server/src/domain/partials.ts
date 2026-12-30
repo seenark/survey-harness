@@ -19,7 +19,7 @@ type AnswersInput = Parameters<Database["response"]["create"]>[0]["data"]["answe
 export const PARTIAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Serialized answers beyond this are refused on save and submit. */
-export const MAX_ANSWERS_BYTES = 256 * 1024;
+export const MAX_ANSWERS_BYTES = 1024 * 1024;
 const answersTooLarge = (answers: unknown) =>
   Buffer.byteLength(JSON.stringify(answers)) > MAX_ANSWERS_BYTES;
 

@@ -5,6 +5,9 @@ export const NO_WORKSPACE_CODE = "no_workspace";
 export const NO_WORKSPACE_MESSAGE = "บัญชีนี้ยังสร้างฟอร์มไม่ได้ ตอนนี้เปิดให้เฉพาะผู้ที่ได้รับเชิญ";
 export const NO_WORKSPACE_MCP_MESSAGE = "บัญชีนี้ยังเชื่อม AI เพื่อสร้างฟอร์มไม่ได้";
 
+/** A title or label was saved with nothing but spaces in it, which the server refuses. */
+export const BLANK_TEXT_MESSAGE = "ใส่ข้อความก่อนบันทึก ช่องนี้เว้นว่างไม่ได้";
+
 type Params = Record<string, unknown>;
 const s = (v: unknown) => String(v ?? "");
 const list = (v: unknown) => (Array.isArray(v) ? v.map(s).join(", ") : s(v));

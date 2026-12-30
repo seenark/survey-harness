@@ -33,7 +33,8 @@ export type CleanSubmission =
  * Validates a respondent's raw answers against the Form and returns the answers to store.
  *
  * - Answers to unknown questions, or to questions hidden (directly or by a hidden section, group or row), are dropped.
- * - Choice values must belong to the question's visible options; a value from a hidden option is an error.
+ * - Choice values must be options of the question. A selected option hidden by its own `show_if`
+ *   counts as not selected: it is not counted, not stored, and does not satisfy `required`.
  * - A required question must be answered (a required consent must be accepted, a required matrix needs every row).
  * - Empty answers to optional questions are dropped.
  * - A visible answer that fails a Validation rule is an error carrying the rule's message.
@@ -48,7 +49,7 @@ export function cleanSubmission(
   const clean: Record<string, AnswerValue> = {};
 
   const { failedRules } = simulateWithHooks(form, answers as Answers, {
-    resolveAnswer(q, raw, { visibleOptions, required }) {
+    resolveAnswer(q, raw, { required }) {
       const fail = (
         message: string,
         code: AnswerErrorCode = "invalid",
@@ -74,18 +75,9 @@ export function cleanSubmission(
       }
       if (q.type === "matrix" && required) {
         const given = value as Readonly<Record<string, string>>;
-        const missing = q.rows.filter((r) => given[r.value] === undefined).map((r) => r.value);
+        const missing = q.rows.filter((r) => !Object.hasOwn(given, r.value)).map((r) => r.value);
         if (missing.length > 0)
           return fail(`Answer every row; missing: ${missing.join(", ")}`, "matrix_incomplete");
-      }
-      if (visibleOptions !== undefined) {
-        const chosen = typeof value === "string" ? [value] : (value as readonly string[]);
-        const hidden = chosen.filter((v) => !visibleOptions.includes(v));
-        if (hidden.length > 0) {
-          return fail(
-            `Option(s) ${hidden.map((v) => `"${v}"`).join(", ")} are not available. Available: ${visibleOptions.join(", ")}`,
-          );
-        }
       }
       clean[q.id] = value;
       return value;

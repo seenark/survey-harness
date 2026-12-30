@@ -125,11 +125,11 @@ describe("resume", () => {
     const s = await setupForm(QUESTIONS);
     await s.publishForm();
     const { token } = await s.startPartial();
-    expect((await s.save(token, { q_name: "x".repeat(300 * 1024) })).status).toBe(413);
+    expect((await s.save(token, { q_name: "x".repeat(1100 * 1024) })).status).toBe(413);
     expect((await s.load(token).then((r) => r.json())) as { answers: object }).toMatchObject({
       answers: {},
     });
-    await db.partialResponse.updateMany({ data: { answers: { q_name: "x".repeat(300 * 1024) } } });
+    await db.partialResponse.updateMany({ data: { answers: { q_name: "x".repeat(1100 * 1024) } } });
     expect((await s.submit(token)).status).toBe(413);
     expect(await db.response.count()).toBe(0);
   });
