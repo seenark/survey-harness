@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 
 import { createComment, listComments, resolveComment } from "../domain/comments";
 import { applyTextEdits } from "../domain/text-edit";
+import { isPlainObject } from "../clean-text";
 import { getForm, listForms } from "../domain/forms";
 import { toActivity } from "../domain/activity";
 import {
@@ -177,13 +178,17 @@ export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
       async ({ request, params, body }) => {
         const s = await scoped(request, params.id);
         if ("error" in s) return s.error;
+        const { answers } = body;
+        if (answers !== undefined && !isPlainObject(answers)) {
+          return Response.json({ error: "answers must be an object" }, { status: 422 });
+        }
         const result = await createComment(db, {
           workspaceId: s.workspaceId,
           formId: params.id,
           kind: body.kind ?? "comment",
           body: body.body,
           questionId: body.questionId,
-          answers: body.answers,
+          answers,
         });
         if (!result.ok) {
           return result.kind === "not_found"
@@ -200,7 +205,8 @@ export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
           body: t.String({ minLength: 1, maxLength: 4000 }),
           kind: t.Optional(t.Union([t.Literal("comment"), t.Literal("wrong_path")])),
           questionId: t.Optional(t.String()),
-          answers: t.Optional(t.Record(t.String(), t.Any())),
+          // Elysia would copy a string into an object of its UTF-16 halves before checking a Record.
+          answers: t.Optional(t.Unknown()),
         }),
       },
     )

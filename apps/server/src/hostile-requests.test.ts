@@ -60,6 +60,29 @@ describe("requests that must be refused, not crash", () => {
     expect(res.status).toBe(404);
   });
 
+  test("a note whose answers are not an object", async () => {
+    const s = await setup();
+    const note = (answers: unknown) =>
+      s.req(
+        `/api/forms/${s.form.id}/comments`,
+        {
+          method: "POST",
+          headers: { origin: baseUrl, "content-type": "application/json" },
+          body: JSON.stringify({ body: "c", kind: "wrong_path", answers }),
+        },
+        s.cookie,
+      );
+    for (const answers of ["\u{10000}", "a", ["a"], 1]) {
+      expect((await note(answers)).status).toBe(422);
+    }
+    const kept = await note({ q_name: "a", q_other: { r: "c" } });
+    expect(kept.status).toBe(200);
+    expect(((await kept.json()) as { answers: unknown }).answers).toEqual({
+      q_name: "a",
+      q_other: { r: "c" },
+    });
+  });
+
   test("a Responses cursor in the year 0", async () => {
     const s = await setup();
     const res = await s.req(

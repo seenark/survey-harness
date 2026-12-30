@@ -15,7 +15,7 @@ export function isTooDeep(value: unknown, left = MAX_DEPTH): boolean {
 }
 
 /** Files and buffers are not plain objects, so their contents are never rewritten. */
-function isPlainObject(value: unknown): value is object {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;

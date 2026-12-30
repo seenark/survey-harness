@@ -205,7 +205,7 @@ function TextEditor({
       ) : null}
       {conflict !== null ? (
         <span role="alert" className="block space-y-2">
-          <span className="block">ข้อความนี้ถูกแก้ไประหว่างที่คุณเปิดช่องนี้</span>
+          <span className="block">ข้อความนี้ถูกแก้ระหว่างที่คุณแก้อยู่</span>
           {[
             ["ข้อความล่าสุด", conflict],
             ["ข้อความของคุณ", value],

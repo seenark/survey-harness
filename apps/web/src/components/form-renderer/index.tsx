@@ -668,8 +668,8 @@ export function FormRenderer({
     [onChange, submitting],
   );
 
-  const [held, setHeld] = React.useState(() => initialErrors(answers, errors));
-  const errorState = syncErrors(held, answers, errors);
+  const [held, setHeld] = React.useState(() => initialErrors(viewForm, answers, errors));
+  const errorState = syncErrors(viewForm, held, answers, errors);
   if (errorState !== held) setHeld(errorState);
   const leave = React.useCallback((id: string) => setHeld((s) => leaveQuestion(s, id)), []);
   const shownErrors = React.useMemo(

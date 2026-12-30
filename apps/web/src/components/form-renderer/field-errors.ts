@@ -26,6 +26,7 @@ export function isAnswered(v: Answers[string]): boolean {
 }
 
 export function initialErrors(
+  form: Form,
   answers: Answers,
   errors: Record<string, FieldError> | undefined,
 ): ErrorState {
@@ -37,15 +38,16 @@ export function initialErrors(
     refused: {},
     blocked: false,
   };
-  return syncErrors(none, answers, errors);
+  return syncErrors(form, none, answers, errors);
 }
 
 /**
- * Follows the answers and the server reply. A changed answer drops its refusal, and an emptied one
- * is unchecked until it is left or pressed again. A new reply replaces the refusals.
- * Returns `state` itself when neither changed.
+ * Follows the answers and the server reply. A changed answer drops its refusal. An emptied one that
+ * showed an error now shows that it is required, if it is; any other is unchecked until it is left
+ * or pressed again. A new reply replaces the refusals. Returns `state` itself when neither changed.
  */
 export function syncErrors(
+  form: Form,
   state: ErrorState,
   answers: Answers,
   errors: Record<string, FieldError> | undefined,
@@ -58,7 +60,10 @@ export function syncErrors(
   for (const id of new Set([...checked, ...missing, ...Object.keys(refused)])) {
     if (answers[id] === state.answers[id]) continue;
     delete refused[id];
-    if (!isAnswered(answers[id])) {
+    if (isAnswered(answers[id])) continue;
+    const wasShown = Object.hasOwn(visibleErrors(form, state.answers, state), id);
+    if (wasShown && collectErrors(form, answers)[id]?.code === "required") missing.add(id);
+    else {
       checked.delete(id);
       missing.delete(id);
     }

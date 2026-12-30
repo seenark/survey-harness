@@ -52,10 +52,12 @@ function fuzz<T>(
       const realFetch = imageFetchOptions.fetch;
       imageFetchOptions.fetch = (() =>
         Promise.reject(new Error("no network"))) as unknown as typeof fetch;
+      let last = Promise.resolve();
       try {
         const property = fc.asyncProperty(arb, async (value) => {
           logged = [];
-          await check(value);
+          last = check(value);
+          await last;
         });
         const out = await fc.check(property, {
           seed,
@@ -65,6 +67,8 @@ function fuzz<T>(
             ? { numRuns: Number.POSITIVE_INFINITY, interruptAfterTimeLimit: share }
             : { numRuns: runs }),
         });
+        // The time limit leaves the last run going; its requests must end before the next reset.
+        await last.catch(() => {});
         if (!out.failed) return;
         throw new Error(
           [
