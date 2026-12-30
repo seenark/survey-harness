@@ -98,7 +98,7 @@ export async function forkPartial(token: string): Promise<string> {
 
 export type SubmitOutcome =
   | { ok: true; responseId: string; claimToken: string; claimExpiresAt: string }
-  | { ok: false; errors: Record<string, FieldError>; message?: string };
+  | { ok: false; errors: Record<string, FieldError> };
 
 /** Submits the saved answers of a partial; maps server errors by question id. */
 export async function submitPartial(token: string): Promise<SubmitOutcome> {
@@ -113,7 +113,7 @@ export async function submitPartial(token: string): Promise<SubmitOutcome> {
   }
   if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
-  return { ok: false, errors: {}, message: "Could not submit. Please try again." };
+  return { ok: false, errors: {} };
 }
 
 /** token -> ids of failed uploads whose slot could not be released yet. */

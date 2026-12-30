@@ -113,11 +113,13 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
         const size =
           declared === null ? (await request.clone().arrayBuffer()).byteLength : Number(declared);
         if (size <= (isImage ? MAX_IMAGE_BODY_BYTES : MAX_REQUEST_BODY_BYTES)) return;
+        // Unread, the rest of the body would be taken for the connection's next request. Bun's own
+        // limit bounds what is read here.
+        if (declared !== null) await request.arrayBuffer();
         const { message, ...refusal } = IMAGE_TOO_LARGE;
         return Response.json(
           isImage ? { error: message, ...refusal } : { error: "Request body is too large" },
-          // The unread rest of the body would be taken for the connection's next request.
-          { status: 413, headers: { connection: "close" } },
+          { status: 413 },
         );
       })
       // `parse: "none"`: Better Auth and MCP read the request stream themselves.

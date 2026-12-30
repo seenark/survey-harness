@@ -71,7 +71,7 @@ export function FileField({
   if (readOnly) {
     return value.length === 0 ? (
       <p id={id} className="text-base text-[color:var(--co-muted)]">
-        ไม่มีไฟล์
+        {t.noFiles}
       </p>
     ) : (
       <ul id={id} className="space-y-2">
@@ -103,7 +103,7 @@ export function FileField({
           id={`${id}-na`}
           className="rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] p-4 text-sm text-[color:var(--co-muted)]"
         >
-          ไม่สามารถอัปโหลดไฟล์ได้ที่นี่
+          {t.uploadUnavailable}
         </p>
       </div>
     );
@@ -161,7 +161,7 @@ export function FileField({
       try {
         await removeFile(questionId, fileId);
       } catch {
-        setProblems([`${nameOf(fileId)}: ลบไฟล์ไม่สำเร็จ โปรดลองอีกครั้ง`]);
+        setProblems([`${nameOf(fileId)}: ${t.removeFailed}`]);
         return;
       }
     }
@@ -186,11 +186,9 @@ export function FileField({
         htmlFor={id}
         className={`${btn} cursor-pointer has-[:focus-visible]:ring-2 ${room <= 0 ? "pointer-events-none opacity-50" : ""}`}
       >
-        {uploading > 0 ? "กำลังอัปโหลด…" : "เลือกไฟล์"}
+        {uploading > 0 ? t.uploading : t.chooseFile}
       </label>
-      <p className="text-sm text-[color:var(--co-muted)]">
-        {allowedTypes.join(", ")} · ไฟล์ละไม่เกิน {maxSizeMb} MB · สูงสุด {maxFiles} ไฟล์
-      </p>
+      <p className="text-sm text-[color:var(--co-muted)]">{t.fileLimits(limits)}</p>
       {value.length > 0 ? (
         <ul className="space-y-2">
           {value.map((fileId) => (
@@ -203,9 +201,9 @@ export function FileField({
                 type="button"
                 onClick={() => remove(fileId)}
                 className="min-h-11 shrink-0 px-3 text-sm underline underline-offset-4"
-                aria-label={`ลบ ${nameOf(fileId)}`}
+                aria-label={t.removeNamed(nameOf(fileId))}
               >
-                ลบ
+                {t.remove}
               </button>
             </li>
           ))}

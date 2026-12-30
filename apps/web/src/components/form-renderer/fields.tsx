@@ -60,18 +60,6 @@ const asRecord = (v: Answers[string]): Record<string, string> =>
     ? { ...(v as Record<string, string>) }
     : {};
 
-const STRINGS = {
-  th: { search: "ค้นหา", empty: "ไม่พบตัวเลือก", choose: "เลือก...", today: "วันนี้", clear: "ล้าง" },
-  en: {
-    search: "Search",
-    empty: "No options found",
-    choose: "Choose...",
-    today: "Today",
-    clear: "Clear",
-  },
-} as const;
-const langOf = (form: Form | undefined) => (form?.language === "en" ? "en" : "th");
-
 function optionImage(form: Form | undefined, q: Question, value: string): string | undefined {
   const id = "options" in q ? q.options.find((o) => o.value === value)?.image : undefined;
   return form && id ? formImageUrl(form, id) : undefined;
@@ -164,8 +152,8 @@ function DatetimeField({
   form,
 }: FieldProps<Of<"datetime">>) {
   const mode = q.mode ?? "datetime";
-  const lang = langOf(form);
-  const s = STRINGS[lang];
+  const lang = form?.language === "en" ? "en" : "th";
+  const t = strings(form);
   const text = asString(value);
   const [timeDraft, setTimeDraft] = React.useState("");
   const date = mode === "time" ? "" : text.slice(0, 10);
@@ -192,8 +180,7 @@ function DatetimeField({
       max={q.maxDate}
       calendar={lang === "th" ? "buddhist" : "gregorian"}
       language={lang}
-      todayLabel={s.today}
-      clearLabel={s.clear}
+      labels={{ ...t.datePicker, close: t.close }}
       aria-invalid={invalid}
       aria-describedby={describedBy}
       className={mode === "date" ? pickerClass : `${pickerClass} sm:w-auto sm:min-w-52 sm:flex-1`}
@@ -281,17 +268,8 @@ function MultiChoice({
     const next = q.options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
     onChange(next.length > 0 ? next : undefined);
   };
-  const { minSelections: lo, maxSelections: hi } = q;
-  const hint =
-    lo !== undefined && hi !== undefined
-      ? lo === hi
-        ? `เลือก ${lo} ข้อ`
-        : `เลือก ${lo} ถึง ${hi} ข้อ`
-      : lo !== undefined
-        ? `เลือกอย่างน้อย ${lo} ข้อ`
-        : hi !== undefined
-          ? `เลือกได้สูงสุด ${hi} ข้อ`
-          : null;
+  const hi = q.maxSelections;
+  const hint = strings(form).selectHint(q.minSelections, hi);
   return (
     <div>
       {hint ? <p className="mb-2 text-sm text-[color:var(--co-muted)]">{hint}</p> : null}
@@ -319,7 +297,7 @@ function MultiChoice({
 }
 
 function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form }: FieldProps) {
-  const s = STRINGS[langOf(form)];
+  const t = strings(form);
   const current = asString(value);
   return (
     <div>
@@ -336,9 +314,10 @@ function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form 
             image: src ? { src } : undefined,
           };
         })}
-        placeholder={s.choose}
-        searchPlaceholder={s.search}
-        emptyText={s.empty}
+        placeholder={t.choose}
+        searchPlaceholder={t.search}
+        emptyText={t.noOptions}
+        closeLabel={t.close}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         className={pickerClass}
@@ -375,6 +354,7 @@ function Scale({
   stars?: boolean;
   form?: Form;
 }) {
+  const t = strings(form);
   const items = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   return (
     <div>
@@ -388,7 +368,7 @@ function Scale({
                 name={name}
                 className="peer sr-only"
                 checked={selected}
-                aria-label={stars ? `${n} จาก ${to}` : String(n)}
+                aria-label={stars ? t.scaleStep(n, to) : String(n)}
                 onChange={() => onChange(n)}
               />
               {stars ? (
@@ -445,6 +425,7 @@ function Rating({ q, id, value, onChange, form }: FieldProps<Of<"rating">>) {
 }
 
 function Nps({ q, id, value, onChange, form }: FieldProps) {
+  const t = strings(form);
   return (
     <Scale
       name={id}
@@ -453,7 +434,7 @@ function Nps({ q, id, value, onChange, form }: FieldProps) {
       value={asNumber(value)}
       onChange={onChange}
       required={q.required === true}
-      labels={["ไม่แนะนำเลย", "แนะนำอย่างยิ่ง"]}
+      labels={[t.npsLow, t.npsHigh]}
       form={form}
     />
   );
@@ -534,6 +515,7 @@ function Matrix({ q, id, value, onChange, form }: FieldProps<Of<"matrix">>) {
 }
 
 function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
+  const t = strings(form);
   const chosen = asList(value);
   const known = new Set(options.map((o) => o.value));
   const answered = chosen.some((v) => known.has(v));
@@ -560,7 +542,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
   return (
     <div>
       <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--co-muted)]">
-        ใช้ปุ่มลูกศรเรียงตัวเลือกตามลำดับของคุณ โดยให้ข้อที่ชอบที่สุดอยู่บนสุด
+        {t.rankingHint}
       </p>
       <ol className="space-y-2" aria-describedby={`${id}-hint`}>
         {order.map((v, i) => (
@@ -579,7 +561,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
               className={smallButton}
               disabled={i === 0}
               onClick={() => move(i, -1)}
-              aria-label={`เลื่อน ${labelOf.get(v)} ขึ้น`}
+              aria-label={t.moveUp(labelOf.get(v) ?? v)}
             >
               ↑
             </button>
@@ -588,7 +570,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
               className={smallButton}
               disabled={i === order.length - 1}
               onClick={() => move(i, 1)}
-              aria-label={`เลื่อน ${labelOf.get(v)} ลง`}
+              aria-label={t.moveDown(labelOf.get(v) ?? v)}
             >
               ↓
             </button>
@@ -597,7 +579,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
       </ol>
       {answered ? null : (
         <button type="button" className={`${smallButton} mt-2`} onClick={() => save(order)}>
-          ใช้ลำดับนี้
+          {t.useOrder}
         </button>
       )}
     </div>
@@ -619,7 +601,7 @@ function Consent({ q, id, value, onChange }: FieldProps<Of<"consent">>) {
   );
 }
 
-function Signature({ id, value, onChange, invalid, describedBy }: FieldProps) {
+function Signature({ id, value, onChange, invalid, describedBy, form }: FieldProps) {
   return (
     <SignaturePad
       id={id}
@@ -627,6 +609,7 @@ function Signature({ id, value, onChange, invalid, describedBy }: FieldProps) {
       onChange={onChange}
       invalid={invalid}
       describedBy={describedBy}
+      t={strings(form)}
     />
   );
 }

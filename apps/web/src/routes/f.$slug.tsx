@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { EndingCard, FormRenderer, WelcomeCard, themeStyle } from "@/components/form-renderer";
 import type { FileMeta } from "@/components/form-renderer/file-field";
-import { strings, type FieldError } from "@/components/form-renderer/strings";
+import { strings, type FieldError, type Strings } from "@/components/form-renderer/strings";
 import { authClient } from "@/lib/auth-client";
 import { fetchMe, type Me } from "@/lib/me";
 import {
@@ -47,18 +47,17 @@ export const Route = createFileRoute("/f/$slug")({
   loader: ({ params }) => fetchPublicForm(params.slug),
   errorComponent: ({ error }) => {
     const notFound = error instanceof PublicNotFoundError;
+    // No Form to take a language from: Thai.
+    const t = strings(undefined);
     return (
       <Notice
-        title={notFound ? "ไม่พบฟอร์มนี้" : "โหลดฟอร์มไม่สำเร็จ"}
-        body={
-          notFound
-            ? "ฟอร์มอาจถูกปิดรับคำตอบหรือยกเลิกการเผยแพร่ หรือลิงก์อาจไม่ถูกต้อง โปรดตรวจสอบลิงก์หรือสอบถามผู้ที่ส่งให้คุณ"
-            : "โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง"
-        }
+        t={t}
+        title={notFound ? t.notFoundTitle : t.formLoadFailed}
+        body={notFound ? t.notFoundBody : t.checkConnection}
         action={
           notFound ? null : (
             <button type="button" onClick={() => window.location.reload()} className={quietButton}>
-              โหลดหน้านี้ใหม่
+              {t.reloadPage}
             </button>
           )
         }
@@ -99,18 +98,20 @@ function KeepCopy({
   slug,
   state,
   onDismiss,
+  t,
 }: {
   slug: string;
   state: CopyOffer;
   onDismiss: () => void;
+  t: Strings;
 }) {
   if (state === "dismissed") return null;
   if (state === "kept") {
     return (
       <p role="status" className="mt-8 text-lg">
-        เก็บสำเนาแล้ว ดูได้ที่{" "}
+        {t.copyKept}{" "}
         <a href="/me/responses" className="font-medium underline underline-offset-4">
-          คำตอบของฉัน
+          {t.myResponses}
         </a>
       </p>
     );
@@ -118,9 +119,9 @@ function KeepCopy({
   return (
     <section aria-labelledby="keep-copy" className="mt-10 max-w-prose space-y-3">
       <h2 id="keep-copy" className="text-xl font-medium">
-        เก็บสำเนาคำตอบนี้ไว้ดูภายหลัง
+        {t.keepCopyTitle}
       </h2>
-      <p className="text-base text-[color:var(--co-muted)]">ผู้สร้างฟอร์มจะไม่รู้ว่าคุณคือใคร</p>
+      <p className="text-base text-[color:var(--co-muted)]">{t.keepCopyNote}</p>
       <div className="flex flex-wrap gap-3">
         <button
           type="button"
@@ -132,20 +133,18 @@ function KeepCopy({
           }
           className="inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2"
         >
-          เข้าสู่ระบบด้วย Google
+          {t.signInGoogle}
         </button>
         <button type="button" onClick={onDismiss} className={quietButton}>
-          ไม่เป็นไร
+          {t.noThanks}
         </button>
       </div>
     </section>
   );
 }
 
-function PoweredBy() {
-  return (
-    <p className="pb-8 text-center text-xs text-[color:var(--co-muted)]">ขับเคลื่อนโดย coforms</p>
-  );
+function PoweredBy({ t }: { t: Strings }) {
+  return <p className="pb-8 text-center text-xs text-[color:var(--co-muted)]">{t.poweredBy}</p>;
 }
 
 /** Bottom sheet: backdrop tap, Escape, or dragging the handle down dismisses it. */
@@ -224,9 +223,21 @@ function Sheet({
 }
 
 /** Standalone message page (not found, load failure, expired) in the default branding. */
-function Notice({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
+function Notice({
+  t,
+  lang,
+  title,
+  body,
+  action,
+}: {
+  t: Strings;
+  lang?: string;
+  title: string;
+  body?: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
+    <div lang={lang} className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
         <h1 className="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
         {body ? (
@@ -234,7 +245,7 @@ function Notice({ title, body, action }: { title: string; body?: string; action?
         ) : null}
         {action ? <div className="mt-8">{action}</div> : null}
       </main>
-      <PoweredBy />
+      <PoweredBy t={t} />
     </div>
   );
 }
@@ -275,6 +286,19 @@ function PublicFormPage() {
     shown.current = next.document;
     setLive(next);
   }, []);
+
+  const form = live.document;
+  const t = strings(form);
+  const language = form.language ?? "th";
+  // The route is client-only (`ssr: false`), so the server cannot know the Form's language.
+  useEffect(() => {
+    const root = document.documentElement;
+    const before = root.lang;
+    root.lang = language;
+    return () => {
+      root.lang = before;
+    };
+  }, [language]);
 
   const [onPartial] = useState(() =>
     partialFollower({
@@ -554,11 +578,7 @@ function PublicFormPage() {
       setResumeLink(`${window.location.origin}/f/${slug}?resume=${await ensureToken()}`);
       setCopied(false);
     } catch (error) {
-      setSheetError(
-        error instanceof AnswersTooLargeError
-          ? strings(live.document).answersTooLarge
-          : "บันทึกคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง",
-      );
+      setSheetError(error instanceof AnswersTooLargeError ? t.answersTooLarge : t.linkSaveFailed);
     }
   }
 
@@ -594,17 +614,14 @@ function PublicFormPage() {
         setStage("done");
       } else {
         setErrors(outcome.errors);
-        if (outcome.message) setFailure(outcome.message);
+        // A refusal that names no question would otherwise show nothing.
+        if (Object.keys(outcome.errors).length === 0) setFailure(t.submitFailed);
       }
     } catch (error) {
       if (error instanceof PartialExpiredError || error instanceof PartialNotFoundError) {
         expire(error);
       } else {
-        setFailure(
-          error instanceof AnswersTooLargeError
-            ? strings(live.document).answersTooLarge
-            : "ส่งคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง",
-        );
+        setFailure(error instanceof AnswersTooLargeError ? t.answersTooLarge : t.submitFailed);
       }
     } finally {
       saver.release();
@@ -612,14 +629,13 @@ function PublicFormPage() {
     }
   }
 
-  const form = live.document;
-  const t = strings(form);
-
   if (phase === "opening") return null;
 
   if (phase === "failed") {
     return (
       <Notice
+        t={t}
+        lang={language}
         title={t.loadFailed}
         action={
           <button
@@ -640,6 +656,8 @@ function PublicFormPage() {
   if (phase === "expired" || phase === "missing") {
     return (
       <Notice
+        t={t}
+        lang={language}
         title={phase === "expired" ? t.answersExpired : t.answersGone}
         body={phase === "expired" ? t.expiryRule : undefined}
         action={
@@ -656,7 +674,7 @@ function PublicFormPage() {
   }
 
   return (
-    <div className="flex min-h-svh flex-col" style={themeStyle(form)}>
+    <div lang={language} className="flex min-h-svh flex-col" style={themeStyle(form)}>
       <div className="flex-1">
         {brokenLink && stage !== "done" ? (
           <p
@@ -670,7 +688,12 @@ function PublicFormPage() {
           <WelcomeCard form={form} onStart={() => setStage("form")} />
         ) : stage === "done" ? (
           <EndingCard form={form}>
-            <KeepCopy slug={slug} state={copyOffer} onDismiss={() => setCopyOffer("dismissed")} />
+            <KeepCopy
+              slug={slug}
+              state={copyOffer}
+              onDismiss={() => setCopyOffer("dismissed")}
+              t={t}
+            />
           </EndingCard>
         ) : (
           <>
@@ -701,7 +724,7 @@ function PublicFormPage() {
                   onClick={() => void showResumeLink()}
                   className={quietButton}
                 >
-                  ทำต่อภายหลัง
+                  {t.continueLater}
                 </button>
                 <span
                   role="status"
@@ -721,7 +744,7 @@ function PublicFormPage() {
                 </span>
               </div>
             </div>
-            <Sheet open={sheetOpen} onClose={closeSheet} title="ทำต่อภายหลัง">
+            <Sheet open={sheetOpen} onClose={closeSheet} title={t.continueLater}>
               {sheetError ? (
                 <p role="alert" className="mt-3 text-base text-[color:var(--co-error)]">
                   {sheetError}
@@ -729,18 +752,18 @@ function PublicFormPage() {
               ) : resumeLink ? (
                 <div className="mt-3 space-y-4">
                   <p className="text-base text-[color:var(--co-muted)]">
-                    คำตอบของคุณถูกบันทึกไว้ 30 วัน เปิดลิงก์นี้เพื่อทำต่อจากเดิม {t.linkWarning}
+                    {t.linkNote} {t.linkWarning}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <input
                       readOnly
                       value={resumeLink}
-                      aria-label="ลิงก์สำหรับทำต่อภายหลัง"
+                      aria-label={t.linkLabel}
                       onFocus={(e) => e.currentTarget.select()}
                       className="min-h-12 min-w-0 flex-1 rounded-[var(--co-radius)] border border-[color:var(--co-border)] bg-transparent px-3 text-base"
                     />
                     <button type="button" onClick={() => void copyLink()} className={quietButton}>
-                      {copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์"}
+                      {copied ? t.linkCopied : t.copyLink}
                     </button>
                   </div>
                 </div>
@@ -753,16 +776,14 @@ function PublicFormPage() {
           </>
         )}
       </div>
-      <PoweredBy />
-      <Sheet open={versionPrompt !== null} onClose={closeVersionPrompt} title="ฟอร์มนี้มีเวอร์ชันใหม่">
+      <PoweredBy t={t} />
+      <Sheet open={versionPrompt !== null} onClose={closeVersionPrompt} title={t.newVersion}>
         {versionPrompt === "confirm" ? (
           <div className="mt-3 space-y-5">
-            <p className="text-base text-[color:var(--co-muted)]">
-              คำตอบและไฟล์ที่กรอกไว้จะถูกลบ และกู้คืนไม่ได้
-            </p>
+            <p className="text-base text-[color:var(--co-muted)]">{t.discardWarning}</p>
             {discardError ? (
               <p role="alert" className="text-base text-[color:var(--co-error)]">
-                ลบคำตอบไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง
+                {t.discardFailed}
               </p>
             ) : null}
             <div className="flex flex-col gap-3 sm:flex-row-reverse">
@@ -772,7 +793,7 @@ function PublicFormPage() {
                 onClick={() => void startOver()}
                 className={primaryButton}
               >
-                ลบและเริ่มใหม่
+                {t.deleteAndRestart}
               </button>
               <button
                 type="button"
@@ -780,25 +801,23 @@ function PublicFormPage() {
                 onClick={closeVersionPrompt}
                 className={quietButton}
               >
-                ยกเลิก
+                {t.cancel}
               </button>
             </div>
           </div>
         ) : versionPrompt === "notice" ? (
           <div className="mt-3 space-y-5">
-            <p className="text-base text-[color:var(--co-muted)]">
-              คำตอบที่กรอกไว้เป็นของเวอร์ชันเดิม คุณตอบต่อในเวอร์ชันเดิมได้ หรือเริ่มตอบใหม่ในเวอร์ชันใหม่
-            </p>
+            <p className="text-base text-[color:var(--co-muted)]">{t.newVersionBody}</p>
             <div className="flex flex-col gap-3 sm:flex-row-reverse">
               <button type="button" onClick={closeVersionPrompt} className={primaryButton}>
-                ตอบต่อในเวอร์ชันเดิม
+                {t.stayOnVersion}
               </button>
               <button
                 type="button"
                 onClick={() => setVersionPrompt("confirm")}
                 className={quietButton}
               >
-                เริ่มใหม่ในเวอร์ชันใหม่
+                {t.startOnNewVersion}
               </button>
             </div>
           </div>

@@ -28,28 +28,17 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
-const LABELS = {
-  th: {
-    today: "วันนี้",
-    clear: "ล้าง",
-    prevMonth: "เดือนก่อนหน้า",
-    nextMonth: "เดือนถัดไป",
-    prevYear: "ปีก่อนหน้า",
-    nextYear: "ปีถัดไป",
-    placeholder: "เลือกวันที่",
-    close: "ปิด",
-  },
-  en: {
-    today: "Today",
-    clear: "Clear",
-    prevMonth: "Previous month",
-    nextMonth: "Next month",
-    prevYear: "Previous year",
-    nextYear: "Next year",
-    placeholder: "Select a date",
-    close: "Close",
-  },
-} as const;
+/** Fixed text, supplied by the host in its language. */
+type DatePickerLabels = {
+  today: string;
+  clear: string;
+  prevMonth: string;
+  nextMonth: string;
+  prevYear: string;
+  nextYear: string;
+  placeholder: string;
+  close: string;
+};
 
 type DatePickerProps = {
   /** ISO YYYY-MM-DD */
@@ -60,9 +49,7 @@ type DatePickerProps = {
   max?: string;
   calendar?: CalendarSystem;
   language?: DateLanguage;
-  todayLabel?: string;
-  /** Defaults to a language-appropriate label. */
-  clearLabel?: string;
+  labels: DatePickerLabels;
   /** Show the clear button (default true). */
   clearable?: boolean;
   placeholder?: string;
@@ -86,8 +73,7 @@ function DatePicker({
   max,
   calendar = "gregorian",
   language = "th",
-  todayLabel,
-  clearLabel,
+  labels,
   clearable = true,
   placeholder,
   disabled,
@@ -98,15 +84,14 @@ function DatePicker({
   className,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
-  const t = LABELS[language];
   const text = formatThaiDate(value, calendar, language);
 
   return (
     <PickerSurface
       open={open}
       onOpenChange={setOpen}
-      title={placeholder ?? t.placeholder}
-      closeLabel={t.close}
+      title={placeholder ?? labels.placeholder}
+      closeLabel={labels.close}
       triggerProps={{
         id,
         disabled,
@@ -126,7 +111,7 @@ function DatePicker({
           <span
             className={cn("truncate", !text && "text-[var(--co-muted,var(--muted-foreground))]")}
           >
-            {text || placeholder || t.placeholder}
+            {text || placeholder || labels.placeholder}
           </span>
           <CalendarIcon className="size-4 shrink-0 opacity-60" aria-hidden />
         </>
@@ -139,8 +124,7 @@ function DatePicker({
         max={max}
         calendar={calendar}
         language={language}
-        todayLabel={todayLabel ?? t.today}
-        clearLabel={clearLabel ?? t.clear}
+        labels={labels}
         clearable={clearable}
         onPick={(v) => {
           onChange(v);
@@ -158,8 +142,7 @@ type CalendarProps = {
   max?: string;
   calendar: CalendarSystem;
   language: DateLanguage;
-  todayLabel: string;
-  clearLabel: string;
+  labels: DatePickerLabels;
   clearable: boolean;
   onPick: (value: string | undefined) => void;
   onClose: () => void;
@@ -171,13 +154,11 @@ function Calendar({
   max,
   calendar,
   language,
-  todayLabel,
-  clearLabel,
+  labels,
   clearable,
   onPick,
   onClose,
 }: CalendarProps) {
-  const t = LABELS[language];
   const months = language === "th" ? THAI_MONTHS : EN_MONTHS;
   const weekdays = language === "th" ? THAI_WEEKDAYS_SHORT : EN_WEEKDAYS_SHORT;
   const minD = parseIsoDate(min) ? min : undefined;
@@ -290,12 +271,12 @@ function Calendar({
       <div className="mb-2 flex items-center justify-between gap-1">
         <div className="flex">
           {nav(
-            t.prevYear,
+            labels.prevYear,
             addMonths(focused, -12),
             <ChevronsLeftIcon className="size-4" aria-hidden />,
           )}
           {nav(
-            t.prevMonth,
+            labels.prevMonth,
             addMonths(focused, -1),
             <ChevronLeftIcon className="size-4" aria-hidden />,
           )}
@@ -305,12 +286,12 @@ function Calendar({
         </div>
         <div className="flex">
           {nav(
-            t.nextMonth,
+            labels.nextMonth,
             addMonths(focused, 1),
             <ChevronRightIcon className="size-4" aria-hidden />,
           )}
           {nav(
-            t.nextYear,
+            labels.nextYear,
             addMonths(focused, 12),
             <ChevronsRightIcon className="size-4" aria-hidden />,
           )}
@@ -383,7 +364,7 @@ function Calendar({
           onClick={() => onPick(toIsoDate(today))}
           className="rounded-md px-2 py-1 text-[var(--co-brand,var(--primary))] outline-none hover:bg-[var(--co-brand-soft,var(--muted))] focus-visible:ring-2 focus-visible:ring-[var(--co-brand,var(--ring))] disabled:opacity-30"
         >
-          {todayLabel}
+          {labels.today}
         </button>
         {clearable ? (
           <button
@@ -392,7 +373,7 @@ function Calendar({
             onClick={() => onPick(undefined)}
             className="rounded-md px-2 py-1 text-[var(--co-muted,var(--muted-foreground))] outline-none hover:bg-[var(--co-brand-soft,var(--muted))] focus-visible:ring-2 focus-visible:ring-[var(--co-brand,var(--ring))] disabled:opacity-30"
           >
-            {clearLabel}
+            {labels.clear}
           </button>
         ) : null}
       </div>
