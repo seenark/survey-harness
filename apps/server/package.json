@@ -10,7 +10,8 @@
     "start": "bun run dist/index.mjs",
     "env:generate": "varlock codegen",
     "auth:generate": "varlock run -- bun x auth@latest generate --config src/services.ts --output ../../packages/db/prisma/schema/auth.prisma --yes",
-    "test": "bun test"
+    "test": "bun test",
+    "fuzz": "bun ../../packages/engine/test/fuzz/run.ts ./src/fuzz"
   },
   "dependencies": {
     "@better-auth/core": "1.7.29",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "@coforms/config": "workspace:*",
     "@types/bun": "catalog:",
+    "fast-check": "3.23.2",
     "js-tiktoken": "^1.0.21",
     "tsdown": "^0.23.7",
     "typescript": "catalog:"

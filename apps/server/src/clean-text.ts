@@ -2,6 +2,18 @@
 // surrogate pair as one code point, so only unpaired halves match.
 const BROKEN = /[\0\p{Cs}]/gu;
 
+/**
+ * Deepest JSON a request may hold. Walking, serialising and storing a body all recurse, so an
+ * unbounded one overflows the stack. A Form at its own nesting limit stays well under this.
+ */
+const MAX_DEPTH = 256;
+
+/** True when arrays and objects nest deeper than any request needs. */
+export function isTooDeep(value: unknown, left = MAX_DEPTH): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return left === 0 || Object.values(value).some((v) => isTooDeep(v, left - 1));
+}
+
 /** Files and buffers are not plain objects, so their contents are never rewritten. */
 function isPlainObject(value: unknown): value is object {
   if (value === null || typeof value !== "object") return false;

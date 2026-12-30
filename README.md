@@ -157,7 +157,7 @@ coforms/
 
 ## Fuzzing
 
-Generated Forms, edits and answers check the engine's rules. `bun run test` includes a short run with a fixed seed. Before a deploy, run a longer one:
+Generated Forms, edits and answers check the engine's rules. Generated requests check that the server's HTTP and MCP routes answer no 500 and no internal text; they use only the local test database (a name ending in `_test`) and local storage, and refuse to start against any other. `bun run test` includes a short run with a fixed seed. Before a deploy, run a longer one:
 
 ```bash
 bun run fuzz                          # random seed, 10 minutes

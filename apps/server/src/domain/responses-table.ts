@@ -30,7 +30,8 @@ export function parseCursor(raw: string): ResponseCursor | null {
   const match = /^([\d-]+T[\d:.]+Z)_([\w-]+)$/.exec(raw);
   if (!match) return null;
   const submittedAt = new Date(match[1]!);
-  return Number.isNaN(submittedAt.getTime()) ? null : { submittedAt, id: match[2]! };
+  // Postgres has no year 0; an invalid date gives NaN and fails too.
+  return submittedAt.getUTCFullYear() >= 1 ? { submittedAt, id: match[2]! } : null;
 }
 
 type Labels = {

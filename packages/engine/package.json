@@ -7,7 +7,7 @@
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "bun test",
-    "fuzz": "bun test/fuzz/run.ts"
+    "fuzz": "bun test/fuzz/run.ts ./test/fuzz"
   },
   "dependencies": {
     "@bufbuild/cel": "^0.6.2",

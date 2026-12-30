@@ -12,9 +12,9 @@ import {
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
 import { IMAGE_MAX_BYTES } from "@coforms/engine";
-import { Elysia, NotFoundError, ValidationError } from "elysia";
+import { Elysia, NotFoundError, ParseError, ValidationError } from "elysia";
 
-import { cleanText, hasBrokenText } from "./clean-text";
+import { cleanText, hasBrokenText, isTooDeep } from "./clean-text";
 import { IMAGE_TOO_LARGE } from "./domain/branding";
 import { formRoutes } from "./routes/forms";
 import { brandingRoutes } from "./routes/branding";
@@ -122,6 +122,14 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
           { status: 413 },
         );
       })
+      // Elysia throws on a path that is not valid percent-encoded UTF-8.
+      .onRequest(({ request }) => {
+        try {
+          decodeURIComponent(new URL(request.url).pathname);
+        } catch {
+          return Response.json({ error: "Not found" }, { status: 404 });
+        }
+      })
       // `parse: "none"`: Better Auth and MCP read the request stream themselves.
       .all(
         `${AUTH_BASE_PATH}/*`,
@@ -150,7 +158,7 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
       // Applies to the routes below.
       .onTransform((context) => {
         if (Object.values(context.params ?? {}).some(hasBrokenText)) throw new NotFoundError();
-        if (context.request.headers.get("content-type")?.startsWith("multipart/")) return;
+        if (isTooDeep(context.body)) throw new ParseError();
         context.body = cleanText(context.body);
       })
       // Any signed-in user; `workspace` is null for a Member who may not build Forms.

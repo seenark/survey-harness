@@ -1,4 +1,5 @@
 // `bun run fuzz [--minutes N] [--seed N] [--path P] [bun test options]`
+// Each package's script passes its test directory first and runs from the package.
 const env: Record<string, string | undefined> = {
   ...process.env,
   FUZZ_MINUTES: "10",
@@ -10,7 +11,8 @@ const names: Record<string, string> = {
   "--path": "FUZZ_PATH",
 };
 
-const args = process.argv.slice(2);
+const [dir, ...args] = process.argv.slice(2);
+if (dir === undefined) throw new Error("run.ts needs a test directory");
 const rest: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]!;
@@ -27,8 +29,7 @@ if (!(Number(env.FUZZ_MINUTES) > 0)) throw new Error("--minutes must be a number
 if (!Number.isInteger(Number(env.FUZZ_SEED))) throw new Error("--seed must be a whole number");
 
 console.log(`fuzz: seed ${env.FUZZ_SEED}, ${env.FUZZ_MINUTES} minute(s)`);
-const { exitCode } = Bun.spawnSync([process.execPath, "test", "./test/fuzz", ...rest], {
-  cwd: `${import.meta.dir}/../..`,
+const { exitCode } = Bun.spawnSync([process.execPath, "test", dir, ...rest], {
   env,
   stdio: ["inherit", "inherit", "inherit"],
 });
