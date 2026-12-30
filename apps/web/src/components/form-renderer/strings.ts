@@ -30,6 +30,7 @@ const th = {
   expiryRule: "คำตอบที่บันทึกไว้จะเก็บไว้ 30 วัน โปรดเริ่มกรอกใหม่อีกครั้ง",
   startAgain: "เริ่มใหม่",
   brokenLink: "ลิงก์ทำต่อภายหลังนี้ใช้ไม่ได้แล้ว",
+  linkWarning: "ทุกคนที่มีลิงก์จะเห็นคำตอบและไฟล์ของคุณได้ โปรดเก็บลิงก์ไว้เป็นความลับ",
   answeredLabel: "คำถามที่ตอบแล้ว",
   answeredText: (a: number, t: number) => `ตอบแล้ว ${a} จาก ${t} ข้อ`,
   error: (code: AnswerErrorCode, p: AnswerErrorParams): string =>
@@ -95,6 +96,7 @@ const en: Strings = {
   expiryRule: "Saved answers are kept for 30 days. Please start again.",
   startAgain: "Start again",
   brokenLink: "This continue-later link no longer works",
+  linkWarning: "Anyone with this link can see your answers and files. Keep it private.",
   answeredLabel: "Questions answered",
   answeredText: (a, t) => `${a} of ${t} answered`,
   error: (code, p) =>

@@ -116,7 +116,8 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
         const { message, ...refusal } = IMAGE_TOO_LARGE;
         return Response.json(
           isImage ? { error: message, ...refusal } : { error: "Request body is too large" },
-          { status: 413 },
+          // The unread rest of the body would be taken for the connection's next request.
+          { status: 413, headers: { connection: "close" } },
         );
       })
       // `parse: "none"`: Better Auth and MCP read the request stream themselves.

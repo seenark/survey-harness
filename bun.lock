@@ -126,6 +126,7 @@
         "@coforms/config": "workspace:*",
         "@types/bun": "catalog:",
         "@types/mdast": "^4.0.4",
+        "fast-check": "3.23.2",
         "typescript": "catalog:",
       },
     },

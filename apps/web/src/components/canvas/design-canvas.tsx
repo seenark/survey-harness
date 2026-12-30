@@ -117,22 +117,27 @@ function textOf(form: Form, id: string, field: "title" | "description" | "body" 
   return found ?? "";
 }
 
-/** The welcome and ending cards are not part of the scrolling form; edit their text here. */
-function CardTexts({ form, formId, onSaved }: { form: Form; formId: string; onSaved: () => void }) {
-  const ending = form.language === "en" ? "Thank you" : "ขอบคุณ";
+/** A welcome or ending card is not part of the scrolling form; edit its text here. */
+function CardText({
+  card,
+  form,
+  formId,
+  onSaved,
+}: {
+  card: "welcome" | "ending";
+  form: Form;
+  formId: string;
+  onSaved: () => void;
+}) {
+  const texts = form[card];
+  if (!texts) return null;
+  const label = card === "welcome" ? "หน้าต้อนรับ" : "หน้าจบ";
   const spots = [
-    {
-      field: "welcome.title",
-      text: form.welcome?.title ?? form.title,
-      block: false,
-      name: "หัวข้อหน้าต้อนรับ",
-    },
-    { field: "welcome.body", text: form.welcome?.body ?? "", block: true, name: "ข้อความหน้าต้อนรับ" },
-    { field: "ending.title", text: form.ending?.title ?? ending, block: false, name: "หัวข้อหน้าจบ" },
-    { field: "ending.body", text: form.ending?.body ?? "", block: true, name: "ข้อความหน้าจบ" },
+    { field: `${card}.title`, text: texts.title, block: false, name: `หัวข้อ${label}` },
+    { field: `${card}.body`, text: texts.body ?? "", block: true, name: `ข้อความ${label}` },
   ] as const;
   return (
-    <section aria-label="หน้าต้อนรับและหน้าจบ" className="grid gap-3 sm:grid-cols-2">
+    <section aria-label={label} className="grid gap-3 sm:grid-cols-2">
       {spots.map((s) => (
         <div key={s.field} className="rounded-lg border p-3">
           <p className="mb-1 text-xs text-muted-foreground">{s.name}</p>
@@ -636,6 +641,8 @@ export function DesignCanvas({
 
         <LostTexts form={document} />
 
+        <CardText card="welcome" form={document} formId={formId} onSaved={onCommentsChanged} />
+
         <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
           <FormRenderer
             form={document}
@@ -768,7 +775,7 @@ export function DesignCanvas({
           </p>
         ) : null}
 
-        <CardTexts form={document} formId={formId} onSaved={onCommentsChanged} />
+        <CardText card="ending" form={document} formId={formId} onSaved={onCommentsChanged} />
 
         {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
 
@@ -818,7 +825,7 @@ export function DesignCanvas({
               <ArrowDownIcon className="size-4" />
             )}
             {offscreen.dir === "page"
-              ? `มีการแก้ไขใหม่ในหน้า ${pageNumber(offscreen.id)}`
+              ? `มีการแก้ไขใหม่ในส่วน ${pageNumber(offscreen.id)}`
               : `มีการแก้ไขใหม่ ${offscreen.dir === "up" ? "↑" : "↓"}`}
           </motion.button>
         ) : null}
@@ -827,7 +834,7 @@ export function DesignCanvas({
           open={panel === "save"}
           onOpenChange={(open) => setPanel(open ? "save" : "none")}
           title="บันทึกเป็นกรณีทดสอบ"
-          description="เก็บคำตอบชุดนี้ไว้ตรวจว่าแบบสอบถามยังทำงานถูกหลังแก้ไข"
+          description="เก็บคำตอบชุดนี้ไว้ตรวจว่าฟอร์มยังทำงานถูกหลังแก้ไข"
         >
           <form
             className="space-y-3"

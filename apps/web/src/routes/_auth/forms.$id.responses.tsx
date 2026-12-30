@@ -19,6 +19,7 @@ import {
 } from "@/components/responses/responses-api";
 import { ResponsesTable } from "@/components/responses/responses-table";
 import { EmptyState, ErrorState, InlineError } from "@/components/states";
+import { FORM_WIDTH } from "@/lib/form-width";
 import { NotFoundError } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/responses")({
@@ -60,7 +61,7 @@ function ResponsesPage() {
   const base = `/api/forms/${encodeURIComponent(id)}`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
+    <div className={`${FORM_WIDTH} py-6`}>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">{total} รายการ</p>
         <DropdownMenu>

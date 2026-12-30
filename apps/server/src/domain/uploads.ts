@@ -199,20 +199,19 @@ export async function completeUpload(
   return { ok: true, fileId: file.id, filename: file.filename, size: file.size };
 }
 
-/** Removes a file (pending or attached) from the PartialResponse, including its stored object. */
+/**
+ * Removes a file (pending or attached) from the PartialResponse. Only the row goes: a copy may
+ * share the stored object, which the cleanup job deletes once no row points at it.
+ */
 export async function deleteUpload(
   db: Database,
-  storage: Storage,
   token: string,
   fileId: string,
 ): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" }> {
   const loaded = await loadPartial(db, token);
   if (!loaded.ok) return loaded;
-  const file = await db.uploadedFile.findFirst({
+  const { count } = await db.uploadedFile.deleteMany({
     where: { id: fileId, partialResponseId: loaded.partial.id },
   });
-  if (!file) return { ok: false, kind: "not_found" };
-  await storage.delete(file.storageKey);
-  await db.uploadedFile.deleteMany({ where: { id: file.id } });
-  return { ok: true };
+  return count === 0 ? { ok: false, kind: "not_found" } : { ok: true };
 }

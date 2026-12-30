@@ -30,6 +30,7 @@
     "build": "vp run -r build",
     "check-types": "vp run -r check-types",
     "test": "vp run -r test",
+    "fuzz": "vp run -r fuzz",
     "check": "vp check && vp run -r check-types",
     "lint": "vp lint",
     "format": "vp fmt",

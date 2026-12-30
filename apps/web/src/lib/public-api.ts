@@ -84,8 +84,9 @@ export async function savePartial(
 }
 
 /**
- * Copies the answers of a partial reached through someone else's link into a new partial this
- * browser alone holds. Returns the new token.
+ * Copies the answers, Section and files of a partial reached through a link into a new partial this
+ * browser alone holds, and returns its token. Returns `token` itself when it is the signed-in
+ * Member's own.
  */
 export async function forkPartial(token: string): Promise<string> {
   const res = await fetch(`/api/public/partials/${enc(token)}/fork`, { method: "POST" });

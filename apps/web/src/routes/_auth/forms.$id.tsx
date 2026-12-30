@@ -9,6 +9,7 @@ import { ReadinessLabel } from "@/components/readiness/status-badges";
 import { NotFoundError, fetchForm } from "@/lib/forms";
 import { ErrorState } from "@/components/states";
 import { FormLiveContext, useFormLiveData } from "@/lib/form-live";
+import { FORM_WIDTH } from "@/lib/form-width";
 
 export const Route = createFileRoute("/_auth/forms/$id")({
   loader: ({ params }) => fetchForm(params.id),
@@ -66,7 +67,7 @@ function FormLayout() {
     <FormLiveContext.Provider value={{ ...data, openReadiness: openSheet }}>
       <div className="pb-24 sm:pb-0">
         <header className="bar-translucent sticky top-12 z-30 border-b">
-          <div className="mx-auto max-w-6xl space-y-2 px-4 py-2">
+          <div className={cn(FORM_WIDTH, "space-y-2 py-2")}>
             <div className="flex items-center gap-3">
               <Link
                 to="/forms"

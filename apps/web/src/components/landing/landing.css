@@ -720,6 +720,8 @@ footer.closing > .wrap > * {
   border-radius: 8px;
   background: #fff;
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  color: #111;
+  font-size: 12px;
 }
 .lp-dialog .lp-clients img {
   width: 22px;

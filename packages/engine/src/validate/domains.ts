@@ -168,7 +168,8 @@ export function witnessDomains(model: Model, sources: readonly string[]): Domain
     const free = members.filter((m) => answerKind(m) === "string" && !optionsOf(m));
     if (sampled) {
       for (const m of free) for (const s of orderedSeeds(m)) seeds.add(s);
-      for (const s of [...seeds]) for (const n of neighbours(s)) seeds.add(n);
+      const near = [...seeds].flatMap(neighbours);
+      for (const n of near) seeds.add(n);
     }
     // One value unlike every other per compared question, so they can all differ.
     for (let i = 0, added = 0; added < free.length; i++) {

@@ -71,8 +71,9 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
         ? status(410, { error: "These saved answers have expired" })
         : status(404, { error: "Saved answers not found" });
     })
-    .post("/api/public/partials/:token/fork", async ({ params, status }) => {
-      const result = await forkPartial(db, params.token);
+    .post("/api/public/partials/:token/fork", async ({ request, params, status }) => {
+      const user = await sessionUser(request);
+      const result = await forkPartial(db, params.token, user?.id);
       if (result.ok) return { token: result.token };
       return result.kind === "expired"
         ? status(410, { error: "These saved answers have expired" })
@@ -80,7 +81,7 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
     })
     .post("/api/public/partials/:token/submit", async ({ request, params, status }) => {
       const user = await sessionUser(request);
-      const result = await submitPartial(db, storage, params.token, user?.id);
+      const result = await submitPartial(db, params.token, user?.id);
       if (result.ok) {
         return status(201, {
           responseId: result.responseId,
@@ -132,7 +133,7 @@ export const publicRoutes = ({ db, storage, sessionUser }: PublicRouteDeps) =>
         : status(404, { error: "Upload not found" });
     })
     .delete("/api/public/partials/:token/uploads/:fileId", async ({ params, status }) => {
-      const result = await deleteUpload(db, storage, params.token, params.fileId);
+      const result = await deleteUpload(db, params.token, params.fileId);
       if (result.ok) return { ok: true };
       return result.kind === "expired"
         ? status(410, { error: "These saved answers have expired" })

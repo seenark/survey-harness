@@ -58,10 +58,11 @@ export function cleanSubmission(
         invalid.push({ questionId: q.id, message, code, ...(params ? { params } : {}) });
         return undefined;
       };
-      if (!isAnswered(raw)) {
+      const unanswered = () => {
         if (required) missing.push(q.id);
         return undefined;
-      }
+      };
+      if (!isAnswered(raw)) return unanswered();
 
       const parsed = answerSchema(q).safeParse(raw);
       if (!parsed.success) {
@@ -69,6 +70,8 @@ export function cleanSubmission(
         return fail(parsed.error.issues.map((i) => i.message).join("; "), code, params);
       }
       const value = parsed.data;
+      // Parsing drops a `__proto__` row, which can leave a matrix empty.
+      if (!isAnswered(value)) return unanswered();
 
       if (q.type === "consent" && value === false && required) {
         return fail("This consent is required and must be accepted", "consent_required");

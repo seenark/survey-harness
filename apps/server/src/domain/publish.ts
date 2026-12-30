@@ -1,7 +1,5 @@
 import type { Database } from "@coforms/db";
 
-import type { Storage } from "../storage";
-
 import { publish, publishWorkspace } from "../events";
 import { recordActivity } from "./activity";
 import { draftSummaries, type Actor } from "./forms";
@@ -56,7 +54,6 @@ export type ConfirmPublishResult =
  */
 export async function confirmPublish(
   db: Database,
-  storage: Storage,
   input: { workspaceId: string; formId: string },
 ): Promise<ConfirmPublishResult> {
   const { workspaceId, formId } = input;
@@ -87,8 +84,7 @@ export async function confirmPublish(
     });
     const settled = count > 0;
     if (!(await draftSummaries(tx, [formId])).get(formId)!.draftDiffers) {
-      const storageKeys: string[] = [];
-      return { ok: true, version: latest!.number, created: false, settled, storageKeys } as const;
+      return { ok: true, version: latest!.number, created: false, settled } as const;
     }
     const number = (latest?.number ?? 0) + 1;
     const lastRevision = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
@@ -100,21 +96,14 @@ export async function confirmPublish(
         revisionNumber: lastRevision._max.number ?? 0,
       },
     });
-    const files = await tx.uploadedFile.findMany({
-      where: { testResponse: { formId } },
-      select: { storageKey: true },
-    });
-    await tx.uploadedFile.deleteMany({ where: { testResponse: { formId } } });
+    // Their file rows go with them; the cleanup job deletes the objects.
     await tx.testResponse.deleteMany({ where: { formId } });
     await tx.activityEntry.create({
       data: { formId, kind: "published", params: { version: number } },
     });
-    const storageKeys = files.map((f) => f.storageKey);
-    return { ok: true, version: number, created: true, settled, storageKeys } as const;
+    return { ok: true, version: number, created: true, settled } as const;
   });
   if (!result.ok) return result;
-  // Objects go after the commit; a failed delete leaves nothing referencing them.
-  await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
   if (result.created || result.settled) {
     publish(formId, { type: "publish_changed", status: "confirmed", version: result.version });
   }

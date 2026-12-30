@@ -180,3 +180,82 @@ describe("a token another device replaced", () => {
     await expect(a.queue.flush()).rejects.toBeInstanceOf(PartialNotFoundError);
   });
 });
+
+describe("a continue-later link", () => {
+  /** Partial responses by token; every fork of "theirs" makes the next copy. */
+  function copies(me: Me | null) {
+    const saved = new Map<string, LoadedPartial["answers"]>([["theirs", { age: 1 }]]);
+    let made = 0;
+    const network: PartialNetwork = {
+      fetchMe: async () => me,
+      resumeMemberPartial: async () => (saved.has("mine") ? { token: "mine" } : null),
+      fetchPartial: async (token) => {
+        const answers = saved.get(token);
+        if (!answers) throw new PartialNotFoundError();
+        return partial(answers);
+      },
+      forkPartial: async (token) => {
+        if (token === "mine") return token;
+        const copy = `copy${++made}`;
+        saved.set(copy, { ...saved.get(token) });
+        return copy;
+      },
+    };
+    return { network, saved };
+  }
+
+  /** What the page does with an opening. */
+  async function visit(storage: KeyValueStore, network: PartialNetwork, link: string | null) {
+    const opening = await open(storage, network, link);
+    if (opening.kind === "resumed") rememberPartial(storage, "car", opening.token, opening.me);
+    return opening;
+  }
+
+  test("opened again continues the same copy, and makes a new one once that is gone", async () => {
+    const storage = memory();
+    const { network, saved } = copies(null);
+    await visit(storage, network, "theirs");
+    saved.set("copy1", { age: 2 });
+    expect(await visit(storage, network, "theirs")).toMatchObject({
+      token: "copy1",
+      partial: { answers: { age: 2 } },
+    });
+    saved.delete("copy1");
+    expect(await visit(storage, network, "theirs")).toMatchObject({ token: "copy2" });
+  });
+
+  test("the browser does not store the link's token", async () => {
+    const storage = memory();
+    const written: string[] = [];
+    const spy: KeyValueStore = {
+      ...storage,
+      setItem: (k, v) => {
+        written.push(k, v);
+        storage.setItem(k, v);
+      },
+    };
+    await visit(spy, copies(null).network, "theirs");
+    expect(written.join()).not.toContain("theirs");
+  });
+
+  test("to a Member's own Partial response makes no copy", async () => {
+    const { network, saved } = copies(ada);
+    saved.set("mine", { age: 5 });
+    expect(await visit(memory(), network, "mine")).toMatchObject({
+      kind: "resumed",
+      token: "mine",
+      brokenLink: false,
+    });
+    expect(saved.size).toBe(2);
+  });
+
+  test("a Member with their own answers stays on the copy until it is gone", async () => {
+    const storage = memory();
+    const { network, saved } = copies(ada);
+    saved.set("mine", { age: 5 });
+    await visit(storage, network, "theirs");
+    expect(await visit(storage, network, null)).toMatchObject({ token: "copy1" });
+    saved.delete("copy1");
+    expect(await visit(storage, network, null)).toMatchObject({ token: "mine" });
+  });
+});

@@ -54,7 +54,8 @@ enum UploadedFileStatus {
 
 model UploadedFile {
   id                String             @id @default(cuid())
-  storageKey        String             @unique
+  /// Copies of a Partial response share their stored object, so several rows may carry one key.
+  storageKey        String
   filename          String
   contentType       String
   size              Int
@@ -69,5 +70,6 @@ model UploadedFile {
   createdAt         DateTime           @default(now())
 
   @@index([status, createdAt])
+  @@index([storageKey])
   @@map("uploadedFile")
 }

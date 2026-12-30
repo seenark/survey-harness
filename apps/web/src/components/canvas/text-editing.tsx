@@ -11,6 +11,8 @@ import { patchText, TextEditError, type TextEditInput } from "@/lib/form-live";
 import { BLANK_TEXT_MESSAGE } from "@/lib/messages";
 
 const HINT = "คลิกเพื่อแก้ข้อความ";
+const PENCIL =
+  "size-3.5 opacity-0 group-focus-visible/edit:opacity-60 group-hover/edit:opacity-60 [@media(hover:none)]:opacity-60";
 
 type Target = Omit<TextEditInput, "value" | "from">;
 type LostText = { target: Target; text: string };
@@ -19,6 +21,8 @@ type LostText = { target: Target; text: string };
 let keepLost: (lost: LostText) => void = () => {};
 
 function targetExists(form: Form, { id, field, optionValue }: Target): boolean {
+  if (id === "form" && field.startsWith("welcome.")) return form.welcome !== undefined;
+  if (id === "form" && field.startsWith("ending.")) return form.ending !== undefined;
   if (id === "form") return true;
   let found = field !== "option" && form.sections.some((s) => s.id === id);
   walkItems(form, (item) => {
@@ -306,13 +310,17 @@ export function EditableText({
       }}
     >
       {children}
-      <PencilIcon
-        aria-hidden
-        className={cn(
-          "size-3.5 opacity-0 group-focus-visible/edit:opacity-60 group-hover/edit:opacity-60 [@media(hover:none)]:opacity-60",
-          block ? "absolute top-1 right-1" : "ml-1 inline align-baseline",
-        )}
-      />
+      {block ? (
+        <PencilIcon aria-hidden className={cn(PENCIL, "absolute top-1 right-1")} />
+      ) : (
+        // Takes no width, so a required mark stays beside the title; the pencil sits past the mark.
+        <span className="relative">
+          <PencilIcon
+            aria-hidden
+            className={cn(PENCIL, "absolute top-1/2 left-3.5 -translate-y-1/2")}
+          />
+        </span>
+      )}
     </span>
   );
 }

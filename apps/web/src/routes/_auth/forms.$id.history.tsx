@@ -6,6 +6,7 @@ import { Timeline } from "@/components/history/timeline";
 import { EmptyState, InlineError, SkeletonRows } from "@/components/states";
 import { fetchHistory, type HistoryItem } from "@/lib/history";
 import { useFormLive } from "@/lib/form-live";
+import { FORM_WIDTH } from "@/lib/form-width";
 
 export const Route = createFileRoute("/_auth/forms/$id/history")({ component: HistoryPage });
 
@@ -41,7 +42,7 @@ function HistoryPage() {
   }, [refresh]);
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-6">
+    <main className={`${FORM_WIDTH} py-6 *:max-w-2xl`}>
       {failed ? (
         <InlineError message="โหลดประวัติไม่สำเร็จ" onRetry={() => setAttempt((n) => n + 1)} />
       ) : items === null ? (

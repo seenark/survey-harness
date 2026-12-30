@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import type { Database } from "@coforms/db";
 import {
@@ -11,7 +11,6 @@ import {
 } from "@coforms/engine";
 
 import { publishWorkspace } from "../events";
-import type { Storage } from "../storage";
 import { loadVersionDocument } from "./responses";
 
 type AnswersInput = Parameters<Database["response"]["create"]>[0]["data"]["answers"];
@@ -183,42 +182,85 @@ export async function createPartial(
 }
 
 /**
- * Copies a PartialResponse's answers into a fresh one (new token, same Version, new expiry) so a
- * respondent who arrived through a shared `?resume=` link continues on a token only they hold.
- * Uploaded files stay with the original: sharing their objects would make deleting or submitting
- * either copy remove the other's files. File and uploaded-signature answers are therefore dropped
- * and the respondent uploads them again.
+ * Copies a PartialResponse (answers, current Section, attached files; same Version, new expiry) so a
+ * respondent who arrived through a shared `?resume=` link continues on a token only they hold. A
+ * Member opening their own gets `token` back and nothing is copied. The copied file rows have new
+ * ids, which the copied answers use, and point at the same stored objects. A signed-in Member's copy
+ * is linked to them unless they already have a PartialResponse of this Form: that one stays theirs.
  */
 export async function forkPartial(
   db: Database,
   token: string,
+  memberUserId?: string,
   now: Date = new Date(),
 ): Promise<{ ok: true; token: string } | { ok: false; kind: "not_found" | "expired" }> {
   const loaded = await loadPartial(db, token, now);
   if (!loaded.ok) return loaded;
-  const { partial } = loaded;
-  const fileIds = new Set<string>();
-  walkQuestions(partial.document, (q) => {
-    if (q.type === "file_upload") fileIds.add(q.id);
-    if (q.type === "signature") {
-      const v = partial.answers[q.id];
-      if (typeof v === "string" && !v.startsWith("data:")) fileIds.add(q.id);
-    }
-  });
-  const answers = Object.fromEntries(
-    Object.entries(partial.answers).filter(([id]) => !fileIds.has(id)),
-  );
+  const { id, formId, document, memberUserId: owner } = loaded.partial;
+  if (memberUserId && owner === memberUserId) return { ok: true, token };
   const forked = randomBytes(32).toString("base64url");
-  await db.partialResponse.create({
-    data: {
-      formId: partial.formId,
-      versionId: partial.versionId,
-      tokenHash: hashToken(forked),
-      answers: answers as unknown as AnswersInput,
-      expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
-    },
+  return db.$transaction(async (tx) => {
+    // Holds off every delete of these rows until the copy's rows exist: an object the cleanup job
+    // finds without a row can never gain one.
+    const files = await tx.$queryRaw<
+      {
+        id: string;
+        questionId: string;
+        filename: string;
+        contentType: string;
+        size: number;
+        storageKey: string;
+      }[]
+    >`SELECT "id", "questionId", "filename", "contentType", "size", "storageKey" FROM "uploadedFile"
+      WHERE "partialResponseId" = ${id} AND "status" = 'attached' FOR KEY SHARE`;
+    // Read after the lock: a submit or discard that got there first leaves nothing to copy.
+    const source = await tx.partialResponse.findUnique({ where: { id } });
+    if (!source) return { ok: false, kind: "not_found" } as const;
+
+    const newIds = new Map(files.map((f) => [f.id, randomUUID()]));
+    const answers = { ...((source.answers ?? {}) as Record<string, unknown>) };
+    walkQuestions(document, (q) => {
+      if (!Object.hasOwn(answers, q.id)) return;
+      const value = answers[q.id];
+      if (q.type === "file_upload") {
+        const ids = Array.isArray(value)
+          ? value.flatMap((old) => newIds.get(old as string) ?? [])
+          : [];
+        if (ids.length > 0) answers[q.id] = ids;
+        else delete answers[q.id];
+      } else if (
+        q.type === "signature" &&
+        typeof value === "string" &&
+        !value.startsWith("data:")
+      ) {
+        const copy = newIds.get(value);
+        if (copy) answers[q.id] = copy;
+        else delete answers[q.id];
+      }
+    });
+
+    const linked =
+      memberUserId &&
+      !(await tx.partialResponse.findFirst({
+        where: { memberUserId, formId, expiresAt: { gt: now } },
+        select: { id: true },
+      }));
+    await tx.partialResponse.create({
+      data: {
+        formId,
+        versionId: source.versionId,
+        tokenHash: hashToken(forked),
+        answers: answers as unknown as AnswersInput,
+        currentSectionId: source.currentSectionId,
+        memberUserId: linked ? memberUserId : null,
+        expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
+        uploadedFiles: {
+          create: files.map((f) => ({ ...f, id: newIds.get(f.id)!, status: "attached" as const })),
+        },
+      },
+    });
+    return { ok: true, token: forked } as const;
   });
-  return { ok: true, token: forked };
 }
 
 export type PartialView = {
@@ -267,7 +309,7 @@ export async function getPartial(
 
 /**
  * Discards a PartialResponse on request, whatever Version it is pinned to. Its file rows go with
- * it; stored objects are left for the cleanup job, as after submit.
+ * it; stored objects no other row points at are left for the cleanup job.
  */
 export async function discardPartial(
   db: Database,
@@ -339,11 +381,10 @@ export function submissionErrors(
 /**
  * Validates the saved answers against the pinned Version and stores the cleaned result as a
  * Response. File answers must be files attached to this PartialResponse for that question; those
- * files move to the Response and the rest are deleted with the PartialResponse.
+ * files move to the Response and the other rows are deleted with the PartialResponse.
  */
 export async function submitPartial(
   db: Database,
-  storage: Storage,
   token: string,
   /** The signed-in Member submitting, linked unless the partial already belongs to one. */
   memberUserId?: string,
@@ -359,7 +400,7 @@ export async function submitPartial(
 
   const files = await db.uploadedFile.findMany({
     where: { partialResponseId: partial.id },
-    select: { id: true, questionId: true, status: true, storageKey: true },
+    select: { id: true, questionId: true, status: true },
   });
   const attachedTo = new Map(
     files.filter((f) => f.status === "attached").map((f) => [f.id, f.questionId]),
@@ -414,7 +455,6 @@ export async function submitPartial(
     if (e instanceof LostRace) return { ok: false, kind: "not_found" };
     throw e;
   }
-  await Promise.all(files.filter((f) => !used.has(f.id)).map((f) => storage.delete(f.storageKey)));
   const form = await db.form.findUnique({
     where: { id: partial.formId },
     select: { workspaceId: true },

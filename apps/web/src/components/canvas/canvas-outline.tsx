@@ -188,7 +188,7 @@ function PageList({
                 {p.number}
               </span>
               <span className="line-clamp-2 min-w-0 flex-1 break-words">
-                {p.title || <span className="text-muted-foreground">ไม่มีชื่อหน้า</span>}
+                {p.title || <span className="text-muted-foreground">ไม่มีชื่อส่วน</span>}
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 {p.hidden ? (
@@ -366,9 +366,9 @@ export function OutlinePanel({
             <IssueList issues={formIssues} />
           </section>
           {paged && current ? (
-            <nav aria-label="หน้าของแบบสอบถาม" className="mt-3 border-t pt-3">
+            <nav aria-label="ส่วนของฟอร์ม" className="mt-3 border-t pt-3">
               <h3 className="px-2 pb-1 text-sm font-semibold">
-                หน้า <span className="font-normal text-muted-foreground">{pages.length}</span>
+                ส่วน <span className="font-normal text-muted-foreground">{pages.length}</span>
               </h3>
               <PageList pages={pages} current={current} onSelect={onSelect} />
             </nav>
@@ -424,7 +424,7 @@ export function OutlineBar({
       className={`flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-sm hover:bg-muted ${focusRing}`}
     >
       <span className="shrink-0 tabular-nums">
-        หน้า {page.number}/{pages.length}
+        ส่วน {page.number}/{pages.length}
       </span>
       {page.title ? (
         <>
@@ -443,12 +443,12 @@ export function OutlineBar({
       {paged && page && current ? (
         <nav
           ref={setNav}
-          aria-label="หน้าของแบบสอบถาม"
+          aria-label="ส่วนของฟอร์ม"
           className="flex min-w-0 flex-1 items-center rounded-lg border bg-card"
         >
           <button
             type="button"
-            aria-label="หน้าก่อนหน้า"
+            aria-label="ส่วนก่อนหน้า"
             disabled={at <= 0}
             onClick={() => select(pages[at - 1]!.id)}
             className={arrow}
@@ -461,7 +461,7 @@ export function OutlineBar({
             <Popover open={pagesOpen} onOpenChange={setPagesOpen}>
               <PopoverTrigger render={switcherButton!} />
               <PopoverContent
-                aria-label="หน้าของแบบสอบถาม"
+                aria-label="ส่วนของฟอร์ม"
                 anchor={nav}
                 align="start"
                 className="max-h-[min(60vh,var(--available-height))] w-(--anchor-width) max-w-90 min-w-70 p-2"
@@ -472,7 +472,7 @@ export function OutlineBar({
           )}
           <button
             type="button"
-            aria-label="หน้าถัดไป"
+            aria-label="ส่วนถัดไป"
             disabled={at >= pages.length - 1}
             onClick={() => select(pages[at + 1]!.id)}
             className={arrow}
@@ -504,7 +504,7 @@ export function OutlineBar({
       ) : null}
 
       {phone ? (
-        <Sheet open={pagesOpen} onOpenChange={setPagesOpen} title="หน้า">
+        <Sheet open={pagesOpen} onOpenChange={setPagesOpen} title="ส่วน">
           {current ? (
             <div className="pb-[max(1rem,env(safe-area-inset-bottom))]">
               <PageList pages={pages} current={current} onSelect={select} />

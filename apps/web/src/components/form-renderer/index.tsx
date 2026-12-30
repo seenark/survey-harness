@@ -803,7 +803,7 @@ export function FormRenderer({
               role="status"
               className="-mt-6 mb-8 border-l-2 border-[color:var(--co-border)] py-1 pl-4 text-base text-[color:var(--co-muted)]"
             >
-              หน้านี้ซ่อนอยู่ตามเงื่อนไข ผู้ตอบจะไม่เห็นหน้านี้จนกว่าเงื่อนไขจะเป็นจริง
+              ส่วนนี้ซ่อนอยู่ตามเงื่อนไข ผู้ตอบจะไม่เห็นส่วนนี้จนกว่าเงื่อนไขจะเป็นจริง
             </p>
           ) : null}
           {form.sections.map((section) => {

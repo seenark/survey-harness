@@ -70,13 +70,13 @@ function ClientsPage() {
   return (
     <div className="container mx-auto max-w-3xl space-y-8 px-4 py-8">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">เชื่อมต่อผู้ช่วย AI</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">การเชื่อมต่อ</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           ผู้ช่วย AI ที่คุณอนุญาตให้สร้างฟอร์มแทนคุณ การเพิกถอนสิทธิ์มีผลทันที
         </p>
       </div>
 
-      <ConnectSteps />
+      <ConnectSteps heading={false} />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold tracking-tight">ผู้ช่วยที่เชื่อมต่ออยู่</h2>
