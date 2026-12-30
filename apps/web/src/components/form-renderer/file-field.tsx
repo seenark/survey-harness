@@ -1,5 +1,9 @@
 import * as React from "react";
 
+import { UploadRefusedError } from "@/lib/public-api";
+
+import type { Strings, UploadRefusal } from "./strings";
+
 export type UploadFile = (
   questionId: string,
   file: File,
@@ -22,6 +26,8 @@ type Props = {
   removeFile?: RemoveFile;
   /** Show the attached files as download links; nothing can be added or removed. */
   readOnly?: boolean;
+  /** Fixed text in the Form's language. */
+  t: Strings;
 };
 
 function matchesType(file: File, allowed: string[]): boolean {
@@ -50,6 +56,7 @@ export function FileField({
   files,
   removeFile,
   readOnly,
+  t,
 }: Props) {
   const [names, setNames] = React.useState<Record<string, string>>({});
   const [uploading, setUploading] = React.useState(0);
@@ -64,7 +71,7 @@ export function FileField({
   if (readOnly) {
     return value.length === 0 ? (
       <p id={id} className="text-base text-[color:var(--co-muted)]">
-        ไม่มีไฟล์
+        {t.noFiles}
       </p>
     ) : (
       <ul id={id} className="space-y-2">
@@ -96,13 +103,14 @@ export function FileField({
           id={`${id}-na`}
           className="rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] p-4 text-sm text-[color:var(--co-muted)]"
         >
-          ไม่สามารถอัปโหลดไฟล์ได้ที่นี่
+          {t.uploadUnavailable}
         </p>
       </div>
     );
   }
 
   const room = maxFiles - value.length - uploading;
+  const limits = { allowedTypes, maxSizeMb, maxFiles };
 
   const pick = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
@@ -110,12 +118,15 @@ export function FileField({
     const issues: string[] = [];
     const accepted: File[] = [];
     for (const file of files) {
-      if (!matchesType(file, allowedTypes)) {
-        issues.push(`${file.name}: ไม่รองรับไฟล์ประเภทนี้ ที่รองรับ: ${allowedTypes.join(", ")}`);
-      } else if (file.size > maxSizeMb * 1024 * 1024) {
-        issues.push(`${file.name}: ไฟล์ใหญ่เกิน ${maxSizeMb} MB`);
-      } else if (accepted.length >= room) {
-        issues.push(`${file.name}: อัปโหลดได้สูงสุด ${maxFiles} ไฟล์`);
+      const reason: UploadRefusal | null = !matchesType(file, allowedTypes)
+        ? "type"
+        : file.size > maxSizeMb * 1024 * 1024
+          ? "size"
+          : accepted.length >= room
+            ? "count"
+            : null;
+      if (reason) {
+        issues.push(`${file.name}: ${t.uploadRefused(reason, limits)}`);
       } else {
         accepted.push(file);
       }
@@ -129,9 +140,15 @@ export function FileField({
         try {
           const res = await uploadFile(questionId, file);
           setNames((prev) => ({ ...prev, [res.fileId]: res.filename }));
-          onChange([...latest.current.filter((f) => f !== res.fileId), res.fileId]);
-        } catch {
-          setProblems((prev) => [...prev, `${file.name}: อัปโหลดไม่สำเร็จ โปรดลองอีกครั้ง`]);
+          // Several uploads can finish before the next render.
+          latest.current = [...latest.current.filter((f) => f !== res.fileId), res.fileId];
+          onChange(latest.current);
+        } catch (error) {
+          const why =
+            error instanceof UploadRefusedError
+              ? t.uploadRefused(error.reason, limits)
+              : t.uploadFailed;
+          setProblems((prev) => [...prev, `${file.name}: ${why}`]);
         } finally {
           setUploading((n) => n - 1);
         }
@@ -144,7 +161,7 @@ export function FileField({
       try {
         await removeFile(questionId, fileId);
       } catch {
-        setProblems([`${nameOf(fileId)}: ลบไฟล์ไม่สำเร็จ โปรดลองอีกครั้ง`]);
+        setProblems([`${nameOf(fileId)}: ${t.removeFailed}`]);
         return;
       }
     }
@@ -169,11 +186,9 @@ export function FileField({
         htmlFor={id}
         className={`${btn} cursor-pointer has-[:focus-visible]:ring-2 ${room <= 0 ? "pointer-events-none opacity-50" : ""}`}
       >
-        {uploading > 0 ? "กำลังอัปโหลด…" : "เลือกไฟล์"}
+        {uploading > 0 ? t.uploading : t.chooseFile}
       </label>
-      <p className="text-sm text-[color:var(--co-muted)]">
-        {allowedTypes.join(", ")} · ไฟล์ละไม่เกิน {maxSizeMb} MB · สูงสุด {maxFiles} ไฟล์
-      </p>
+      <p className="text-sm text-[color:var(--co-muted)]">{t.fileLimits(limits)}</p>
       {value.length > 0 ? (
         <ul className="space-y-2">
           {value.map((fileId) => (
@@ -186,9 +201,9 @@ export function FileField({
                 type="button"
                 onClick={() => remove(fileId)}
                 className="min-h-11 shrink-0 px-3 text-sm underline underline-offset-4"
-                aria-label={`ลบ ${nameOf(fileId)}`}
+                aria-label={t.removeNamed(nameOf(fileId))}
               >
-                ลบ
+                {t.remove}
               </button>
             </li>
           ))}

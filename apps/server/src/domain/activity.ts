@@ -66,7 +66,7 @@ export function renderActivity(kind: string, p: Record<string, unknown>): string
   }
 }
 
-/** Stores an entry outside a transaction and tells the live preview. */
+/** Stores an entry outside a transaction and tells the Form's open pages. */
 export async function recordActivity(
   db: Database,
   formId: string,

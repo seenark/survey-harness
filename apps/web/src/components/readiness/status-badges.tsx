@@ -1,7 +1,7 @@
 import { AlertTriangleIcon, CheckCircle2Icon, CircleDashedIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { DraftStatus } from "@/lib/preview";
+import type { DraftStatus } from "@/lib/form-live";
 
 const base =
   "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";

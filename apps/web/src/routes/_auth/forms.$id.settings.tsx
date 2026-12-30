@@ -1,18 +1,20 @@
-import { defaultTheme, type Form } from "@coforms/engine";
+import { defaultTheme, IMAGE_MAX_BYTES, IMAGE_TYPES, type Form } from "@coforms/engine";
 import { Button } from "@coforms/ui/components/button";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { ExternalLinkIcon, ImageIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { CopyField } from "@/components/copy-field";
 import { RichText } from "@/components/rich-text";
-import { ImageLibrary, IMAGE_TYPES, imageFileUrl } from "@/components/settings/images";
+import { ImageLibrary } from "@/components/settings/images";
+import { formImageUrl } from "@/components/form-renderer/images";
 import { themeStyle } from "@/components/form-renderer/theme";
-import { usePreview } from "@/lib/preview";
+import { useFormLive } from "@/lib/form-live";
+import { FORM_WIDTH } from "@/lib/form-width";
+import { uploadLogo } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/settings")({ component: SettingsPage });
 
-const LOGO_MAX_BYTES = 5 * 1024 * 1024;
 const ROUNDNESS = {
   none: "เหลี่ยม",
   small: "มนเล็กน้อย",
@@ -32,45 +34,50 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-function Screen({ screen }: { screen: { title: string; body?: string } | undefined }) {
+function Screen({
+  formId,
+  screen,
+}: {
+  formId: string;
+  screen: { title: string; body?: string } | undefined;
+}) {
   if (!screen) return <p className="text-sm text-muted-foreground">ไม่มี</p>;
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <p className="font-medium">
-        <RichText md={screen.title} mode="inline" />
-      </p>
-      {screen.body ? (
-        <RichText md={screen.body} mode="block" className="mt-1 text-sm text-muted-foreground" />
-      ) : null}
+    <div className="space-y-2">
+      <div className="rounded-lg border bg-card p-4">
+        <p className="font-medium">
+          <RichText md={screen.title} mode="inline" />
+        </p>
+        {screen.body ? (
+          <RichText md={screen.body} mode="block" className="mt-1 text-sm text-muted-foreground" />
+        ) : null}
+      </div>
+      <Link
+        to="/forms/$id/design"
+        params={{ id: formId }}
+        className="inline-block text-sm text-primary underline-offset-4 hover:underline"
+      >
+        แก้ข้อความในหน้าออกแบบ
+      </Link>
     </div>
   );
 }
 
 function Logo({ formId, document }: { formId: string; document: Form }) {
-  const { refresh } = usePreview();
+  const { refresh } = useFormLive();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   async function upload(file: File) {
     setError(null);
-    if (file.size > LOGO_MAX_BYTES) {
+    if (file.size > IMAGE_MAX_BYTES) {
       setError("โลโก้ต้องมีขนาดไม่เกิน 5 MB");
       return;
     }
     setBusy(true);
     try {
-      const body = new FormData();
-      body.set("file", file);
-      const res = await fetch(`/api/forms/${encodeURIComponent(formId)}/logo`, {
-        method: "POST",
-        body,
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        const message = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
-        throw new Error(message ?? `อัปโหลดไม่สำเร็จ (${res.status})`);
-      }
+      await uploadLogo(formId, file);
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "อัปโหลดไม่สำเร็จ");
@@ -85,9 +92,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
       <div className="flex flex-wrap items-center gap-3">
         {document.logo ? (
           <img
-            src={imageFileUrl(
-              document.images?.find((i) => i.id === document.logo!.image)?.fileId ?? "",
-            )}
+            src={formImageUrl(document, document.logo.image)}
             alt="โลโก้ปัจจุบัน"
             className="h-12 w-auto max-w-32 rounded-md border bg-background object-contain p-1"
           />
@@ -100,7 +105,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
         <input
           ref={input}
           type="file"
-          accept={IMAGE_TYPES}
+          accept={IMAGE_TYPES.join(",")}
           className="sr-only"
           aria-label="อัปโหลดโลโก้"
           onChange={(event) => {
@@ -124,7 +129,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
 }
 
 function SettingsPage() {
-  const { form, publication } = usePreview();
+  const { form, publication } = useFormLive();
   const document = form.document;
   const theme = { ...defaultTheme, ...document.theme };
   const swatches = [
@@ -134,7 +139,7 @@ function SettingsPage() {
   ] as const;
 
   return (
-    <main className="mx-auto max-w-3xl space-y-8 px-4 py-6">
+    <main className={`${FORM_WIDTH} space-y-8 py-6 *:max-w-3xl`}>
       <Section id="settings-link" title="ลิงก์สาธารณะ">
         {publication && publication.liveVersion !== null ? (
           <div className="space-y-2">
@@ -200,14 +205,14 @@ function SettingsPage() {
       </Section>
 
       <Section id="settings-welcome" title="หน้าต้อนรับ">
-        <Screen screen={document.welcome} />
+        <Screen formId={form.id} screen={document.welcome} />
       </Section>
 
       <Section id="settings-ending" title="หน้าจบ">
-        <Screen screen={document.ending} />
+        <Screen formId={form.id} screen={document.ending} />
       </Section>
 
-      <p className="text-xs text-muted-foreground">อยากเปลี่ยนธีมหรือข้อความ บอกผู้ช่วย AI ของคุณ</p>
+      <p className="text-xs text-muted-foreground">อยากเปลี่ยนธีม บอกผู้ช่วย AI ของคุณ</p>
     </main>
   );
 }

@@ -1,4 +1,6 @@
-import type { Form } from "@coforms/engine";
+import { IMAGE_MAX_BYTES, type Form } from "@coforms/engine";
+
+import { formatRefusal } from "./messages";
 
 export type FormActivity = {
   id: string;
@@ -47,21 +49,32 @@ export class ImageInUseError extends Error {
   }
 }
 
-async function errorMessage(res: Response, fallback: string) {
-  return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? fallback;
-}
+const refusal = async (res: Response, fallback: string) =>
+  formatRefusal(await res.json().catch(() => null), `${fallback} (${res.status})`);
 
-/** Adds an image to the Form's image library (a Revision by the admin). */
-export async function uploadImage(formId: string, file: File): Promise<void> {
+async function upload(formId: string, to: "images" | "logo", file: File): Promise<void> {
   const body = new FormData();
   body.set("file", file);
-  const res = await fetch(`/api/forms/${encodeURIComponent(formId)}/images`, {
+  const res = await fetch(`/api/forms/${encodeURIComponent(formId)}/${to}`, {
     method: "POST",
     body,
     credentials: "same-origin",
+  }).catch(() => {
+    throw new Error("อัปโหลดไม่สำเร็จ");
   });
-  if (!res.ok) throw new Error(await errorMessage(res, `อัปโหลดไม่สำเร็จ (${res.status})`));
+  if (res.ok) return;
+  // The proxy and the server's own limit answer 413 with no body to read.
+  if (res.status === 413) {
+    const params = { maxMb: IMAGE_MAX_BYTES / (1024 * 1024) };
+    throw new Error(formatRefusal({ code: "image_too_large", params }));
+  }
+  throw new Error(await refusal(res, "อัปโหลดไม่สำเร็จ"));
 }
+
+/** Adds an image to the Form's image library (a Revision by the admin). */
+export const uploadImage = (formId: string, file: File) => upload(formId, "images", file);
+/** Adds the image to the library and points the Form's logo at it. */
+export const uploadLogo = (formId: string, file: File) => upload(formId, "logo", file);
 
 export async function removeImage(formId: string, imageId: string): Promise<void> {
   const res = await fetch(
@@ -72,5 +85,5 @@ export async function removeImage(formId: string, imageId: string): Promise<void
     const { items } = (await res.json()) as { items: string[] };
     throw new ImageInUseError(items);
   }
-  if (!res.ok) throw new Error(await errorMessage(res, `ลบรูปไม่สำเร็จ (${res.status})`));
+  if (!res.ok) throw new Error(await refusal(res, "ลบรูปไม่สำเร็จ"));
 }

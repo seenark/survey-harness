@@ -4,13 +4,14 @@ import { Elysia, t } from "elysia";
 import { submissionErrors } from "../domain/partials";
 import { getDraftStatus } from "../domain/status";
 import { upsertTestCase } from "../domain/test-cases";
-import type { PreviewRouteDeps } from "./preview";
+import type { FormRouteDeps } from "./forms";
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
-const notFound = () => Response.json({ error: "Form not found" }, { status: 404 });
+const notFound = () =>
+  Response.json({ error: "Form not found", code: "form_not_found" }, { status: 404 });
 
-/** Try mode: test responses against the Draft, and "save as test" from the preview page. */
-export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
+/** Try mode: test responses against the Draft, and "save as test" from the canvas. */
+export function tryRoutes({ db, sessionWorkspace }: FormRouteDeps) {
   const scoped = async (request: Request, formId: string) => {
     const current = await sessionWorkspace(request);
     if (!current) return { error: unauthorized() } as const;
@@ -64,20 +65,33 @@ export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       async ({ request, params, body, status }) => {
         const s = await scoped(request, params.id);
         if ("error" in s) return s.error;
-        const parsed = TestCase.safeParse(body);
+        const { replace, ...input } = body;
+        const parsed = TestCase.safeParse(input);
         if (!parsed.success) {
-          return status(400, { error: parsed.error.issues.map((i) => i.message).join("; ") });
+          const error = parsed.error.issues.map((i) => i.message).join("; ");
+          return status(400, { error, code: "test_case_invalid" });
         }
         const result = await upsertTestCase(db, {
           workspaceId: s.workspaceId,
           formId: params.id,
           testCase: parsed.data,
           fromTry: true,
+          createOnly: !replace,
         });
         if (!result.ok) {
+          if (result.kind === "exists") {
+            return status(409, {
+              error: "A test case with this name already exists",
+              code: "test_case_exists",
+            });
+          }
           return result.kind === "not_found"
             ? notFound()
-            : status(400, { error: result.message, suggested_fix: result.suggested_fix });
+            : status(400, {
+                error: result.message,
+                code: "test_case_invalid",
+                suggested_fix: result.suggested_fix,
+              });
         }
         const passed = result.status.tests.results.find((r) => r.name === parsed.data.name)?.passed;
         return status(201, { created: result.created, passed: passed ?? false });
@@ -85,6 +99,7 @@ export function tryRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       {
         body: t.Object({
           name: t.String({ minLength: 1, maxLength: 200 }),
+          replace: t.Optional(t.Boolean()),
           answers: t.Record(t.String(), t.Unknown()),
           expect: t.Object({
             visible: t.Optional(t.Array(t.String())),

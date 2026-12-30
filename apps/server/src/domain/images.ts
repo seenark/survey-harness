@@ -41,6 +41,7 @@ export async function storeImage(
     return {
       ok: false,
       kind: "invalid_image",
+      code: "image_unreadable",
       message: "Could not read the image size. The file may be damaged or truncated.",
     };
   }

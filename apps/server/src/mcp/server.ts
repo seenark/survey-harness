@@ -1,5 +1,6 @@
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 
+import { cleanText, isTooDeep } from "../clean-text";
 import type { McpDeps, Principal } from "./context";
 import { SERVER_INSTRUCTIONS, TOOLS, type ToolDefinition } from "./definitions";
 import { runTool } from "./handlers";
@@ -21,8 +22,19 @@ const toolCalls = (body: unknown): string[] =>
 export async function serveMcp(request: Request, deps: McpDeps, auth: Served): Promise<Response> {
   const { principal, token } = auth;
   const { scopes } = auth;
-  const parsedBody =
+  const raw: unknown =
     request.method === "POST" ? await request.json().catch(() => undefined) : undefined;
+  if (isTooDeep(raw)) {
+    return Response.json(
+      {
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: "Request is nested too deeply" },
+      },
+      { status: 400 },
+    );
+  }
+  const parsedBody = cleanText(raw);
 
   // Write tools are not registered for read-only tokens, so the SDK cannot challenge a call to one.
   const denied = toolCalls(parsedBody).some((name) => {

@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import type { Strings } from "./strings";
+
 const HEIGHT = 160;
 
 /** Draw-to-sign canvas. Calls `onChange` with a PNG data URL after each stroke, `undefined` when cleared. */
@@ -9,12 +11,15 @@ export function SignaturePad({
   onChange,
   invalid,
   describedBy,
+  t,
 }: {
   id: string;
   value: string | undefined;
   onChange: (value: string | undefined) => void;
   invalid?: boolean;
   describedBy?: string;
+  /** Fixed text in the Form's language. */
+  t: Strings;
 }) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const drawing = React.useRef(false);
@@ -104,26 +109,28 @@ export function SignaturePad({
       <canvas
         id={id}
         ref={canvasRef}
+        // Focusable so a blocked press can move here.
+        tabIndex={-1}
         role="img"
-        aria-label="พื้นที่ลงลายเซ็น: วาดลายเซ็นด้วยนิ้ว ปากกา หรือเมาส์"
+        aria-label={t.signatureArea}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         style={{ height: HEIGHT, touchAction: "none" }}
-        className="block w-full cursor-crosshair rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] bg-white text-black aria-invalid:border-[color:var(--co-error)]"
+        className="block w-full cursor-crosshair rounded-[var(--co-radius)] border border-dashed border-[color:var(--co-border)] bg-white text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] aria-invalid:border-[color:var(--co-error)]"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={end}
         onPointerCancel={end}
       />
       <div className="mt-2 flex items-center justify-between text-sm text-[color:var(--co-muted)]">
-        <span>{hasFileRef ? "บันทึกลายเซ็นแล้ว" : value ? "ลงชื่อแล้ว" : "ลงชื่อด้านบน"}</span>
+        <span>{hasFileRef ? t.signatureSaved : value ? t.signed : t.signAbove}</span>
         <button
           type="button"
           onClick={clear}
           disabled={value === undefined}
           className="inline-flex min-h-11 items-center rounded-[var(--co-radius)] px-3 underline underline-offset-4 disabled:opacity-40"
         >
-          ล้าง
+          {t.clearSignature}
         </button>
       </div>
     </div>

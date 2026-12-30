@@ -225,10 +225,12 @@ describe("responses table", () => {
     const stored = await db.response.findUniqueOrThrow({ where: { id: s.r1.responseId } });
     expect((stored.answers as any).q_color).toBe("red");
 
+    const first = (await (await s.req(`/api/forms/${s.form.id}/responses?limit=1`)).json()) as any;
     const paged = (await (
-      await s.req(`/api/forms/${s.form.id}/responses?offset=1&limit=1`)
+      await s.req(`/api/forms/${s.form.id}/responses?limit=1&cursor=${first.nextCursor}`)
     ).json()) as any;
     expect(paged.total).toBe(2);
+    expect(paged.nextCursor).toBeNull();
     expect(paged.rows).toHaveLength(1);
     expect(paged.rows[0].id).toBe(s.r1.responseId);
   });

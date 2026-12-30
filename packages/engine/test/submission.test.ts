@@ -84,11 +84,12 @@ describe("cleanSubmission", () => {
     ).toEqual(["q_fuel"]);
   });
 
-  test("rejects a choice value from a hidden option", () => {
-    const e = errorsOf(car, { q_fuel: "ev", q_service: "oil_change", q_rating: 5 });
-    expect(Object.keys(e)).toEqual(["q_service"]);
-    expect(e.q_service).toContain("oil_change");
-    expect(e.q_service).toContain("battery_check");
+  test("treats a choice from a hidden option as unanswered", () => {
+    expect(cleanSubmission(car, { q_fuel: "ev", q_service: "oil_change", q_rating: 5 })).toEqual({
+      ok: false,
+      missing: ["q_service"],
+      invalid: [],
+    });
   });
 
   test("rejects values that are not options at all, and wrong types", () => {
@@ -119,7 +120,7 @@ describe("cleanSubmission", () => {
     expect(cleanSubmission(car, { ...base, q_photos: ["file_aaaaaa"] }).ok).toBe(true);
   });
 
-  test("rejects a choice from an option hidden inside a multi choice", () => {
+  test("drops a choice from an option hidden inside a multi choice", () => {
     const f = load({
       schemaVersion: 1,
       title: "T",
@@ -142,8 +143,14 @@ describe("cleanSubmission", () => {
         },
       ],
     });
-    expect(errorsOf(f, { q_m: ["a", "secret"] }).q_m).toContain("secret");
-    expect(cleanSubmission(f, { q_gate: true, q_m: ["a", "secret"] }).ok).toBe(true);
+    expect(cleanSubmission(f, { q_m: ["a", "secret"] })).toEqual({
+      ok: true,
+      answers: { q_m: ["a"] },
+    });
+    expect(cleanSubmission(f, { q_gate: true, q_m: ["a", "secret"] })).toEqual({
+      ok: true,
+      answers: { q_gate: true, q_m: ["a", "secret"] },
+    });
   });
 
   test("required consent must be true; required matrix needs every row", () => {

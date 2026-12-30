@@ -98,16 +98,20 @@ function ConnectorDialog() {
       <div className="lp-card__row">
         <p className="lp-card__title">เพิ่มเซิร์ฟเวอร์ MCP</p>
         <ul className="lp-clients">
-          {CLIENTS.map(([icon]) => (
-            <li key={icon}>
-              <img
-                className={icon === "claude" ? "ic" : "ic ic-ink"}
-                data-icon={icon}
-                src={`/assets/icons/${icon}.svg`}
-                alt=""
-                width={22}
-                height={22}
-              />
+          {CLIENTS.map(([name, icon]) => (
+            <li key={name}>
+              {icon ? (
+                <img
+                  className={icon === "claude" ? "ic" : "ic ic-ink"}
+                  data-icon={icon}
+                  src={`/assets/icons/${icon}.svg`}
+                  alt=""
+                  width={22}
+                  height={22}
+                />
+              ) : (
+                name
+              )}
             </li>
           ))}
         </ul>
@@ -139,15 +143,16 @@ function ConnectorDialog() {
 
 const NAV = [
   ["#logic", "ตรวจตรรกะ"],
-  ["#publish", "ทดสอบ"],
+  ["#publish", "เผยแพร่"],
   ["#respond", "ผู้ตอบ"],
   ["#connect", "เชื่อมต่อ"],
 ] as const;
 
+// VS Code has no icon file; it is shown by name.
 const CLIENTS = [
-  ["claude", "Claude"],
-  ["openai", "ChatGPT"],
-  ["cursor", "Cursor"],
+  ["Claude", "claude"],
+  ["ChatGPT", "openai"],
+  ["VS Code", null],
 ] as const;
 
 export function Landing() {
@@ -200,7 +205,7 @@ export function Landing() {
               <div className="hero__text span-5">
                 <h1 id="hero-h">สร้างแบบสอบถามออนไลน์ด้วย AI ที่คุณใช้อยู่แล้ว</h1>
                 <p className="hero__lead">
-                  บอก Claude, ChatGPT หรือ Cursor ว่าอยากถามอะไร แล้วดูฟอร์มเกิดขึ้นข้างแชต
+                  บอก Claude, ChatGPT หรือ VS Code ว่าอยากถามอะไร แล้วดูฟอร์มเกิดขึ้นข้างแชต
                   ระบบตรวจตรรกะของทุกคำถามให้ก่อนเผยแพร่ แล้วส่งลิงก์ให้ผู้ตอบ
                 </p>
                 <div className="btn-row">
@@ -376,7 +381,7 @@ export function Landing() {
               <div
                 className="lp-stage span-6 start-7"
                 role="img"
-                aria-label="หน้าต่างเพิ่มเซิร์ฟเวอร์ MCP ใน Claude, ChatGPT และ Cursor: วาง URL ของเซิร์ฟเวอร์ แล้วอนุญาตให้ AI สร้างและแก้คำถาม รันกรณีทดสอบ แต่ไม่เผยแพร่เอง"
+                aria-label="หน้าต่างเพิ่มเซิร์ฟเวอร์ MCP ใน Claude, ChatGPT และ VS Code: วาง URL ของเซิร์ฟเวอร์ แล้วอนุญาตให้ AI สร้างและแก้คำถาม รันกรณีทดสอบ แต่ไม่เผยแพร่เอง"
               >
                 <ConnectorDialog />
               </div>

@@ -1,5 +1,5 @@
 import type { Database } from "@coforms/db";
-import { stripRichText, type Form } from "@coforms/engine";
+import { publicImageUrl, stripRichText, type Form } from "@coforms/engine";
 
 import { hashToken } from "./partials";
 import { loadVersionDocument } from "./responses";
@@ -11,7 +11,7 @@ function cardOf(document: Form) {
     : undefined;
   return {
     formTitle: stripRichText(document.title),
-    logoUrl: logoFile ? `/api/public/images/${logoFile}` : null,
+    logoUrl: logoFile ? publicImageUrl(logoFile) : null,
   };
 }
 

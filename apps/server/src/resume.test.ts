@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { hashToken } from "./domain/partials";
 import { auth, db } from "./services";
 import { baseUrl, setupForm } from "./public-test-support";
 import { createSignedInUser, resetDb } from "./test-support";
@@ -44,6 +45,92 @@ describe("resume", () => {
     expect(row.tokenHash).not.toBe(token);
     expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(token.length).toBeGreaterThanOrEqual(43);
+  });
+
+  test("a save merges into the saved answers, and null clears one", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    const answers = async () =>
+      ((await (await s.load(token)).json()) as { answers: unknown }).answers;
+
+    await s.save(token, { q_name: "Ada" });
+    await s.save(token, { q_note: "hi" });
+    expect(await answers()).toEqual({ q_name: "Ada", q_note: "hi" });
+    await s.save(token, { q_name: null });
+    expect(await answers()).toEqual({ q_note: "hi" });
+  });
+
+  test("the size limit is on the merged answers", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    const half = "x".repeat(600 * 1024);
+    expect((await s.save(token, { q_name: half })).status).toBe(200);
+    expect((await s.save(token, { q_note: half })).status).toBe(413);
+  });
+
+  /** Holds the row as a writer does, starts `request` behind it, then applies `data`. */
+  async function behindWriter(
+    request: () => Promise<Response>,
+    data: { answers?: object; tokenHash?: string },
+  ) {
+    let pending!: Promise<Response>;
+    await db.$transaction(async (tx) => {
+      const row = await tx.partialResponse.findFirstOrThrow();
+      await tx.$queryRaw`SELECT "id" FROM "partialResponse" WHERE "id" = ${row.id} FOR UPDATE`;
+      pending = request();
+      await Bun.sleep(200);
+      await tx.partialResponse.update({ where: { id: row.id }, data });
+    });
+    return pending;
+  }
+
+  test("a save waits for the one before it and keeps its answers", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    const res = await behindWriter(() => s.save(token, { q_note: "second" }), {
+      answers: { q_name: "first" },
+    });
+    expect(res.status).toBe(200);
+    expect((await db.partialResponse.findFirstOrThrow()).answers).toEqual({
+      q_name: "first",
+      q_note: "second",
+    });
+  });
+
+  test("a save whose token is replaced while it waits writes nothing", async () => {
+    const s = await setupForm(QUESTIONS);
+    await s.publishForm();
+    const { token } = await s.startPartial();
+    const res = await behindWriter(() => s.save(token, { q_name: "stale" }), {
+      tokenHash: "0".repeat(64),
+    });
+    expect(res.status).toBe(404);
+    expect((await db.partialResponse.findFirstOrThrow()).answers).toEqual({});
+  });
+
+  test("a copy and a submit wait for the save in flight", async () => {
+    for (const action of ["fork", "submit"] as const) {
+      const s = await setupForm(QUESTIONS);
+      await s.publishForm();
+      const { token } = await s.startPartial();
+      await s.save(token, { q_name: "old" });
+      const res = await behindWriter(
+        () => s.req(`/api/public/partials/${token}/${action}`, { method: "POST" }),
+        { answers: { q_name: "new" } },
+      );
+      expect(res.ok).toBe(true);
+      const stored =
+        action === "submit"
+          ? await db.response.findFirstOrThrow()
+          : await db.partialResponse.findFirstOrThrow({
+              where: { tokenHash: { not: hashToken(token) } },
+            });
+      expect(stored.answers).toEqual({ q_name: "new" });
+      await resetDb(db);
+    }
   });
 
   test("unknown token is 404", async () => {
@@ -125,11 +212,11 @@ describe("resume", () => {
     const s = await setupForm(QUESTIONS);
     await s.publishForm();
     const { token } = await s.startPartial();
-    expect((await s.save(token, { q_name: "x".repeat(300 * 1024) })).status).toBe(413);
+    expect((await s.save(token, { q_name: "x".repeat(1100 * 1024) })).status).toBe(413);
     expect((await s.load(token).then((r) => r.json())) as { answers: object }).toMatchObject({
       answers: {},
     });
-    await db.partialResponse.updateMany({ data: { answers: { q_name: "x".repeat(300 * 1024) } } });
+    await db.partialResponse.updateMany({ data: { answers: { q_name: "x".repeat(1100 * 1024) } } });
     expect((await s.submit(token)).status).toBe(413);
     expect(await db.response.count()).toBe(0);
   });

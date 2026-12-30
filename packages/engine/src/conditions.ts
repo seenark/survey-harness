@@ -116,6 +116,8 @@ type Compiled = {
 
 type Cached = { ok: true; compiled: Compiled } | { ok: false; error: ConditionError };
 const caches = { condition: new Map<string, Cached>(), rule: new Map<string, Cached>() };
+/** Per mode. Sources come from any caller, so the oldest entry makes room for a new one. */
+const CACHE_LIMIT = 5_000;
 
 function toError(e: unknown): ConditionError {
   const raw = e instanceof Error ? e.message : String(e);
@@ -173,6 +175,7 @@ function compile(source: string, mode: "condition" | "rule" = "condition"): Cach
   } catch (e) {
     result = { ok: false, error: toError(e) };
   }
+  if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   cache.set(source, result);
   return result;
 }
@@ -234,15 +237,17 @@ export function isAnswered(v: Answers[string]): boolean {
 }
 
 function bindingsFor({ condition, hasRefs }: Compiled, answers: Answers): Record<string, CelInput> {
-  const bindings: Record<string, CelInput> = {};
+  // No prototype: CEL resolves an identifier by plain property read.
+  const bindings = Object.create(null) as Record<string, CelInput>;
+  const own = (name: string) => (Object.hasOwn(answers, name) ? answers[name] : undefined);
   for (const name of condition.references) {
-    const v = answers[name];
+    const v = own(name);
     // Maps (matrix answers) are only visible to has(); reading them is an error, so the Condition is false.
     if (isAnswered(v) && (typeof v !== "object" || Array.isArray(v))) {
       bindings[name] = v as CelInput;
     }
   }
-  for (const name of hasRefs) bindings[HAS_PREFIX + name] = isAnswered(answers[name]);
+  for (const name of hasRefs) bindings[HAS_PREFIX + name] = isAnswered(own(name));
   return bindings;
 }
 

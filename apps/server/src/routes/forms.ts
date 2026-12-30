@@ -4,14 +4,21 @@ import { Elysia, t } from "elysia";
 
 import { createComment, listComments, resolveComment } from "../domain/comments";
 import { applyTextEdits } from "../domain/text-edit";
+import { isPlainObject } from "../clean-text";
 import { getForm, listForms } from "../domain/forms";
 import { toActivity } from "../domain/activity";
-import { getRevision, listHistory, listRevisions, revertToRevision } from "../domain/revisions";
+import {
+  getRevision,
+  listHistory,
+  listRevisions,
+  MAX_REVISION_NUMBER,
+  revertToRevision,
+} from "../domain/revisions";
 import { getDraftStatus } from "../domain/status";
 import { subscribe, subscribeWorkspace } from "../events";
 import type { SessionWorkspace } from "../session";
 
-export type PreviewRouteDeps = {
+export type FormRouteDeps = {
   db: Database;
   auth: Auth;
   baseUrl: string;
@@ -21,7 +28,15 @@ export type PreviewRouteDeps = {
 const HEARTBEAT_MS = 15_000;
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
-const notFound = (what = "Form") => Response.json({ error: `${what} not found` }, { status: 404 });
+const notFound = (what = "Form") =>
+  Response.json(
+    { error: `${what} not found`, code: `${what.toLowerCase()}_not_found` },
+    { status: 404 },
+  );
+const revisionParams = t.Object({
+  id: t.String(),
+  n: t.Numeric({ minimum: 1, maximum: MAX_REVISION_NUMBER, multipleOf: 1 }),
+});
 
 /** Server-sent events: every event as a `data:` line, a comment line as heartbeat. */
 function eventStream<E extends { type: string }>(
@@ -73,7 +88,7 @@ function eventStream<E extends { type: string }>(
   });
 }
 
-export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
+export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
   /** Resolves the caller's workspace and checks the Form belongs to it. */
   const scoped = async (request: Request, formId: string) => {
     const current = await sessionWorkspace(request);
@@ -163,18 +178,25 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       async ({ request, params, body }) => {
         const s = await scoped(request, params.id);
         if ("error" in s) return s.error;
+        const { answers } = body;
+        if (answers !== undefined && !isPlainObject(answers)) {
+          return Response.json({ error: "answers must be an object" }, { status: 422 });
+        }
         const result = await createComment(db, {
           workspaceId: s.workspaceId,
           formId: params.id,
           kind: body.kind ?? "comment",
           body: body.body,
           questionId: body.questionId,
-          answers: body.answers,
+          answers,
         });
         if (!result.ok) {
           return result.kind === "not_found"
             ? notFound()
-            : Response.json({ error: result.message }, { status: 400 });
+            : Response.json(
+                { error: result.message, code: "unknown_item", params: { id: body.questionId } },
+                { status: 400 },
+              );
         }
         return result.comment;
       },
@@ -183,7 +205,8 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
           body: t.String({ minLength: 1, maxLength: 4000 }),
           kind: t.Optional(t.Union([t.Literal("comment"), t.Literal("wrong_path")])),
           questionId: t.Optional(t.String()),
-          answers: t.Optional(t.Record(t.String(), t.Any())),
+          // Elysia would copy a string into an object of its UTF-16 halves before checking a Record.
+          answers: t.Optional(t.Unknown()),
         }),
       },
     )
@@ -212,23 +235,31 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
       if ("error" in s) return s.error;
       return { revisions: (await listRevisions(db, s.workspaceId, params.id)) ?? [] };
     })
-    .get("/api/forms/:id/revisions/:n", async ({ request, params }) => {
-      const s = await scoped(request, params.id);
-      if ("error" in s) return s.error;
-      const revision = await getRevision(db, s.workspaceId, params.id, Number(params.n));
-      return revision ?? notFound("Revision");
-    })
-    .post("/api/forms/:id/revisions/:n/revert", async ({ request, params }) => {
-      const s = await scoped(request, params.id);
-      if ("error" in s) return s.error;
-      const result = await revertToRevision(db, {
-        workspaceId: s.workspaceId,
-        formId: params.id,
-        number: Number(params.n),
-        actor: { kind: "admin", label: s.current.user.name },
-      });
-      return result.ok ? { revision: result.revision } : notFound("Revision");
-    })
+    .get(
+      "/api/forms/:id/revisions/:n",
+      async ({ request, params }) => {
+        const s = await scoped(request, params.id);
+        if ("error" in s) return s.error;
+        const revision = await getRevision(db, s.workspaceId, params.id, params.n);
+        return revision ?? notFound("Revision");
+      },
+      { params: revisionParams },
+    )
+    .post(
+      "/api/forms/:id/revisions/:n/revert",
+      async ({ request, params }) => {
+        const s = await scoped(request, params.id);
+        if ("error" in s) return s.error;
+        const result = await revertToRevision(db, {
+          workspaceId: s.workspaceId,
+          formId: params.id,
+          number: params.n,
+          actor: { kind: "admin", label: s.current.user.name },
+        });
+        return result.ok ? { revision: result.revision } : notFound("Revision");
+      },
+      { params: revisionParams },
+    )
     .patch(
       "/api/forms/:id/draft/text",
       async ({ request, params, body }) => {
@@ -243,7 +274,12 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
         if (result.ok) return { revision: result.revision, issues: result.issues };
         if (result.kind === "not_found") return notFound();
         if (result.kind === "refused") {
-          return Response.json({ error: result.message, code: result.code }, { status: 400 });
+          return result.code === "text_conflict"
+            ? Response.json(
+                { error: result.message, code: result.code, current: result.current },
+                { status: 409 },
+              )
+            : Response.json({ error: result.message, code: result.code }, { status: 400 });
         }
         return Response.json(
           {
@@ -262,6 +298,7 @@ export function previewRoutes({ db, sessionWorkspace }: PreviewRouteDeps) {
               id: t.String({ minLength: 1 }),
               field: t.String(),
               optionValue: t.Optional(t.String()),
+              from: t.String(),
               value: t.String({ maxLength: 20_000 }),
             }),
             { minItems: 1, maxItems: 50 },

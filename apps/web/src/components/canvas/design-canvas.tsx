@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { animate, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -44,19 +45,15 @@ import {
 import { CommentsSheet, QuestionCommentSheet } from "@/components/canvas/comments";
 import { ConditionChip, HiddenQuestions, QuestionLogic } from "@/components/canvas/logic";
 import { OutlineBar, OutlinePanel, buildOutline } from "@/components/canvas/canvas-outline";
-import { EditableText, OptionLabelEdit } from "@/components/canvas/text-editing";
+import { EditableText, LostTexts, OptionLabelEdit } from "@/components/canvas/text-editing";
 import { RichText } from "@/components/rich-text";
 import { FormRenderer, type Block } from "@/components/form-renderer";
+import type { FileMeta } from "@/components/form-renderer/file-field";
 import type { FieldError } from "@/components/form-renderer/strings";
-import {
-  buildExpectation,
-  reportWrongPath,
-  saveAsTest,
-  submitTestResponse,
-} from "@/components/preview/try-api";
+import { buildExpectation, reportWrongPath, saveAsTest, submitTestResponse } from "@/lib/try-api";
 import { EmptyState } from "@/components/states";
 import { formatIssue, formatSeverity } from "@/lib/messages";
-import type { CommentItem, DraftStatus } from "@/lib/preview";
+import type { CommentItem, DraftStatus } from "@/lib/form-live";
 
 type Device = "mobile" | "desktop";
 type Panel = "none" | "save" | "wrong";
@@ -70,6 +67,17 @@ const SEVERITY_STYLES: Record<Issue["severity"], string> = {
 
 const NETWORK_ERROR = "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
 const LOGIC_KEY = "design.logic";
+
+/** Keeps an outcome that appears under the submit button on screen. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
+function SheetError({ message }: { message: string | null }) {
+  return message ? (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  ) : null;
+}
 
 function IssueNote({ issue }: { issue: Issue }) {
   const { title, fix } = formatIssue(issue);
@@ -109,22 +117,27 @@ function textOf(form: Form, id: string, field: "title" | "description" | "body" 
   return found ?? "";
 }
 
-/** The welcome and ending cards are not part of the scrolling form; edit their text here. */
-function CardTexts({ form, formId, onSaved }: { form: Form; formId: string; onSaved: () => void }) {
-  const ending = form.language === "en" ? "Thank you" : "ขอบคุณ";
+/** A welcome or ending card is not part of the scrolling form; edit its text here. */
+function CardText({
+  card,
+  form,
+  formId,
+  onSaved,
+}: {
+  card: "welcome" | "ending";
+  form: Form;
+  formId: string;
+  onSaved: () => void;
+}) {
+  const texts = form[card];
+  if (!texts) return null;
+  const label = card === "welcome" ? "หน้าต้อนรับ" : "หน้าจบ";
   const spots = [
-    {
-      field: "welcome.title",
-      text: form.welcome?.title ?? form.title,
-      block: false,
-      name: "หัวข้อหน้าต้อนรับ",
-    },
-    { field: "welcome.body", text: form.welcome?.body ?? "", block: true, name: "ข้อความหน้าต้อนรับ" },
-    { field: "ending.title", text: form.ending?.title ?? ending, block: false, name: "หัวข้อหน้าจบ" },
-    { field: "ending.body", text: form.ending?.body ?? "", block: true, name: "ข้อความหน้าจบ" },
+    { field: `${card}.title`, text: texts.title, block: false, name: `หัวข้อ${label}` },
+    { field: `${card}.body`, text: texts.body ?? "", block: true, name: `ข้อความ${label}` },
   ] as const;
   return (
-    <section aria-label="หน้าต้อนรับและหน้าจบ" className="grid gap-3 sm:grid-cols-2">
+    <section aria-label={label} className="grid gap-3 sm:grid-cols-2">
       {spots.map((s) => (
         <div key={s.field} className="rounded-lg border p-3">
           <p className="mb-1 text-xs text-muted-foreground">{s.name}</p>
@@ -176,6 +189,17 @@ export function DesignCanvas({
   const [testName, setTestName] = useState("");
   const [wrongNote, setWrongNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [wrongError, setWrongError] = useState<string | null>(null);
+  const [askReplace, setAskReplace] = useState(false);
+  // Stand-in files of the Test response: only their names are kept, nothing is uploaded.
+  const [files, setFiles] = useState<FileMeta>({});
+
+  async function uploadFile(_questionId: string, file: File) {
+    const fileId = `test_${crypto.randomUUID()}`;
+    setFiles((prev) => ({ ...prev, [fileId]: { filename: file.name, size: file.size } }));
+    return { fileId, filename: file.name };
+  }
 
   // The Draft changes while the admin chats; keep the answers of questions that still exist.
   const answers = useMemo(() => {
@@ -400,6 +424,10 @@ export function DesignCanvas({
     setErrors({});
     setNotice(null);
     setPanel("none");
+    setFiles({});
+    setSaveError(null);
+    setWrongError(null);
+    setAskReplace(false);
   };
 
   async function submit() {
@@ -412,7 +440,7 @@ export function DesignCanvas({
         setNotice({ tone: "ok", text: "บันทึกคำตอบทดสอบแล้ว ไม่นับเป็นคำตอบจริง" });
       } else {
         setErrors(outcome.errors);
-        // message is null when there are field errors; those show in the form's own summary.
+        // message is null when there are field errors; those show under their questions.
         setNotice(outcome.message ? { tone: "error", text: outcome.message } : null);
       }
     } catch {
@@ -422,28 +450,30 @@ export function DesignCanvas({
     }
   }
 
-  async function save() {
+  async function save(replace = false) {
     setBusy(true);
-    setNotice(null);
+    setSaveError(null);
+    setAskReplace(false);
     try {
       const name = testName.trim();
       const result = await saveAsTest(formId, {
         name,
         answers,
         expect: buildExpectation(document, answers),
+        replace,
       });
       if (result.ok) {
-        setNotice({
-          tone: result.passed ? "ok" : "error",
-          text: `บันทึกกรณีทดสอบ “${name}” แล้ว — ${result.passed ? "ผ่าน" : "ไม่ผ่าน"}`,
-        });
+        const show = result.passed ? toast.success : toast.warning;
+        show(`บันทึกกรณีทดสอบ “${name}” แล้ว — ${result.passed ? "ผ่าน" : "ไม่ผ่าน"}`);
         setTestName("");
         setPanel("none");
+      } else if (result.exists) {
+        setAskReplace(true);
       } else {
-        setNotice({ tone: "error", text: result.message });
+        setSaveError(result.message);
       }
     } catch {
-      setNotice({ tone: "error", text: NETWORK_ERROR });
+      setSaveError(NETWORK_ERROR);
     } finally {
       setBusy(false);
     }
@@ -451,21 +481,18 @@ export function DesignCanvas({
 
   async function reportWrong() {
     setBusy(true);
-    setNotice(null);
+    setWrongError(null);
     try {
       const result = await reportWrongPath(formId, { body: wrongNote.trim(), answers });
       if (result.ok) {
-        setNotice({
-          tone: "ok",
-          text: "บันทึกแล้ว บอกผู้ช่วย AI ให้ “แก้ตามความเห็น” แล้วจะเห็นเส้นทางนี้",
-        });
+        toast.success("บันทึกแล้ว บอกผู้ช่วย AI ให้ “แก้ตามความเห็น” แล้วจะเห็นเส้นทางนี้");
         setWrongNote("");
         setPanel("none");
       } else {
-        setNotice({ tone: "error", text: result.message });
+        setWrongError(result.message);
       }
     } catch {
-      setNotice({ tone: "error", text: NETWORK_ERROR });
+      setWrongError(NETWORK_ERROR);
     } finally {
       setBusy(false);
     }
@@ -604,24 +631,6 @@ export function DesignCanvas({
           โหมดทดลอง — คำตอบที่ส่งจะเป็นคำตอบทดสอบ
         </p>
 
-        {notice ? (
-          <p
-            role={notice.tone === "error" ? "alert" : "status"}
-            className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm text-foreground ${
-              notice.tone === "error"
-                ? "border-destructive/40 bg-destructive/10"
-                : "border-success/40 bg-success/10"
-            }`}
-          >
-            {notice.tone === "error" ? (
-              <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
-            ) : (
-              <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-            )}
-            {notice.text}
-          </p>
-        ) : null}
-
         <OutlineBar
           outline={outline}
           paged={paged}
@@ -630,6 +639,10 @@ export function DesignCanvas({
           readiness={readiness}
         />
 
+        <LostTexts form={document} />
+
+        <CardText card="welcome" form={document} formId={formId} onSaved={onCommentsChanged} />
+
         <div className="overflow-hidden rounded-lg border [&_[data-qid]:hover>.comment-action-row_.comment-action]:opacity-100 [&_[data-qid]:has([data-editing])>.comment-action-row]:hidden">
           <FormRenderer
             form={document}
@@ -637,13 +650,15 @@ export function DesignCanvas({
             page={paged ? current : undefined}
             onPageChange={setPageId}
             freePages
-            onChange={(next) => {
-              setRaw(next);
-              setErrors({});
-            }}
+            onChange={setRaw}
             errors={errors}
             onSubmit={submit}
             submitting={submitting}
+            uploadFile={uploadFile}
+            files={files}
+            removeFile={async (_questionId, fileId) => {
+              setFiles(({ [fileId]: _gone, ...rest }) => rest);
+            }}
             device={device}
             renderText={(target, node) => {
               const initial = textOf(document, target.id, target.field);
@@ -737,7 +752,30 @@ export function DesignCanvas({
           />
         </div>
 
-        <CardTexts form={document} formId={formId} onSaved={onCommentsChanged} />
+        {/* Mounted while empty, so a success that appears inside it is announced. */}
+        <div role="status">
+          {notice?.tone === "ok" ? (
+            <p
+              ref={intoView}
+              className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground"
+            >
+              <CheckCircle2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+              {notice.text}
+            </p>
+          ) : null}
+        </div>
+        {notice?.tone === "error" ? (
+          <p
+            ref={intoView}
+            role="alert"
+            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
+          >
+            <XCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+            {notice.text}
+          </p>
+        ) : null}
+
+        <CardText card="ending" form={document} formId={formId} onSaved={onCommentsChanged} />
 
         {logic ? <HiddenQuestions form={document} questions={hidden} /> : null}
 
@@ -787,7 +825,7 @@ export function DesignCanvas({
               <ArrowDownIcon className="size-4" />
             )}
             {offscreen.dir === "page"
-              ? `มีการแก้ไขใหม่ในหน้า ${pageNumber(offscreen.id)}`
+              ? `มีการแก้ไขใหม่ในส่วน ${pageNumber(offscreen.id)}`
               : `มีการแก้ไขใหม่ ${offscreen.dir === "up" ? "↑" : "↓"}`}
           </motion.button>
         ) : null}
@@ -796,7 +834,7 @@ export function DesignCanvas({
           open={panel === "save"}
           onOpenChange={(open) => setPanel(open ? "save" : "none")}
           title="บันทึกเป็นกรณีทดสอบ"
-          description="เก็บคำตอบชุดนี้ไว้ตรวจว่าแบบสอบถามยังทำงานถูกหลังแก้ไข"
+          description="เก็บคำตอบชุดนี้ไว้ตรวจว่าฟอร์มยังทำงานถูกหลังแก้ไข"
         >
           <form
             className="space-y-3"
@@ -807,15 +845,41 @@ export function DesignCanvas({
           >
             <Input
               value={testName}
-              onChange={(e) => setTestName(e.target.value)}
+              onChange={(e) => {
+                setTestName(e.target.value);
+                setAskReplace(false);
+                setSaveError(null);
+              }}
               placeholder="ตั้งชื่อ เช่น “ให้ 2 ดาวแล้วถามว่าเกิดอะไรขึ้น”"
               aria-label="ชื่อกรณีทดสอบ"
               autoFocus
             />
-            <Button type="submit" disabled={busy || !testName.trim()}>
-              <BookmarkPlusIcon />
-              {busy ? "กำลังบันทึก…" : "บันทึก"}
-            </Button>
+            <SheetError message={saveError} />
+            {askReplace ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm">
+                  มีกรณีทดสอบชื่อนี้แล้ว ต้องการแทนที่ไหม
+                </p>
+                <div className="flex gap-2">
+                  <Button type="button" disabled={busy} onClick={() => void save(true)}>
+                    แทนที่
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setAskReplace(false)}
+                    autoFocus
+                  >
+                    ยกเลิก
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button type="submit" disabled={busy || !testName.trim()}>
+                <BookmarkPlusIcon />
+                {busy ? "กำลังบันทึก…" : "บันทึก"}
+              </Button>
+            )}
           </form>
         </Sheet>
 
@@ -840,6 +904,7 @@ export function DesignCanvas({
               rows={4}
               autoFocus
             />
+            <SheetError message={wrongError} />
             <Button type="submit" disabled={busy || !wrongNote.trim()}>
               <MessageSquarePlusIcon />
               {busy ? "กำลังส่ง…" : "ส่ง"}

@@ -1,6 +1,54 @@
 import { parse } from "@bufbuild/cel";
 import type { Expr } from "@bufbuild/cel-spec/cel/expr/syntax_pb.js";
 import { walkExpr } from "./conditions";
+import type { TestCase } from "./run-tests";
+import type { Answers, AnswerValue } from "./schema";
+
+/** One `rename_id`: a section or item id, or with `questionId` an option value of that question. */
+export type Rename = { from: string; to: string; questionId?: string };
+
+/** `record` with the key `from` moved to `to`. A leftover `to` entry of a deleted question gives way. */
+function renameKey<V>(record: Record<string, V>, from: string, to: string): Record<string, V> {
+  if (!Object.hasOwn(record, from)) return record;
+  return Object.fromEntries(
+    Object.entries(record).flatMap(([k, v]) => (k === to ? [] : [[k === from ? to : k, v]])),
+  );
+}
+
+/** Stored answers as they read after `rename`. */
+export function renameAnswers(answers: Answers, rename: Rename): Answers {
+  const { from, to, questionId } = rename;
+  if (questionId === undefined) return renameKey(answers, from, to);
+  if (!Object.hasOwn(answers, questionId)) return answers;
+  const value = answers[questionId];
+  const renamed = (
+    Array.isArray(value)
+      ? value.map((v: string) => (v === from ? to : v))
+      : value === from
+        ? to
+        : value
+  ) as AnswerValue | null | undefined;
+  return { ...answers, [questionId]: renamed };
+}
+
+/** A Test case's expectations as they read after `rename`. */
+export function renameExpectations(expect: TestCase["expect"], rename: Rename): TestCase["expect"] {
+  const { from, to, questionId } = rename;
+  const swap = (xs: string[]) => xs.map((x) => (x === from ? to : x));
+  const { visible, hidden, required, invalid, options } = expect;
+  if (questionId !== undefined) {
+    if (!options || !Object.hasOwn(options, questionId)) return expect;
+    return { ...expect, options: { ...options, [questionId]: swap(options[questionId]!) } };
+  }
+  return {
+    ...expect,
+    ...(visible && { visible: swap(visible) }),
+    ...(hidden && { hidden: swap(hidden) }),
+    ...(required && { required: swap(required) }),
+    ...(invalid && { invalid: swap(invalid) }),
+    ...(options && { options: renameKey(options, from, to) }),
+  };
+}
 
 type Edit = { start: number; end: number; text: string };
 
@@ -26,7 +74,7 @@ function parseWithOffsets(source: string) {
 }
 
 /**
- * Renames every read of identifier `from` (a question id) in a Condition. Works on the
+ * Renames every read of identifier `from` (a question id) in a Condition or Validation rule. Works on the
  * parsed expression, so string literals that happen to contain `from` are left untouched.
  * Returns the source unchanged when it does not parse or does not read `from`.
  */
@@ -83,8 +131,8 @@ function isIdent(e: Expr | undefined, name: string): boolean {
 }
 
 /**
- * Renames the option value `from` to `to` wherever a Condition compares question `questionId`
- * against it: `q == 'from'`, `'from' != q`, `'from' in q`, `q in ['from', ...]`.
+ * Renames the option value `from` to `to` wherever a Condition or Validation rule compares question
+ * `questionId` against it: `q == 'from'`, `'from' != q`, `'from' in q`, `q in ['from', ...]`.
  * Other string literals are left untouched.
  */
 export function renameOptionLiteral(

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { SkeletonText, InlineError } from "@/components/states";
 
 import {
+  answerText,
   fetchResponse,
   formatSubmitted,
   type ResponseAnswer,
@@ -17,7 +18,16 @@ function Answer({ a }: { a: ResponseAnswer }) {
     <div className="flex flex-col gap-1" style={{ paddingLeft: `${a.depth * 16}px` }}>
       <dt className="text-xs text-muted-foreground">{stripRichText(a.title)}</dt>
       <dd className="text-sm break-words whitespace-pre-wrap">
-        {a.text}
+        {a.signatureUrl ? (
+          // Drawings are black ink on a transparent ground, so they need white in dark mode too.
+          <img
+            src={a.signatureUrl}
+            alt="ลายเซ็น"
+            className="max-h-40 max-w-full rounded-md border bg-white"
+          />
+        ) : (
+          answerText(a)
+        )}
         {files.length ? (
           <span className="mt-1 flex flex-wrap gap-2">
             {files.map((f) =>

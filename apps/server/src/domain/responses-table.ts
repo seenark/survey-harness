@@ -12,9 +12,27 @@ import ExcelJS from "exceljs";
 
 export type TableColumn = { key: string; label: string };
 export type CellFile = { fileId: string; filename: string };
-export type TableCell = { text: string; files?: CellFile[] };
+/** What a consent or signature answer means, so the screen can word it; `text` is for exports. */
+export type CellMark = "accepted" | "declined" | "signed";
+export type TableCell = { text: string; mark?: CellMark; files?: CellFile[] };
 export type TableRow = { id: string; cells: TableCell[] };
-export type ResponsesTable = { columns: TableColumn[]; rows: TableRow[]; total: number };
+export type ResponsesTable = {
+  columns: TableColumn[];
+  rows: TableRow[];
+  total: number;
+  /** Pass back as `cursor` for the next older page; null when there is none. */
+  nextCursor: string | null;
+};
+/** The last row of a page in the (submittedAt, id) descending order. */
+export type ResponseCursor = { submittedAt: Date; id: string };
+
+export function parseCursor(raw: string): ResponseCursor | null {
+  const match = /^([\d-]+T[\d:.]+Z)_([\w-]+)$/.exec(raw);
+  if (!match) return null;
+  const submittedAt = new Date(match[1]!);
+  // Postgres has no year 0; an invalid date gives NaN and fails too.
+  return submittedAt.getUTCFullYear() >= 1 ? { submittedAt, id: match[2]! } : null;
+}
 
 type Labels = {
   title: string;
@@ -93,9 +111,9 @@ function formatAnswer(
           .join("; "),
       };
     case "consent":
-      return { text: value === true ? "Yes" : "No" };
+      return value === true ? { text: "Yes", mark: "accepted" } : { text: "No", mark: "declined" };
     case "signature":
-      return { text: "[signature]" };
+      return { text: "[signature]", mark: "signed" };
     case "file_upload": {
       const files = (value as string[]).map((fileId) => ({
         fileId,
@@ -109,12 +127,12 @@ function formatAnswer(
 }
 
 /**
- * The Responses table of a Form across all its Versions, newest Response first. `limit` omitted
- * returns everything from `offset` (exports). Null when the Form is not in the Workspace.
+ * The Responses table of a Form across all its Versions, newest Response first, starting after
+ * `after`. `limit` omitted returns everything (exports). Null when the Form is not in the Workspace.
  */
 export async function getResponsesTable(
   db: Database,
-  input: { workspaceId: string; formId: string; offset?: number; limit?: number },
+  input: { workspaceId: string; formId: string; after?: ResponseCursor; limit?: number },
 ): Promise<ResponsesTable | null> {
   const form = await db.form.findFirst({
     where: { id: input.formId, workspaceId: input.workspaceId },
@@ -133,19 +151,32 @@ export async function getResponsesTable(
     ...ids.map((id) => ({ key: id, label: labels.get(id)!.title })),
   ];
 
-  const [total, responses] = await Promise.all([
+  const { after, limit } = input;
+  const [total, found] = await Promise.all([
     db.response.count({ where: { formId: form.id } }),
     db.response.findMany({
-      where: { formId: form.id },
+      where: {
+        formId: form.id,
+        ...(after && {
+          OR: [
+            { submittedAt: { lt: after.submittedAt } },
+            { submittedAt: after.submittedAt, id: { lt: after.id } },
+          ],
+        }),
+      },
       orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-      skip: input.offset,
-      take: input.limit,
+      // One extra row tells whether an older page exists.
+      take: limit === undefined ? undefined : limit + 1,
       include: {
         version: { select: { number: true } },
         uploadedFiles: { select: { id: true, filename: true } },
       },
     }),
   ]);
+
+  const responses = limit === undefined ? found : found.slice(0, limit);
+  const last = found.length > responses.length ? responses.at(-1) : undefined;
+  const nextCursor = last ? `${last.submittedAt.toISOString()}_${last.id}` : null;
 
   const rows = responses.map((r): TableRow => {
     const version = byNumber.get(r.version.number)!;
@@ -162,7 +193,7 @@ export async function getResponsesTable(
     };
   });
 
-  return { columns, rows, total };
+  return { columns, rows, total, nextCursor };
 }
 
 export type ResponseDetail = {
@@ -175,6 +206,9 @@ export type ResponseDetail = {
     sectionTitle: string;
     depth: number;
     text: string;
+    mark?: CellMark;
+    /** Image source of a signature, for `<img>` only: an SVG must never open as a document. */
+    signatureUrl?: string;
     files?: (CellFile & { contentType: string; url: string })[];
   }[];
 };
@@ -215,18 +249,27 @@ export async function getResponseDetail(
     depths.set(item.id, depth);
     if (!isQuestion(item)) return;
     const entry = labels.get(item.id)!;
-    const cell = formatAnswer(item, values[item.id], entry, filenames);
+    const value = values[item.id];
+    const cell = formatAnswer(item, value, entry, filenames);
+    const fileUrl = (fileId: string) => `/api/forms/${input.formId}/files/${fileId}`;
     answers.push({
       questionId: item.id,
       title: entry.title,
       sectionTitle: stripRichText(section.title),
       depth,
       text: cell.text,
+      ...(cell.mark && { mark: cell.mark }),
+      // An inline drawing is stored as a data URL, an uploaded one as a file id.
+      ...(cell.mark === "signed" && {
+        signatureUrl: String(value).startsWith("data:image/")
+          ? String(value)
+          : fileUrl(String(value)),
+      }),
       ...(cell.files && {
         files: cell.files.map((f) => ({
           ...f,
           contentType: filesById.get(f.fileId)?.contentType ?? "",
-          url: `/api/forms/${input.formId}/files/${f.fileId}`,
+          url: fileUrl(f.fileId),
         })),
       }),
     });
@@ -239,8 +282,12 @@ export async function getResponseDetail(
   };
 }
 
+/** A whole decimal number, which includes + followed by a phone number's digits. */
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
+
 /** OWASP CSV-injection guard: spreadsheets run text starting with these characters as formulas. */
-export const neutralize = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+export const neutralize = (text: string) =>
+  /^[=+\-@\t\r\n]/.test(text) && !PLAIN_NUMBER.test(text) ? `'${text}` : text;
 
 const csvField = (raw: string) => {
   const text = neutralize(raw);
@@ -259,7 +306,7 @@ export function toCsv(table: ResponsesTable): string {
 export async function toXlsx(table: ResponsesTable): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Responses");
-  sheet.addRow(table.columns.map((c) => c.label)).font = { bold: true };
+  sheet.addRow(table.columns.map((c) => neutralize(c.label))).font = { bold: true };
   for (const row of table.rows) sheet.addRow(row.cells.map((c) => neutralize(c.text)));
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   return new Uint8Array(await workbook.xlsx.writeBuffer());

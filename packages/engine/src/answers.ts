@@ -29,11 +29,13 @@ function isCalendarDate(s: string): boolean {
   return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
 }
 
+/** In datetime mode a date alone has the right format; its missing time is refused separately. */
 function isDatetimeValue(mode: "date" | "time" | "datetime", s: string): boolean {
   if (mode === "date") return isCalendarDate(s);
   if (mode === "time") return TIME.test(s);
   const m = DATETIME.exec(s);
-  return m !== null && isCalendarDate(m[1]!) && TIME.test(m[2]!);
+  if (m === null) return isCalendarDate(s);
+  return isCalendarDate(m[1]!) && TIME.test(m[2]!);
 }
 
 /**
@@ -55,6 +57,7 @@ export type AnswerErrorCode =
   | "date_format"
   | "date_min"
   | "date_max"
+  | "time_required"
   | "select_min"
   | "select_max"
   | "rating"
@@ -111,7 +114,7 @@ function listOfOptions(q: Extract<Question, { options: unknown }>) {
 
 /**
  * The Zod schema a respondent's answer to `question` must satisfy, ignoring
- * visibility. Option-level `show_if` is applied by `cleanSubmission`, not here.
+ * visibility. Option-level `show_if` is applied by `simulate`, not here.
  */
 export function answerSchema(question: Question): z.ZodType<AnswerValue> {
   const q = question;
@@ -202,6 +205,10 @@ export function answerSchema(question: Question): z.ZodType<AnswerValue> {
         .refine(
           (s) => mode === "time" || q.maxDate === undefined || s.slice(0, 10) <= q.maxDate,
           bad("date_max", `Date must be on or before ${q.maxDate}`, { max: q.maxDate ?? "" }),
+        )
+        .refine(
+          (s) => mode !== "datetime" || !isCalendarDate(s),
+          bad("time_required", "The time is missing: answer a date and time as YYYY-MM-DDTHH:MM"),
         );
     }
     case "single_choice":

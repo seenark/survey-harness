@@ -16,6 +16,8 @@ export type Simulation = {
   visibleOptions: Record<string, string[]>;
   /** Visible questions that must be answered, in document order. */
   requiredQuestions: string[];
+  /** Visible questions with an answer that counts (a selection of only hidden options does not). */
+  answeredQuestions: string[];
   /** Visible Section ids in order. */
   visibleSections: string[];
   /** Every visible non-Section item id (groups, text blocks, images, rows, questions) in document order. */
@@ -43,15 +45,29 @@ export type SimulateHooks = {
   /** Called each time a Condition is evaluated (only Conditions that are reached) with its result. */
   onCondition?: (site: ConditionSite, result: boolean) => void;
   /**
-   * Called for every visible question with its raw answer, before its children and later
-   * questions are evaluated. The returned value is what later Conditions see as its answer.
+   * Called for every visible question with its answer (selections of hidden options already
+   * removed), before its children and later questions are evaluated. The returned value is what
+   * later Conditions see as its answer.
    */
   resolveAnswer?: (
     question: Question,
     raw: Answers[string],
-    state: { visibleOptions: string[] | undefined; required: boolean },
+    state: { required: boolean },
   ) => Answers[string];
 };
+
+/** A selected option that its own `show_if` hides counts as not selected. */
+function withoutHidden(
+  q: Extract<Question, { options: unknown }>,
+  raw: Answers[string],
+  shown: readonly string[],
+): Answers[string] {
+  if (shown.length === q.options.length) return raw;
+  const hidden = (v: unknown) =>
+    !shown.includes(v as string) && q.options.some((o) => o.value === v);
+  if (Array.isArray(raw)) return (raw as string[]).filter((v) => !hidden(v));
+  return hidden(raw) ? undefined : raw;
+}
 
 /**
  * Which sections, items, options and required flags apply for `answers`.
@@ -68,6 +84,7 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
     visibleQuestions: [],
     visibleOptions: {},
     requiredQuestions: [],
+    answeredQuestions: [],
     visibleSections: [],
     visibleItems: [],
     failedRules: {},
@@ -104,11 +121,11 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
       check({ questionId: q.id, field: "required_if", condition: q.required_if });
     const required = q.required === true || requiredIf;
     if (required) out.requiredQuestions.push(q.id);
-    const raw = answers[q.id];
-    const a = hooks.resolveAnswer
-      ? hooks.resolveAnswer(q, raw, { visibleOptions: out.visibleOptions[q.id], required })
-      : raw;
+    let raw = Object.hasOwn(answers, q.id) ? answers[q.id] : undefined;
+    if ("options" in q) raw = withoutHidden(q, raw, out.visibleOptions[q.id]!);
+    const a = hooks.resolveAnswer ? hooks.resolveAnswer(q, raw, { required }) : raw;
     if (!isAnswered(a)) return;
+    out.answeredQuestions.push(q.id);
     effective[q.id] = a as AnswerValue;
     const failed = (q.validations ?? []).flatMap((v, index) =>
       evaluateRule(v.rule, effective) ? [] : [{ index, message: v.message }],

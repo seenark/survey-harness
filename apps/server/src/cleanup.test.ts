@@ -79,7 +79,7 @@ describe("runCleanup", () => {
       }),
     };
 
-    const run = () => runCleanup({ db, storage, now: new Date() });
+    const run = () => runCleanup({ db, storage, now: new Date(Date.now() + 2 * 3_600_000) });
     await run();
 
     const exists = async (k: string) => (await storage.size(k)) !== null;

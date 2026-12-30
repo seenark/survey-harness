@@ -185,6 +185,11 @@ const signatureQuestion = z.strictObject({ ...questionBase, type: z.literal("sig
 
 export const MAX_UPLOAD_MB = 25;
 export const MAX_UPLOAD_FILES = 10;
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** No SVG: it can carry scripts. */
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+/** The one builder of an image's public address. */
+export const publicImageUrl = (fileId: string) => `/api/public/images/${fileId}`;
 const fileType = z
   .string()
   .regex(

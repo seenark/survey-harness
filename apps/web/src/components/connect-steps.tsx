@@ -27,14 +27,17 @@ const CLIENTS = [
   },
 ];
 
-/** MCP URL plus per-client setup steps; shared by the empty Forms list and the connections page. */
-export function ConnectSteps() {
+/**
+ * MCP URL plus per-client setup steps; shared by the empty Forms list and the connections page,
+ * whose own heading already names it.
+ */
+export function ConnectSteps({ heading = true }: { heading?: boolean }) {
   const mcpUrl = `${typeof window === "undefined" ? "" : window.location.origin}/mcp`;
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-6">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">เชื่อมต่อผู้ช่วย AI</h2>
+        {heading ? <h2 className="text-lg font-semibold tracking-tight">เชื่อมต่อผู้ช่วย AI</h2> : null}
         <p className="mt-1 text-sm text-muted-foreground">
           เพิ่ม URL นี้เป็น MCP server ในผู้ช่วย AI ของคุณ แล้วบอกให้สร้างฟอร์ม
         </p>

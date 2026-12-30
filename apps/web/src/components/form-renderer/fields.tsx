@@ -14,6 +14,7 @@ import { RichText } from "@/components/rich-text";
 import { FileField, type FileMeta, type RemoveFile, type UploadFile } from "./file-field";
 import { formImageUrl } from "./images";
 import { SignaturePad } from "./signature-pad";
+import { strings } from "./strings";
 
 /** Mirrors the engine's RATING_DEFAULT_SCALE (not exported from the package index). */
 const RATING_DEFAULT_SCALE = 5;
@@ -58,18 +59,6 @@ const asRecord = (v: Answers[string]): Record<string, string> =>
   v !== null && typeof v === "object" && !Array.isArray(v)
     ? { ...(v as Record<string, string>) }
     : {};
-
-const STRINGS = {
-  th: { search: "ค้นหา", empty: "ไม่พบตัวเลือก", choose: "เลือก...", today: "วันนี้", clear: "ล้าง" },
-  en: {
-    search: "Search",
-    empty: "No options found",
-    choose: "Choose...",
-    today: "Today",
-    clear: "Clear",
-  },
-} as const;
-const langOf = (form: Form | undefined) => (form?.language === "en" ? "en" : "th");
 
 function optionImage(form: Form | undefined, q: Question, value: string): string | undefined {
   const id = "options" in q ? q.options.find((o) => o.value === value)?.image : undefined;
@@ -163,12 +152,12 @@ function DatetimeField({
   form,
 }: FieldProps<Of<"datetime">>) {
   const mode = q.mode ?? "datetime";
-  const lang = langOf(form);
-  const s = STRINGS[lang];
+  const lang = form?.language === "en" ? "en" : "th";
+  const t = strings(form);
   const text = asString(value);
   const [timeDraft, setTimeDraft] = React.useState("");
   const date = mode === "time" ? "" : text.slice(0, 10);
-  const time = mode === "time" ? text : text.slice(11, 16) || timeDraft;
+  const time = mode === "time" ? text : date ? text.slice(11, 16) : timeDraft;
   if (mode === "time") {
     return (
       <input
@@ -186,15 +175,12 @@ function DatetimeField({
     <DatePicker
       id={id}
       value={date || undefined}
-      onChange={(d) =>
-        onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)
-      }
+      onChange={(d) => onChange(d === undefined || mode === "date" || !time ? d : `${d}T${time}`)}
       min={q.minDate}
       max={q.maxDate}
       calendar={lang === "th" ? "buddhist" : "gregorian"}
       language={lang}
-      todayLabel={s.today}
-      clearLabel={s.clear}
+      labels={{ ...t.datePicker, close: t.close }}
       aria-invalid={invalid}
       aria-describedby={describedBy}
       className={mode === "date" ? pickerClass : `${pickerClass} sm:w-auto sm:min-w-52 sm:flex-1`}
@@ -207,19 +193,24 @@ function DatetimeField({
       <input
         type="time"
         aria-label={q.title}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        // Where a blocked press should land when only the time is missing.
+        data-missing={invalid && !time ? true : undefined}
         value={time}
         disabled={!date}
         className={`${inputClass} sm:max-w-36`}
         onChange={(e) => {
-          setTimeDraft(e.target.value);
-          if (date) onChange(`${date}T${e.target.value || "00:00"}`);
+          const next = e.target.value;
+          setTimeDraft(next);
+          if (date) onChange(next ? `${date}T${next}` : date);
         }}
       />
     </div>
   );
 }
 
-function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) {
+function ClearButton({ show, onClick, form }: { show: boolean; onClick: () => void; form?: Form }) {
   if (!show) return null;
   return (
     <button
@@ -227,7 +218,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
       onClick={onClick}
       className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--co-muted)] underline underline-offset-4"
     >
-      ล้างตัวเลือก
+      {strings(form).clearChoice}
     </button>
   );
 }
@@ -251,7 +242,11 @@ function SingleChoice({ q, id, value, onChange, options, optionExtras, form }: F
           </label>
         ))}
       </div>
-      <ClearButton show={current !== "" && !q.required} onClick={() => onChange(undefined)} />
+      <ClearButton
+        show={options.some((o) => o.value === current) && !q.required}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
     </div>
   );
 }
@@ -266,22 +261,15 @@ function MultiChoice({
   form,
 }: FieldProps<Of<"multi_choice">>) {
   const current = asList(value);
+  // A selection whose option is hidden stays in the raw answer but does not count.
+  const count = options.filter((o) => current.includes(o.value)).length;
   const toggle = (v: string, on: boolean) => {
-    // Keep declared order.
-    const next = options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
+    // Keep declared order, hidden selections included.
+    const next = q.options.map((o) => o.value).filter((x) => (x === v ? on : current.includes(x)));
     onChange(next.length > 0 ? next : undefined);
   };
-  const { minSelections: lo, maxSelections: hi } = q;
-  const hint =
-    lo !== undefined && hi !== undefined
-      ? lo === hi
-        ? `เลือก ${lo} ข้อ`
-        : `เลือก ${lo} ถึง ${hi} ข้อ`
-      : lo !== undefined
-        ? `เลือกอย่างน้อย ${lo} ข้อ`
-        : hi !== undefined
-          ? `เลือกได้สูงสุด ${hi} ข้อ`
-          : null;
+  const hi = q.maxSelections;
+  const hint = strings(form).selectHint(q.minSelections, hi);
   return (
     <div>
       {hint ? <p className="mb-2 text-sm text-[color:var(--co-muted)]">{hint}</p> : null}
@@ -295,7 +283,7 @@ function MultiChoice({
                 name={id}
                 className={nativeControl}
                 checked={checked}
-                disabled={!checked && hi !== undefined && current.length >= hi}
+                disabled={!checked && hi !== undefined && count >= hi}
                 onChange={(e) => toggle(o.value, e.target.checked)}
               />
               <OptionLabel form={form} q={q} option={o} />
@@ -309,29 +297,38 @@ function MultiChoice({
 }
 
 function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form }: FieldProps) {
-  const s = STRINGS[langOf(form)];
+  const t = strings(form);
+  const current = asString(value);
   return (
-    <Listbox
-      id={id}
-      value={asString(value) || undefined}
-      onChange={(v) => onChange(v)}
-      options={options.map((o) => {
-        const src = optionImage(form, q, o.value);
-        return {
-          value: o.value,
-          label: <RichText md={o.label} mode="inline" />,
-          searchText: o.label,
-          image: src ? { src } : undefined,
-        };
-      })}
-      placeholder={s.choose}
-      searchPlaceholder={s.search}
-      emptyText={s.empty}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      className={pickerClass}
-      sheetTitle={stripRichText(q.title)}
-    />
+    <div>
+      <Listbox
+        id={id}
+        value={current || undefined}
+        onChange={(v) => onChange(v)}
+        options={options.map((o) => {
+          const src = optionImage(form, q, o.value);
+          return {
+            value: o.value,
+            label: <RichText md={o.label} mode="inline" />,
+            searchText: o.label,
+            image: src ? { src } : undefined,
+          };
+        })}
+        placeholder={t.choose}
+        searchPlaceholder={t.search}
+        emptyText={t.noOptions}
+        closeLabel={t.close}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={pickerClass}
+        sheetTitle={stripRichText(q.title)}
+      />
+      <ClearButton
+        show={options.some((o) => o.value === current) && !q.required}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
+    </div>
   );
 }
 
@@ -345,6 +342,7 @@ function Scale({
   required,
   labels,
   stars,
+  form,
 }: {
   name: string;
   from: number;
@@ -354,7 +352,9 @@ function Scale({
   required: boolean;
   labels?: [string, string];
   stars?: boolean;
+  form?: Form;
 }) {
+  const t = strings(form);
   const items = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   return (
     <div>
@@ -368,7 +368,7 @@ function Scale({
                 name={name}
                 className="peer sr-only"
                 checked={selected}
-                aria-label={stars ? `${n} จาก ${to}` : String(n)}
+                aria-label={stars ? t.scaleStep(n, to) : String(n)}
                 onChange={() => onChange(n)}
               />
               {stars ? (
@@ -400,12 +400,16 @@ function Scale({
           <span className="text-right">{labels[1]}</span>
         </div>
       ) : null}
-      <ClearButton show={value !== undefined && !required} onClick={() => onChange(undefined)} />
+      <ClearButton
+        show={value !== undefined && !required}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
     </div>
   );
 }
 
-function Rating({ q, id, value, onChange }: FieldProps<Of<"rating">>) {
+function Rating({ q, id, value, onChange, form }: FieldProps<Of<"rating">>) {
   return (
     <Scale
       name={id}
@@ -415,11 +419,13 @@ function Rating({ q, id, value, onChange }: FieldProps<Of<"rating">>) {
       onChange={onChange}
       required={q.required === true}
       stars
+      form={form}
     />
   );
 }
 
-function Nps({ q, id, value, onChange }: FieldProps) {
+function Nps({ q, id, value, onChange, form }: FieldProps) {
+  const t = strings(form);
   return (
     <Scale
       name={id}
@@ -428,12 +434,13 @@ function Nps({ q, id, value, onChange }: FieldProps) {
       value={asNumber(value)}
       onChange={onChange}
       required={q.required === true}
-      labels={["ไม่แนะนำเลย", "แนะนำอย่างยิ่ง"]}
+      labels={[t.npsLow, t.npsHigh]}
+      form={form}
     />
   );
 }
 
-function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
+function Matrix({ q, id, value, onChange, form }: FieldProps<Of<"matrix">>) {
   const current = asRecord(value);
   const pick = (row: string, column: string) => onChange({ ...current, [row]: column });
   return (
@@ -498,30 +505,44 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
           </fieldset>
         ))}
       </div>
+      <ClearButton
+        show={!q.required && q.rows.some((r) => Object.hasOwn(current, r.value))}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
     </div>
   );
 }
 
 function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
-  const answered = Array.isArray(value);
+  const t = strings(form);
   const chosen = asList(value);
   const known = new Set(options.map((o) => o.value));
+  const answered = chosen.some((v) => known.has(v));
   // Current order: the answered order (still-visible options), then anything not yet placed.
   const order = [
     ...chosen.filter((v) => known.has(v)),
     ...options.map((o) => o.value).filter((v) => !chosen.includes(v)),
   ];
   const labelOf = new Map(options.map((o) => [o.value, o.label]));
+  // Hidden selections keep their place in the raw answer.
+  const save = (visible: string[]) => {
+    const next = [...visible];
+    chosen.forEach((v, i) => {
+      if (!known.has(v)) next.splice(i, 0, v);
+    });
+    onChange(next);
+  };
   const move = (index: number, delta: number) => {
     const next = [...order];
     const [item] = next.splice(index, 1);
     next.splice(index + delta, 0, item!);
-    onChange(next);
+    save(next);
   };
   return (
     <div>
       <p id={`${id}-hint`} className="mb-2 text-sm text-[color:var(--co-muted)]">
-        ใช้ปุ่มลูกศรเรียงตัวเลือกตามลำดับของคุณ โดยให้ข้อที่ชอบที่สุดอยู่บนสุด
+        {t.rankingHint}
       </p>
       <ol className="space-y-2" aria-describedby={`${id}-hint`}>
         {order.map((v, i) => (
@@ -540,7 +561,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
               className={smallButton}
               disabled={i === 0}
               onClick={() => move(i, -1)}
-              aria-label={`เลื่อน ${labelOf.get(v)} ขึ้น`}
+              aria-label={t.moveUp(labelOf.get(v) ?? v)}
             >
               ↑
             </button>
@@ -549,7 +570,7 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
               className={smallButton}
               disabled={i === order.length - 1}
               onClick={() => move(i, 1)}
-              aria-label={`เลื่อน ${labelOf.get(v)} ลง`}
+              aria-label={t.moveDown(labelOf.get(v) ?? v)}
             >
               ↓
             </button>
@@ -557,8 +578,8 @@ function Ranking({ q, id, value, onChange, options, form }: FieldProps) {
         ))}
       </ol>
       {answered ? null : (
-        <button type="button" className={`${smallButton} mt-2`} onClick={() => onChange(order)}>
-          ใช้ลำดับนี้
+        <button type="button" className={`${smallButton} mt-2`} onClick={() => save(order)}>
+          {t.useOrder}
         </button>
       )}
     </div>
@@ -580,7 +601,7 @@ function Consent({ q, id, value, onChange }: FieldProps<Of<"consent">>) {
   );
 }
 
-function Signature({ id, value, onChange, invalid, describedBy }: FieldProps) {
+function Signature({ id, value, onChange, invalid, describedBy, form }: FieldProps) {
   return (
     <SignaturePad
       id={id}
@@ -588,6 +609,7 @@ function Signature({ id, value, onChange, invalid, describedBy }: FieldProps) {
       onChange={onChange}
       invalid={invalid}
       describedBy={describedBy}
+      t={strings(form)}
     />
   );
 }
@@ -602,6 +624,7 @@ function Upload({
   files,
   removeFile,
   readOnly,
+  form,
 }: FieldProps<Of<"file_upload">>) {
   return (
     <FileField
@@ -617,6 +640,7 @@ function Upload({
       removeFile={removeFile}
       readOnly={readOnly}
       describedBy={describedBy}
+      t={strings(form)}
     />
   );
 }

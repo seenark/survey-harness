@@ -4,6 +4,12 @@
 	admin off
 }
 
+# The only requests allowed more than 3MB; apps/server/src/app.ts has the same routes and limit.
+(image_upload) {
+	method POST
+	path /api/forms/*/logo /api/forms/*/images
+}
+
 :80 {
 	encode zstd gzip
 
@@ -37,7 +43,17 @@
 	# flush_interval -1: stream responses immediately (MCP SSE must not be buffered).
 	@server path /api/* /mcp /mcp/* /.well-known/*
 	handle @server {
-		request_body {
+		# 5 MiB image plus 64 KiB of form overhead.
+		@image_upload {
+			import image_upload
+		}
+		request_body @image_upload {
+			max_size 5184KiB
+		}
+		@other not {
+			import image_upload
+		}
+		request_body @other {
 			max_size 3MB
 		}
 		reverse_proxy server:3000 {

@@ -1,8 +1,9 @@
-import type { ActivityEntry } from "@/lib/preview";
+import type { ActivityEntry } from "@/lib/form-live";
+import { OPERATION_TYPES } from "@/lib/messages";
 
 export type HistoryOperation = { type: string; ids: string[]; detail?: Record<string, unknown> };
 
-export type HistoryItem =
+export type HistoryItem = (
   | {
       kind: "revision";
       number: number;
@@ -13,7 +14,17 @@ export type HistoryItem =
       publishedAsVersion: number | null;
       activity: ActivityEntry[];
     }
-  | { kind: "activity"; activity: ActivityEntry };
+  | { kind: "activity"; activity: ActivityEntry }
+) & {
+  /** Titles the items had when this entry was recorded, by id. */
+  titles: Record<string, string>;
+};
+
+/** A Revision's activity that its own Operations line does not already say. */
+export const extraActivity = (item: { activity: ActivityEntry[] }) =>
+  item.activity.filter(
+    (a) => a.kind !== "revert" && !(OPERATION_TYPES as readonly string[]).includes(a.kind),
+  );
 
 const base = (id: string) => `/api/forms/${encodeURIComponent(id)}`;
 

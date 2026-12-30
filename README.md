@@ -127,6 +127,7 @@ coforms/
 │   ├── web/         # Frontend application (React + TanStack Start)
 │   └── server/      # Backend API (Elysia)
 ├── packages/
+│   ├── engine/      # Form model, conditions and validation (pure TypeScript)
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── auth/        # Authentication configuration & logic
 │   └── db/          # Database schema & queries
@@ -139,6 +140,7 @@ coforms/
 - `bun run dev:web`: Start only the web application
 - `bun run dev:server`: Start only the server
 - `bun run check-types`: Check TypeScript types across all apps
+- `bun run fuzz`: Fuzz with a random seed for 10 minutes (`--minutes N`, `--seed N`); see [Fuzzing](#fuzzing)
 - `bun run db:push`: Push schema changes to database
 - `bun run db:generate`: Generate database client/types
 - `bun run db:migrate`: Run database migrations
@@ -152,6 +154,17 @@ coforms/
 - `bun run docker:up`: Build and start the Docker Compose stack
 - `bun run docker:logs`: Tail logs from the Docker Compose stack
 - `bun run docker:down`: Stop the Docker Compose stack
+
+## Fuzzing
+
+Generated Forms, edits and answers check the engine's rules. Generated requests check that the server's HTTP and MCP routes answer no 500 and no internal text; they use only the local test database (a name ending in `_test`) and local storage, and refuse to start against any other. `bun run test` includes a short run with a fixed seed. Before a deploy, run a longer one:
+
+```bash
+bun run fuzz                          # random seed, 10 minutes
+bun run fuzz --minutes 30 --seed 42
+```
+
+A failure prints its seed, its path, the smallest failing case and the command that replays it. Keep that case as an ordinary test when you fix it.
 
 ## Better Auth Schema Generation
 

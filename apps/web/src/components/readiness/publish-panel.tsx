@@ -4,14 +4,13 @@ import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2Icon,
   ChevronRightIcon,
-  CheckIcon,
-  CopyIcon,
   ExternalLinkIcon,
   RocketIcon,
   XCircleIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { CopyField } from "@/components/copy-field";
 import {
   formatBlocker,
   formatIssue,
@@ -19,7 +18,7 @@ import {
   formatTestDiff,
   type Blocker,
 } from "@/lib/messages";
-import type { DraftStatus, Publication } from "@/lib/preview";
+import type { DraftStatus, Publication } from "@/lib/form-live";
 
 type Props = {
   formId: string;
@@ -109,7 +108,6 @@ export function ReadinessSheet({
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<Blocker[]>([]);
   const [justPublished, setJustPublished] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -139,17 +137,12 @@ export function ReadinessSheet({
         const body: { version: number } = await res.json();
         setJustPublished(body.version);
       }
+    } catch {
+      setError("ทำรายการไม่สำเร็จ ลองอีกครั้ง");
     } finally {
       setBusy(false);
       refresh();
     }
-  }
-
-  async function copy() {
-    if (!publication) return;
-    await navigator.clipboard.writeText(publication.publicUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
   }
 
   const issues = status?.issues ?? [];
@@ -318,22 +311,16 @@ export function ReadinessSheet({
 
         {showLink ? (
           <Group title="ลิงก์สาธารณะ">
-            <div className="flex items-center gap-2">
-              <a
-                href={publication.publicUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-w-0 items-center gap-1 text-primary underline-offset-4 hover:underline"
-              >
-                <span className="truncate">{publication.publicUrl}</span>
-                <ExternalLinkIcon aria-hidden className="size-3.5 shrink-0" />
-                <span className="sr-only">เปิดในแท็บใหม่</span>
-              </a>
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void copy()}>
-                {copied ? <CheckIcon /> : <CopyIcon />}
-                {copied ? "คัดลอกแล้ว" : "คัดลอก"}
-              </Button>
-            </div>
+            <CopyField value={publication.publicUrl} />
+            <a
+              href={publication.publicUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+            >
+              เปิดในแท็บใหม่
+              <ExternalLinkIcon aria-hidden className="size-3.5" />
+            </a>
           </Group>
         ) : null}
       </div>

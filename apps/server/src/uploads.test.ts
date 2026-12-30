@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { runCleanup } from "./jobs/cleanup";
 import { db, storage } from "./services";
 import { setupForm } from "./public-test-support";
 import { resetDb } from "./test-support";
+
+/** The cleanup job, late enough for every object to be old. */
+const cleanup = () => runCleanup({ db, storage, now: new Date(Date.now() + 2 * 3_600_000) });
 
 beforeEach(() => resetDb(db));
 
@@ -264,11 +268,12 @@ describe("upload flow", () => {
     expect(await db.response.count()).toBe(0);
   });
 
-  test("deleting an upload removes the row and the stored object", async () => {
+  test("deleting an upload removes the row; the cleanup job removes the object", async () => {
     const s = await ready();
     const { requested } = await uploadFile(s, "a.pdf", "application/pdf", "abc");
     const key = `uploads/${s.form.id}/${requested.fileId}`;
     expect((await s.deleteUpload(s.token, requested.fileId)).status).toBe(200);
+    await cleanup();
     expect(await storage.size(key)).toBeNull();
     expect(await db.uploadedFile.count()).toBe(0);
     expect((await s.deleteUpload(s.token, requested.fileId)).status).toBe(404);
@@ -280,11 +285,12 @@ describe("upload flow", () => {
     const key = `uploads/${s.form.id}/${requested.fileId}`;
     await s.save(s.token, { q_name: "Ada" });
     expect((await s.submit(s.token)).status).toBe(201);
+    await cleanup();
     expect(await storage.size(key)).toBeNull();
     expect(await db.uploadedFile.count()).toBe(0);
   });
 
-  test("publishing deletes the stored objects of discarded try-mode files", async () => {
+  test("publishing discards try-mode files, and the cleanup job removes their objects", async () => {
     const s = await ready();
     const test = await db.testResponse.create({ data: { formId: s.form.id, answers: {} } });
     const key = `uploads/${s.form.id}/try-file`;
@@ -302,6 +308,7 @@ describe("upload flow", () => {
     });
     await s.add({ id: "q_more", type: "text", title: "More" });
     await s.publishForm();
+    await cleanup();
     expect(await storage.size(key)).toBeNull();
     expect(await db.uploadedFile.count()).toBe(0);
   });

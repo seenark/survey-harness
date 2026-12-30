@@ -13,16 +13,17 @@ import { useState } from "react";
 import { ResponseCards } from "@/components/responses/response-cards";
 import { ResponseSheet } from "@/components/responses/response-sheet";
 import {
+  appendPage,
   fetchResponsesPage,
   type ResponsesPage,
-  type TableRow,
 } from "@/components/responses/responses-api";
 import { ResponsesTable } from "@/components/responses/responses-table";
 import { EmptyState, ErrorState, InlineError } from "@/components/states";
+import { FORM_WIDTH } from "@/lib/form-width";
 import { NotFoundError } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/responses")({
-  loader: ({ params }) => fetchResponsesPage(params.id, 0),
+  loader: ({ params }) => fetchResponsesPage(params.id),
   errorComponent: ({ error }) => (
     <div className="container mx-auto max-w-3xl px-4 py-6">
       <ErrorState title={error instanceof NotFoundError ? "ไม่พบฟอร์มนี้" : "โหลดคำตอบไม่สำเร็จ"} />
@@ -32,22 +33,24 @@ export const Route = createFileRoute("/_auth/forms/$id/responses")({
 });
 
 function ResponsesPage() {
-  const page = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
   const { id } = Route.useParams();
-  const [columns] = useState(page.columns);
-  const [rows, setRows] = useState<TableRow[]>(page.rows);
-  const [total, setTotal] = useState(page.total);
+  // Loaded-more pages belong to the loader data they grew from; fresh loader data replaces them.
+  const [grown, setGrown] = useState<{ from: ResponsesPage; page: ResponsesPage } | null>(null);
+  const page = grown?.from === loaded ? grown.page : loaded;
+  const { columns, rows, total, nextCursor } = page;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
   async function loadMore() {
+    if (!nextCursor) return;
     setLoading(true);
     setError(null);
     try {
-      const next: ResponsesPage = await fetchResponsesPage(id, rows.length);
-      setRows((prev) => [...prev, ...next.rows]);
-      setTotal(next.total);
+      const next = await fetchResponsesPage(id, nextCursor);
+      const merged = appendPage(page, next) ?? (await fetchResponsesPage(id));
+      setGrown({ from: loaded, page: merged });
     } catch {
       setError("โหลดคำตอบเพิ่มไม่สำเร็จ");
     } finally {
@@ -58,9 +61,9 @@ function ResponsesPage() {
   const base = `/api/forms/${encodeURIComponent(id)}`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
+    <div className={`${FORM_WIDTH} py-6`}>
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">{total} คำตอบ</p>
+        <p className="text-sm text-muted-foreground">{total} รายการ</p>
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
             <Download aria-hidden />
@@ -104,7 +107,7 @@ function ResponsesPage() {
             </div>
             <div className="mt-4 flex flex-col items-center gap-2">
               {error ? <InlineError message={error} onRetry={loadMore} /> : null}
-              {rows.length < total ? (
+              {nextCursor ? (
                 <Button variant="outline" size="sm" disabled={loading} onClick={loadMore}>
                   {loading ? "กำลังโหลด…" : "โหลดเพิ่ม"}
                 </Button>

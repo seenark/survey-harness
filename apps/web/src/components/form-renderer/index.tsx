@@ -1,9 +1,7 @@
 import {
   isQuestion,
   simulate,
-  stripRichText,
   walkItems,
-  walkQuestions,
   type Answers,
   type AnswerValue,
   type Form,
@@ -20,6 +18,13 @@ import * as React from "react";
 
 import { RichText } from "@/components/rich-text";
 import { collectErrors } from "./collect-errors";
+import {
+  initialErrors,
+  leaveQuestion,
+  pressButton,
+  syncErrors,
+  visibleErrors,
+} from "./field-errors";
 import { Field, GROUP_TYPES } from "./fields";
 import type { FileMeta, RemoveFile, UploadFile } from "./file-field";
 import { formImage, formImageUrl } from "./images";
@@ -27,8 +32,6 @@ import { fieldErrorText, strings, type FieldError, type Strings } from "./string
 import { themeStyle } from "./theme";
 
 export { themeStyle };
-/** Alias kept for the settings page, which previews the logo. */
-export const imageSrc = formImageUrl;
 
 /** Items of a Form that are not questions; the design canvas hangs notes and pins on them. */
 export type Block = Section | Exclude<Item, Question>;
@@ -44,6 +47,7 @@ export type FormRendererProps = {
   onChange: (answers: Answers) => void;
   errors?: Record<string, FieldError>;
   onSubmit?: () => void;
+  /** While true no answer can change: a change made now would not be part of what is sent. */
   submitting?: boolean;
   submitLabel?: string;
   uploadFile?: UploadFile;
@@ -251,9 +255,8 @@ type Ctx = {
   required: ReadonlySet<string>;
   answers: Answers;
   errors: Record<string, string>;
-  /** Whether Validation rule messages show for this question yet (touched, or after Next/submit). */
-  rulesShown: (id: string) => boolean;
-  touch: (id: string) => void;
+  /** Focus left the whole question. */
+  leave: (id: string) => void;
   uid: string;
   uploadFile: UploadFile | undefined;
   files: FileMeta | undefined;
@@ -270,10 +273,8 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
   const id = `${ctx.uid}-${q.id}`;
   const required = ctx.required.has(q.id);
   const error = ctx.errors[q.id];
-  const rules = ctx.rulesShown(q.id)
-    ? (ctx.sim.failedRules[q.id] ?? []).filter((r) => r.message !== error)
-    : [];
-  const invalid = error !== undefined || rules.length > 0;
+  const invalid = error !== undefined;
+  const focusInside = React.useRef(false);
   const descId = q.description ? `${id}-desc` : undefined;
   const errorId = invalid ? `${id}-error` : undefined;
   const describedBy = [descId, errorId].filter(Boolean).join(" ") || undefined;
@@ -317,31 +318,39 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
     </div>
   ) : null;
   const errorText = invalid ? (
-    <div
-      id={errorId}
-      role="alert"
-      className="mt-3 space-y-1 text-base text-[color:var(--co-error)]"
-    >
-      {error ? <p>{error}</p> : null}
-      {rules.map((r) => (
-        <p key={r.index}>{r.message}</p>
-      ))}
-    </div>
+    <p id={errorId} className="mt-3 text-base text-[color:var(--co-error)]">
+      {error}
+    </p>
   ) : null;
+
+  // Runs after the focus change. A picker's panel is a portal: React still bubbles its focus events
+  // here, and while it is open the question has not been left.
+  function settle(el: HTMLElement) {
+    if (focusInside.current) return;
+    // An error appearing under a held mouse button would move the target before the click lands.
+    if (document.querySelector(":active")) {
+      window.addEventListener("pointerup", () => setTimeout(() => settle(el)), { once: true });
+      return;
+    }
+    if (el.querySelector("[data-field]")?.querySelector('[aria-expanded="true"]')) return;
+    ctx.leave(q.id);
+  }
 
   return (
     <Reveal show={ctx.visible.has(q.id)}>
       <div
         data-qid={q.id}
         id={`q-${q.id}`}
+        // Child questions sit inside this element, and their focus is not this question's.
+        onFocus={(e) => {
+          e.stopPropagation();
+          focusInside.current = true;
+        }}
         onBlur={(e) => {
-          // Child questions live inside this element; only react to this question's own controls.
-          const target = e.target as HTMLElement;
-          if (
-            target.closest("[data-qid]") === e.currentTarget &&
-            !e.currentTarget.contains(e.relatedTarget as Node | null)
-          )
-            ctx.touch(q.id);
+          e.stopPropagation();
+          focusInside.current = false;
+          const el = e.currentTarget;
+          setTimeout(() => settle(el));
         }}
         className={
           nested ? "pb-8" : "mb-10 scroll-mt-20 border-b border-[color:var(--co-border)] pb-10"
@@ -351,7 +360,9 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
           <fieldset aria-describedby={describedBy} aria-invalid={invalid || undefined}>
             <legend className={`${titleClass} mb-0 w-full`}>{title}</legend>
             {meta}
-            <div className="mt-4">{field}</div>
+            <div data-field className="mt-4">
+              {field}
+            </div>
             {errorText}
           </fieldset>
         ) : (
@@ -360,7 +371,9 @@ function QuestionNode({ q, ctx, nested = false }: { q: Question; ctx: Ctx; neste
               {title}
             </label>
             {meta}
-            <div className="mt-4">{field}</div>
+            <div data-field className="mt-4">
+              {field}
+            </div>
             {errorText}
           </div>
         )}
@@ -515,13 +528,6 @@ function ItemNode({
   );
 }
 
-function isAnswered(v: Answers[string]): boolean {
-  if (v === undefined || v === null || v === "" || v === false) return false;
-  if (Array.isArray(v)) return v.length > 0;
-  if (typeof v === "object") return Object.keys(v).length > 0;
-  return true;
-}
-
 /** Thin bar pinned to the top; counts only questions the respondent can currently see. */
 function Progress({ answered, total, t }: { answered: number; total: number; t: Strings }) {
   const pct = total === 0 ? 0 : Math.round((answered / total) * 100);
@@ -543,7 +549,7 @@ function Progress({ answered, total, t }: { answered: number; total: number; t: 
   );
 }
 
-/** Keeps the focused field focused on press: its blur would reveal a rule message, shift the layout and make the click miss the button. */
+/** Keeps the focused field focused on press: its blur would reveal an error, shift the layout and make the click miss the button. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
 /** The visible Section to show: `wanted` when visible, else the nearest visible one (later wins a tie). */
@@ -615,20 +621,19 @@ export function FormRenderer({
   const pageIndex = page ? sim.visibleSections.indexOf(page) : -1;
   const pageHidden = paged && freePages && page !== undefined && pageIndex < 0;
   // A hidden page previews with its own condition lifted; its items keep theirs.
-  const view = React.useMemo(
+  const viewForm = React.useMemo(
     () =>
       pageHidden
-        ? simulate(
-            {
-              ...form,
-              sections: form.sections.map((s) =>
-                s.id === page ? { ...s, show_if: undefined } : s,
-              ),
-            },
-            answers,
-          )
-        : sim,
-    [pageHidden, page, form, answers, sim],
+        ? {
+            ...form,
+            sections: form.sections.map((s) => (s.id === page ? { ...s, show_if: undefined } : s)),
+          }
+        : form,
+    [pageHidden, page, form],
+  );
+  const view = React.useMemo(
+    () => (viewForm === form ? sim : simulate(viewForm, answers)),
+    [viewForm, form, answers, sim],
   );
   const visible = React.useMemo(() => new Set(view.visibleQuestions), [view]);
   const visibleItems = React.useMemo(() => new Set(view.visibleItems), [view]);
@@ -646,37 +651,37 @@ export function FormRenderer({
     frameTop.current?.scrollIntoView({ block: "start" });
   }, [page]);
 
-  // Validation rule messages show once a question was touched, and for everything after Next/submit.
-  const [touched, setTouched] = React.useState<ReadonlySet<string>>(new Set());
-  const [allShown, setAllShown] = React.useState(false);
-  const [attempt, setAttempt] = React.useState(0);
-  const touch = React.useCallback(
-    (id: string) => setTouched((s) => (s.has(id) ? s : new Set(s).add(id))),
-    [],
-  );
-  const [pageErrors, setPageErrors] = React.useState<Record<string, string>>({});
-
   // Hidden questions keep their answers in state (the server drops them); never write stale
   // closures: always build from the latest answers.
   const latest = React.useRef(answers);
   latest.current = answers;
   const setAnswer = React.useCallback(
     (id: string, value: AnswerValue | undefined) => {
+      // A disabled fieldset does not stop the signature canvas or a portalled picker.
+      if (submitting) return;
       const next = { ...latest.current };
       if (value === undefined) delete next[id];
       else next[id] = value;
       latest.current = next;
-      setPageErrors((p) => (Object.keys(p).length > 0 ? {} : p));
       onChange(next);
     },
-    [onChange],
+    [onChange, submitting],
   );
 
-  const serverErrors = React.useMemo(
+  const [held, setHeld] = React.useState(() => initialErrors(viewForm, answers, errors));
+  const errorState = syncErrors(viewForm, held, answers, errors);
+  if (errorState !== held) setHeld(errorState);
+  const leave = React.useCallback((id: string) => setHeld((s) => leaveQuestion(s, id)), []);
+  const shownErrors = React.useMemo(
     () =>
-      Object.fromEntries(Object.entries(errors ?? {}).map(([id, e]) => [id, fieldErrorText(t, e)])),
-    [errors, t],
+      Object.fromEntries(
+        Object.entries(visibleErrors(viewForm, answers, errorState))
+          .filter(([id]) => visible.has(id))
+          .map(([id, e]) => [id, fieldErrorText(t, e)]),
+      ),
+    [viewForm, answers, errorState, visible, t],
   );
+  const errorCount = Object.keys(shownErrors).length;
 
   const ctx: Ctx = {
     form,
@@ -686,9 +691,8 @@ export function FormRenderer({
     visibleItems,
     required,
     answers,
-    errors: { ...pageErrors, ...serverErrors },
-    rulesShown: (id) => allShown || touched.has(id),
-    touch,
+    errors: shownErrors,
+    leave,
     uid,
     uploadFile,
     files,
@@ -701,60 +705,63 @@ export function FormRenderer({
     text: renderText,
   };
 
-  const pageIds = page ? idsBySection.get(page) : undefined;
-  const summaryRef = React.useRef<HTMLDivElement>(null);
-  const summary = React.useMemo(() => {
-    const out: { id: string; title: string; message: string }[] = [];
-    walkQuestions(form, (q) => {
-      if (paged && !pageIds?.has(q.id)) return;
-      const error = ctx.errors[q.id];
-      const rules = allShown || touched.has(q.id) ? (view.failedRules[q.id] ?? []) : [];
-      const messages = [error, ...rules.map((r) => r.message).filter((m) => m !== error)];
-      for (const message of messages) {
-        if (message) out.push({ id: q.id, title: stripRichText(q.title), message });
-      }
-    });
-    return out;
-  }, [form, serverErrors, pageErrors, view, touched, allShown, paged, pageIds]);
-  // Errors arrive after a failed submit: bring the summary into view and focus it.
-  // Also re-run per attempt and per new server reply: the summary may already be showing.
+  const formRef = React.useRef<HTMLFormElement>(null);
+  // The question to scroll to and focus, once its page has rendered. A new object per request, so
+  // the same question is focused again on the next press.
+  const [target, setTarget] = React.useState<{ id: string } | null>(null);
+  function goTo(id: string) {
+    const section = form.sections.find((s) => idsBySection.get(s.id)?.has(id))?.id;
+    if (paged && section && section !== page) setWantedPage(section);
+    setTarget({ id });
+  }
+  // Declared after the page-change effect, so this scroll wins over its scroll to the top.
   React.useEffect(() => {
-    const el = summaryRef.current;
-    if (!el) return;
-    el.scrollIntoView({ block: "center" });
-    el.focus({ preventScroll: true });
-  }, [summary.length > 0, attempt, errors]);
+    // A disabled field cannot take focus: a refusal is shown once the Form is enabled again.
+    if (!target || submitting) return;
+    const field = formRef.current?.querySelector(
+      `[data-qid="${CSS.escape(target.id)}"] [data-field]`,
+    );
+    if (!field) return;
+    field.parentElement?.scrollIntoView({ block: "center" });
+    const controls = field.querySelectorAll<HTMLElement>(
+      "input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),canvas",
+    );
+    // A matrix renders a wide and a narrow set of radios; only one of them is displayed.
+    const shown = Array.from(controls).filter((c) => c.getClientRects().length > 0);
+    (shown.find((c) => c.dataset.missing) ?? shown[0])?.focus({ preventScroll: true });
+    setTarget(null);
+  }, [target, page, submitting]);
 
-  // Server errors on another page: open the first page that has one.
+  // A server refusal is a blocked press too.
   React.useEffect(() => {
-    if (!paged || !errors || pageIds === undefined) return;
-    const ids = Object.keys(errors);
-    if (ids.length === 0 || ids.some((id) => pageIds.has(id))) return;
-    const target = sim.visibleSections.find((s) => ids.some((id) => idsBySection.get(s)?.has(id)));
-    if (target) setWantedPage(target);
+    const id = sim.visibleQuestions.find((q) => errors?.[q]);
+    if (id) goTo(id);
   }, [errors]);
 
-  function goTo(id: string) {
-    const el = document.querySelector<HTMLElement>(`[data-qid="${CSS.escape(id)}"]`);
-    el?.scrollIntoView({ block: "center" });
-    el?.querySelector<HTMLElement>("input,textarea,select,button")?.focus({ preventScroll: true });
-  }
-
-  /** Errors that block leaving the current page (or submitting, when not paged); reveals rule messages. */
-  function pageBlocked(): boolean {
-    if (pageIds) setTouched((s) => new Set([...s, ...pageIds]));
-    const found = collectErrors(form, answers, pageIds);
-    setPageErrors(
-      Object.fromEntries(Object.entries(found).map(([id, e]) => [id, fieldErrorText(t, e)])),
+  /** Next checks the page, Submit (`scope` absent) the whole Form. */
+  function pageBlocked(scope?: ReadonlySet<string>): boolean {
+    const found = collectErrors(form, answers, scope);
+    setHeld((s) => pressButton(s, found, scope));
+    if (Object.keys(found).length === 0) return false;
+    const first = sim.visibleQuestions.find(
+      (id) => found[id] || ((!scope || scope.has(id)) && errorState.refused[id]),
     );
-    return Object.keys(found).length > 0;
+    if (first) goTo(first);
+    return true;
   }
 
   function move(delta: 1 | -1) {
     const target = delta === 1 ? nextPage : prevPage;
-    if (delta === 1 && pageBlocked()) return;
+    if (delta === 1 && pageBlocked(page ? idsBySection.get(page) : undefined)) return;
     if (target) setWantedPage(target);
   }
+
+  // Always mounted: a live region announces only changes to content it already holds.
+  const count = (
+    <p aria-live="polite" className="self-center text-base text-[color:var(--co-error)]">
+      {errorState.blocked && errorCount > 0 ? t.toCheck(errorCount) : null}
+    </p>
+  );
 
   return (
     <Frame
@@ -764,7 +771,7 @@ export function FormRenderer({
         paged || readOnly ? null : (
           <Progress
             t={t}
-            answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
+            answered={sim.answeredQuestions.length}
             total={sim.visibleQuestions.length}
           />
         )
@@ -773,17 +780,19 @@ export function FormRenderer({
       <div ref={frameTop} className="scroll-mt-4" />
       <Logo form={form} />
       <form
+        ref={formRef}
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
           if (!onSubmit || submitting) return;
-          setAllShown(true);
-          setAttempt((n) => n + 1);
           if (pageBlocked()) return;
           onSubmit();
         }}
       >
-        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+        <fieldset
+          disabled={readOnly || submitting}
+          className="m-0 min-w-0 border-0 p-0 disabled:[&_canvas]:pointer-events-none"
+        >
           <h1
             className={`mb-12 text-4xl font-semibold tracking-tight text-balance ${
               form.logo?.align === "center" ? "text-center" : ""
@@ -801,33 +810,8 @@ export function FormRenderer({
               role="status"
               className="-mt-6 mb-8 border-l-2 border-[color:var(--co-border)] py-1 pl-4 text-base text-[color:var(--co-muted)]"
             >
-              หน้านี้ซ่อนอยู่ตามเงื่อนไข ผู้ตอบจะไม่เห็นหน้านี้จนกว่าเงื่อนไขจะเป็นจริง
+              ส่วนนี้ซ่อนอยู่ตามเงื่อนไข ผู้ตอบจะไม่เห็นส่วนนี้จนกว่าเงื่อนไขจะเป็นจริง
             </p>
-          ) : null}
-          {summary.length > 0 ? (
-            <div
-              ref={summaryRef}
-              tabIndex={-1}
-              role="alert"
-              className="mb-10 border-l-2 border-[color:var(--co-error)] py-1 pl-4 focus-visible:outline-none"
-            >
-              <p className="font-medium text-[color:var(--co-error)]">
-                {t.toCheck(summary.length)}
-              </p>
-              <ul className="mt-2 space-y-1">
-                {summary.map((s, i) => (
-                  <li key={`${s.id}-${i}`}>
-                    <button
-                      type="button"
-                      onClick={() => goTo(s.id)}
-                      className={`min-h-11 text-left text-base underline underline-offset-4 ${focusRing}`}
-                    >
-                      {s.title}: {s.message}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
           ) : null}
           {form.sections.map((section) => {
             const shown = paged ? section.id === page : sim.visibleSections.includes(section.id);
@@ -890,16 +874,20 @@ export function FormRenderer({
                   {submitting ? t.submitting : (submitLabel ?? t.submit)}
                 </button>
               ) : null}
+              {count}
             </div>
           ) : onSubmit ? (
-            <button
-              type="submit"
-              disabled={submitting}
-              onMouseDown={keepFocus}
-              className={`${primaryButton} mt-2 w-full @md:w-auto`}
-            >
-              {submitting ? t.submitting : (submitLabel ?? t.submit)}
-            </button>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="submit"
+                disabled={submitting}
+                onMouseDown={keepFocus}
+                className={`${primaryButton} w-full @md:w-auto`}
+              >
+                {submitting ? t.submitting : (submitLabel ?? t.submit)}
+              </button>
+              {count}
+            </div>
           ) : null}
         </fieldset>
       </form>

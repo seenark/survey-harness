@@ -137,7 +137,7 @@ Features behave as they do today. The redesign may show data the system already 
 ### Connecting AI clients
 
 81. As an admin, I want one การเชื่อมต่อ page with the MCP URL and a copy button, so that connecting lives in one place.
-82. As an admin, I want step-by-step instructions for Claude, ChatGPT and Cursor on that page, so that I can connect the client I use.
+82. As an admin, I want step-by-step instructions for Claude, ChatGPT and VS Code on that page, so that I can connect the client I use.
 83. As an admin, I want every connected AI client listed with when it connected and when it was last used, so that I see which clients are active.
 84. As an admin, I want to revoke a client with a confirmation, so that a client I no longer use cannot keep editing my Forms.
 

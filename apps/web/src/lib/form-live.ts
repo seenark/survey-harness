@@ -3,6 +3,7 @@ import { walkQuestions } from "@coforms/engine";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { fetchForm, type FormDetail } from "@/lib/forms";
+import { connectLive, type LiveStatus } from "@/lib/live-source";
 import type { Blocker } from "@/lib/messages";
 
 export type DraftStatus = {
@@ -53,7 +54,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: init?.body ? { "content-type": "application/json" } : undefined,
   });
-  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path} failed: ${res.status}`);
+  if (!res.ok) {
+    throw new Error(`${init?.method ?? "GET"} ${path} failed: ${res.status}`, {
+      cause: await res.json().catch(() => null),
+    });
+  }
   return res.json();
 }
 
@@ -90,14 +95,34 @@ export type TextEditInput = {
     | "ending.body"
     | "option";
   optionValue?: string;
+  /** The text the editor opened with. */
+  from: string;
   value: string;
 };
+/** A refused text edit; `current` is the Draft's text when the code is `text_conflict`. */
+export class TextEditError extends Error {
+  constructor(
+    readonly code: string | undefined,
+    readonly current: string | undefined,
+  ) {
+    super("text edit refused");
+  }
+}
 /** Saves text edits as one admin Revision; the canvas updates through the live events. */
-export const patchText = (formId: string, edits: TextEditInput[]) =>
-  request<{ revision: number }>(`${base(formId)}/draft/text`, {
+export async function patchText(formId: string, edits: TextEditInput[]): Promise<void> {
+  const res = await fetch(`${base(formId)}/draft/text`, {
     method: "PATCH",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ edits }),
   });
+  if (res.ok) return;
+  const body = (await res.json().catch(() => null)) as {
+    code?: string;
+    current?: string;
+  } | null;
+  throw new TextEditError(body?.code, body?.current);
+}
 
 /** Ids of questions that are new or differ (own fields, not children) between two documents. */
 export function changedQuestionIds(prev: Form, next: Form): Set<string> {
@@ -119,7 +144,7 @@ export function changedQuestionIds(prev: Form, next: Form): Set<string> {
 const HIGHLIGHT_MS = 4000;
 const REFRESH_DEBOUNCE_MS = 80;
 
-export type PreviewData = {
+export type FormLiveData = {
   form: FormDetail;
   status: DraftStatus | null;
   publication: Publication | null;
@@ -128,15 +153,12 @@ export type PreviewData = {
   revisions: RevisionItem[];
   /** Question ids that changed in the latest update; cleared after a few seconds. */
   highlighted: ReadonlySet<string>;
-  connected: boolean;
+  connection: LiveStatus;
   refresh: () => void;
 };
 
-/**
- * Live data for the preview page: loads everything, then refetches on every server event.
- * EventSource reconnects by itself; each (re)connect triggers a refetch to catch up.
- */
-export function usePreviewData(initial: FormDetail): PreviewData {
+/** Live data for a Form's pages: loads everything, then refetches on every server event and (re)connect. */
+export function useFormLiveData(initial: FormDetail): FormLiveData {
   const formId = initial.id;
   const [form, setForm] = useState(initial);
   const [status, setStatus] = useState<DraftStatus | null>(null);
@@ -145,7 +167,7 @@ export function usePreviewData(initial: FormDetail): PreviewData {
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [revisions, setRevisions] = useState<RevisionItem[]>([]);
   const [highlighted, setHighlighted] = useState<ReadonlySet<string>>(new Set());
-  const [connected, setConnected] = useState(false);
+  const [connection, setConnection] = useState<LiveStatus>("connecting");
   const documentRef = useRef(initial.document);
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -181,23 +203,17 @@ export function usePreviewData(initial: FormDetail): PreviewData {
   }, [load]);
 
   useEffect(() => {
-    const source = new EventSource(`${base(formId)}/events`, { withCredentials: true });
-    source.onopen = () => {
-      setConnected(true);
-      refresh();
-    };
-    source.onerror = () => setConnected(false);
-    for (const type of [
-      "draft_changed",
-      "tests_changed",
-      "comments_changed",
-      "publish_changed",
-      "activity",
-    ]) {
-      source.addEventListener(type, refresh);
-    }
+    const disconnect = connectLive(`${base(formId)}/events`, {
+      types: ["draft_changed", "tests_changed", "comments_changed", "publish_changed", "activity"],
+      onEvent: refresh,
+      onOpen: () => {
+        setConnection("open");
+        refresh();
+      },
+      onLost: () => setConnection("lost"),
+    });
     return () => {
-      source.close();
+      disconnect();
       clearTimeout(pending.current);
       clearTimeout(highlightTimer.current);
     };
@@ -211,17 +227,17 @@ export function usePreviewData(initial: FormDetail): PreviewData {
     comments,
     revisions,
     highlighted,
-    connected,
+    connection,
     refresh,
   };
 }
 
-/** The layout calls usePreviewData once and shares it with the sub-pages through this context. */
-export type PreviewContextValue = PreviewData & { openReadiness: () => void };
-export const PreviewContext = createContext<PreviewContextValue | null>(null);
+/** The layout calls useFormLiveData once and shares it with the sub-pages through this context. */
+export type FormLiveContextValue = FormLiveData & { openReadiness: () => void };
+export const FormLiveContext = createContext<FormLiveContextValue | null>(null);
 
-export function usePreview(): PreviewContextValue {
-  const data = useContext(PreviewContext);
-  if (!data) throw new Error("usePreview must be used inside the Form layout");
+export function useFormLive(): FormLiveContextValue {
+  const data = useContext(FormLiveContext);
+  if (!data) throw new Error("useFormLive must be used inside the Form layout");
   return data;
 }

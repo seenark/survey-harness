@@ -4,11 +4,12 @@ import { Link, Outlet, createFileRoute } from "@tanstack/react-router";
 import { ChevronLeftIcon, RocketIcon } from "lucide-react";
 import { useState } from "react";
 
-import { ReadinessSheet } from "@/components/preview/publish-panel";
-import { ReadinessLabel } from "@/components/preview/status-badges";
+import { ReadinessSheet } from "@/components/readiness/publish-panel";
+import { ReadinessLabel } from "@/components/readiness/status-badges";
 import { NotFoundError, fetchForm } from "@/lib/forms";
 import { ErrorState } from "@/components/states";
-import { PreviewContext, usePreviewData } from "@/lib/preview";
+import { FormLiveContext, useFormLiveData } from "@/lib/form-live";
+import { FORM_WIDTH } from "@/lib/form-width";
 
 export const Route = createFileRoute("/_auth/forms/$id")({
   loader: ({ params }) => fetchForm(params.id),
@@ -34,9 +35,15 @@ const TABS = [
   { to: "/forms/$id/settings", label: "ตั้งค่า" },
 ] as const;
 
+const CONNECTION_LABELS = {
+  connecting: "กำลังเชื่อมต่อ",
+  open: "เชื่อมต่อสดอยู่",
+  lost: "กำลังเชื่อมต่อใหม่",
+} as const;
+
 function FormLayout() {
   const initial = Route.useLoaderData();
-  const data = usePreviewData(initial);
+  const data = useFormLiveData(initial);
   const [sheetOpen, setSheetOpen] = useState(false);
   const openSheet = () => setSheetOpen(true);
 
@@ -57,10 +64,10 @@ function FormLayout() {
   );
 
   return (
-    <PreviewContext.Provider value={{ ...data, openReadiness: openSheet }}>
+    <FormLiveContext.Provider value={{ ...data, openReadiness: openSheet }}>
       <div className="pb-24 sm:pb-0">
         <header className="bar-translucent sticky top-12 z-30 border-b">
-          <div className="mx-auto max-w-6xl space-y-2 px-4 py-2">
+          <div className={cn(FORM_WIDTH, "space-y-2 py-2")}>
             <div className="flex items-center gap-3">
               <Link
                 to="/forms"
@@ -74,10 +81,10 @@ function FormLayout() {
               </h1>
               <span
                 role="img"
-                aria-label={data.connected ? "เชื่อมต่อสดอยู่" : "กำลังเชื่อมต่อใหม่"}
+                aria-label={CONNECTION_LABELS[data.connection]}
                 className={cn(
                   "size-2 shrink-0 rounded-full transition-colors",
-                  data.connected ? "bg-success" : "bg-muted-foreground/40",
+                  data.connection === "open" ? "bg-success" : "bg-muted-foreground/40",
                 )}
               />
               <ReadinessLabel
@@ -112,6 +119,6 @@ function FormLayout() {
           refresh={data.refresh}
         />
       </div>
-    </PreviewContext.Provider>
+    </FormLiveContext.Provider>
   );
 }

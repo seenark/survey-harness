@@ -12,22 +12,14 @@ const IMAGE_PREFIX = imageKey("");
 
 export type CleanupResult = { partials: number; files: number };
 
-/** Deletes the stored objects, then the rows, so a failed run is retried on the next one. */
-async function deleteFiles(
-  db: Database,
-  storage: Storage,
-  files: { id: string; storageKey: string }[],
-) {
-  await Promise.all(files.map((f) => storage.delete(f.storageKey)));
-  await db.uploadedFile.deleteMany({ where: { id: { in: files.map((f) => f.id) } } });
-}
-
 /**
- * Housekeeping: expired PartialResponses with their files, uploads that never completed within
- * 24 h, attached files that belong to no PartialResponse, Response or TestResponse, and objects
- * under `uploads/` with no UploadedFile row older than 1 h (a replayed or abandoned presigned PUT).
+ * Housekeeping: expired PartialResponses with their file rows, rows of uploads that never completed
+ * within 24 h or of attached files that belong to no PartialResponse, Response or TestResponse, and
+ * objects under `uploads/` older than 1 h that no row points at. This is the only place that deletes
+ * an attached file's object, since copies of a Partial response share it.
  * CIMD OAuth clients with no consent or refresh token are dropped after 24 h.
  * Image files are kept while the Draft, any Revision or any Version lists them in `images`.
+ * `files` counts the objects deleted.
  */
 export async function runCleanup({
   db,
@@ -38,15 +30,10 @@ export async function runCleanup({
   storage: Storage;
   now?: Date;
 }): Promise<CleanupResult> {
-  const expired = await db.partialResponse.findMany({
+  const { count: partials } = await db.partialResponse.deleteMany({
     where: { expiresAt: { lte: now } },
-    select: { id: true, uploadedFiles: { select: { id: true, storageKey: true } } },
   });
-  const expiredFiles = expired.flatMap((p) => p.uploadedFiles);
-  await deleteFiles(db, storage, expiredFiles);
-  await db.partialResponse.deleteMany({ where: { id: { in: expired.map((p) => p.id) } } });
-
-  const stale = await db.uploadedFile.findMany({
+  await db.uploadedFile.deleteMany({
     where: {
       OR: [
         {
@@ -61,9 +48,7 @@ export async function runCleanup({
         },
       ],
     },
-    select: { id: true, storageKey: true },
   });
-  await deleteFiles(db, storage, stale);
 
   const cutoff = now.getTime() - ORPHAN_OBJECT_MIN_AGE_MS;
   const old = (await storage.list(UPLOAD_PREFIX)).filter((o) => o.lastModified.getTime() < cutoff);
@@ -78,6 +63,7 @@ export async function runCleanup({
         })
       ).map((f) => f.storageKey),
     );
+    // Safe to delete after the query: rows are only copied from rows, so none can appear now.
     const gone = batch.filter((o) => !known.has(o.key));
     await Promise.all(gone.map((o) => storage.delete(o.key)));
     orphans += gone.length;
@@ -114,8 +100,5 @@ export async function runCleanup({
     },
   });
 
-  return {
-    partials: expired.length,
-    files: expiredFiles.length + stale.length + orphans + images,
-  };
+  return { partials, files: orphans + images };
 }

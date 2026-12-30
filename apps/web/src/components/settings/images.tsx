@@ -1,20 +1,14 @@
-import type { Form } from "@coforms/engine";
+import { IMAGE_MAX_BYTES, IMAGE_TYPES, publicImageUrl, type Form } from "@coforms/engine";
 import { Button } from "@coforms/ui/components/button";
 import { Trash2Icon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ImageInUseError, removeImage, uploadImage } from "@/lib/forms";
-import { usePreview } from "@/lib/preview";
-
-export const IMAGE_TYPES = "image/png,image/jpeg,image/webp";
-const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-
-/** Public URL of a stored image file. */
-export const imageFileUrl = (fileId: string) => `/api/public/images/${fileId}`;
+import { useFormLive } from "@/lib/form-live";
 
 /** The Form's image library: thumbnails, upload and removal (refused while an item still uses the image). */
 export function ImageLibrary({ formId, document }: { formId: string; document: Form }) {
-  const { refresh } = usePreview();
+  const { refresh } = useFormLive();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -49,7 +43,7 @@ export function ImageLibrary({ formId, document }: { formId: string; document: F
           {images.map((image) => (
             <li key={image.id} className="flex items-center gap-3 rounded-md border p-2">
               <img
-                src={imageFileUrl(image.fileId)}
+                src={publicImageUrl(image.fileId)}
                 alt={image.alt ?? image.id}
                 className="size-14 shrink-0 rounded border bg-background object-contain"
               />
@@ -75,7 +69,7 @@ export function ImageLibrary({ formId, document }: { formId: string; document: F
       <input
         ref={input}
         type="file"
-        accept={IMAGE_TYPES}
+        accept={IMAGE_TYPES.join(",")}
         className="sr-only"
         aria-label="อัปโหลดรูป"
         onChange={(event) => {

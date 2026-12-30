@@ -1,6 +1,7 @@
 import { Card } from "@coforms/ui/components/card";
 
 import {
+  answerText,
   fileUrl,
   formatSubmitted,
   type TableCell,
@@ -33,7 +34,7 @@ function Cell({ formId, cell }: { formId: string; cell: TableCell }) {
       </a>
     );
   }
-  if (!cell.files?.length) return <>{cell.text}</>;
+  if (!cell.files?.length) return <>{answerText(cell)}</>;
   return (
     <span className="flex flex-col gap-0.5">
       {cell.files.map((f) => (

@@ -1,9 +1,20 @@
 import { Elysia } from "elysia";
 
+import { hasBrokenText } from "../clean-text";
 import { publishWorkspace } from "../events";
 import type { RouteDeps } from "./publish";
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
+
+/** The id in the path, or null when it is not one that could be stored. */
+function decodeClientId(raw: string) {
+  try {
+    const id = decodeURIComponent(raw);
+    return hasBrokenText(id) ? null : id;
+  } catch {
+    return null;
+  }
+}
 
 /** AI clients the signed-in admin authorised (a consent or a live refresh token), and revoking them. */
 export const clientsRoutes = ({ db, sessionWorkspace }: RouteDeps) =>
@@ -77,7 +88,8 @@ export const clientsRoutes = ({ db, sessionWorkspace }: RouteDeps) =>
     .delete("/api/oauth-clients/*", async ({ request, params, status }) => {
       const current = await sessionWorkspace(request);
       if (!current) return unauthorized();
-      const clientId = decodeURIComponent(params["*"]);
+      const clientId = decodeClientId(params["*"]);
+      if (clientId === null) return status(404, { error: "Client not found" });
       const where = { userId: current.user.id, clientId };
       const [consents, refresh, access] = await db.$transaction([
         db.oauthConsent.deleteMany({ where }),

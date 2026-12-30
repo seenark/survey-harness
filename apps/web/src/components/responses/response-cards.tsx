@@ -1,4 +1,4 @@
-import { formatSubmitted, type TableRow } from "./responses-api";
+import { answerText, formatSubmitted, type TableRow } from "./responses-api";
 
 /** Phone layout: one card per response with the first two answers as a preview. */
 export function ResponseCards({
@@ -13,7 +13,7 @@ export function ResponseCards({
       {rows.map((row) => {
         const [version, submitted, ...answers] = row.cells;
         const preview = answers
-          .map((c) => c.text || c.files?.map((f) => f.filename).join(", ") || "")
+          .map((c) => answerText(c) || c.files?.map((f) => f.filename).join(", ") || "")
           .filter(Boolean)
           .slice(0, 2);
         return (

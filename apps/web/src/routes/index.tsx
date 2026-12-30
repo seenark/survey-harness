@@ -3,9 +3,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { HTML_ATTRS, Landing } from "@/components/landing/landing";
 import landingCss from "@/components/landing/landing.css?url";
 
-const TITLE = "coforms: แบบสอบถามออนไลน์ที่สร้างผ่านแชตกับ AI สำหรับทีมธุรกิจ";
+const TITLE = "coforms: ฟอร์มออนไลน์ที่สร้างผ่านแชตกับ AI สำหรับทีมธุรกิจ";
 const DESCRIPTION =
-  "สร้างแบบสอบถามผ่านแชตกับ Claude, ChatGPT หรือ Cursor ที่คุณใช้อยู่ ระบบตรวจตรรกะและชุดทดสอบก่อนเผยแพร่ แล้วส่งลิงก์ให้ผู้ตอบ";
+  "สร้างฟอร์มผ่านแชตกับ Claude, ChatGPT หรือ VS Code ที่คุณใช้อยู่ ระบบตรวจตรรกะและชุดทดสอบก่อนเผยแพร่ แล้วส่งลิงก์ให้ผู้ตอบ";
 
 // The kit's page-level state, set before first paint: html attributes, and the hero entrance guard.
 const BOOT = `(function(){var d=document.documentElement,a=${JSON.stringify(HTML_ATTRS)};for(var k in a)d.dataset[k]=a[k];d.dataset.motion='';d.classList.add('m-enter','mo-js');setTimeout(function(){d.classList.add('m-enter-done')},700);setTimeout(function(){d.classList.add('mo-safe')},2500)})()`;
