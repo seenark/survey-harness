@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { applyDraftOperations } from "./domain/forms";
+import { deleteTestCase, upsertTestCase } from "./domain/test-cases";
 import { mcpClient } from "./mcp/test-client";
 import { app, baseUrl, setupForm } from "./public-test-support";
 import { db } from "./services";
@@ -74,6 +75,50 @@ describe("what goes live is what was checked", () => {
     const body = (await res.json()) as { blockers: { code: string }[] };
     expect(body.blockers.map((b) => b.code)).toContain("validation_errors");
     expect(await db.version.count({ where: { formId: s.formId } })).toBe(0);
+  });
+
+  test("a test case saved while a rename holds the Draft is checked against the new ids", async () => {
+    const s = await setup();
+    const { result } = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "formId" FROM "draft" WHERE "formId" = ${s.formId} FOR UPDATE`;
+      const request = {
+        result: upsertTestCase(db, {
+          workspaceId: s.workspace.id,
+          formId: s.formId,
+          testCase: { name: "late", answers: { q_name: "Ada" }, expect: {} },
+        }),
+      };
+      // A request that does not wait for the lock finishes first and fails the assertions below.
+      await Promise.race([lockWaiter(), request.result]);
+      const draft = await tx.draft.findUniqueOrThrow({ where: { formId: s.formId } });
+      const document = draft.document as { sections: { items: { id: string }[] }[] };
+      document.sections[0]!.items[0]!.id = "q_full_name";
+      await tx.draft.update({ where: { formId: s.formId }, data: { document } });
+      return request;
+    });
+
+    expect(await result).toMatchObject({ ok: false, kind: "invalid" });
+    expect(await db.testCase.count({ where: { formId: s.formId, name: "late" } })).toBe(0);
+  });
+
+  test("a test case is not deleted while publish holds the Draft", async () => {
+    const s = await setup();
+    const { result } = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "formId" FROM "draft" WHERE "formId" = ${s.formId} FOR UPDATE`;
+      const request = {
+        result: deleteTestCase(db, {
+          workspaceId: s.workspace.id,
+          formId: s.formId,
+          name: "smoke",
+        }),
+      };
+      await Promise.race([lockWaiter(), request.result]);
+      expect(await tx.testCase.count({ where: { formId: s.formId } })).toBe(1);
+      return request;
+    });
+
+    expect((await result).ok).toBe(true);
+    expect(await db.testCase.count({ where: { formId: s.formId } })).toBe(0);
   });
 
   test("an edit and its reversal leave nothing to publish, and publishing settles the request", async () => {

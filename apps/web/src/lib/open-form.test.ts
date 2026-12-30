@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Me } from "./me";
 import { openForm, partialFollower, rememberPartial, type PartialNetwork } from "./open-form";
 import { PartialExpiredError, PartialNotFoundError, type LoadedPartial } from "./public-api";
-import { createSaveQueue, type KeyValueStore } from "./save-queue";
+import { createSaveQueue, type KeyValueStore, type Unsaved } from "./save-queue";
 
 const ada: Me = {
   user: { id: "ada", name: "Ada", email: "a@example.com", image: null },
@@ -19,6 +19,11 @@ function memory(): KeyValueStore {
     removeItem: (k) => void map.delete(k),
   };
 }
+
+const merge = (saved: LoadedPartial["answers"], changes: Unsaved["answers"]) =>
+  Object.fromEntries(
+    Object.entries({ ...saved, ...changes }).filter(([, value]) => value !== null),
+  ) as LoadedPartial["answers"];
 
 const partial = (answers: LoadedPartial["answers"]) => ({ answers, files: [] }) as never;
 const stored = (storage: KeyValueStore) => storage.getItem("coforms:partial:car");
@@ -48,10 +53,11 @@ const open = (storage: KeyValueStore, network: PartialNetwork, link: string | nu
   openForm({ slug: "car", link, storage, network });
 
 /** A queue that already holds `name` unsaved under `token`, as after a closed tab. */
-function leftBehind(storage: KeyValueStore, token: string) {
+function leftBehind(storage: KeyValueStore, token: string | null, me: Me | null = null) {
   const queue = createSaveQueue({
     slug: "car",
     storage,
+    owner: () => me?.user.id ?? null,
     send: async () => {},
     failed: () => "retry",
     onStatus: () => {},
@@ -119,7 +125,7 @@ describe("opening a Form", () => {
   test("unsaved changes follow a Member's new token, never to another Member", async () => {
     for (const [me, carryFrom] of [
       [ada, "t1"],
-      [bo, undefined],
+      [bo, null],
     ] as const) {
       const storage = memory();
       rememberPartial(storage, "car", "t1", ada);
@@ -127,8 +133,85 @@ describe("opening a Form", () => {
       const network = server({ token: "other", answers: {}, me });
       const opening = await open(storage, network);
       expect(opening).toMatchObject({ kind: "resumed", token: "t2" });
-      expect("carryFrom" in opening && opening.carryFrom).toBe(carryFrom ?? false);
+      expect("carryFrom" in opening && opening.carryFrom).toBe(carryFrom);
     }
+  });
+});
+
+describe("a shared browser", () => {
+  /** Anyone can start; only Members in `linked` have a Partial response on the server. */
+  function shared(who: { me: Me | null }, linked: Record<string, string> = {}) {
+    const network: PartialNetwork = {
+      fetchMe: async () => who.me,
+      resumeMemberPartial: async () => {
+        const token = linked[who.me!.user.id];
+        return token ? { token } : null;
+      },
+      fetchPartial: async (token) => partial({ name: token }),
+      forkPartial: async (token) => `copy of ${token}`,
+    };
+    return network;
+  }
+
+  /** What the queue would restore for `me` before the first save. */
+  function typed(storage: KeyValueStore, me: Me | null) {
+    const queue = createSaveQueue({
+      slug: "car",
+      storage,
+      owner: () => me?.user.id ?? null,
+      // Never settles: restoring starts a save that must not end.
+      send: () => new Promise<void>(() => {}),
+      failed: () => "retry",
+      onStatus: () => {},
+      schedule: () => () => {},
+    });
+    return queue.open(null, {}).answers;
+  }
+
+  test("nobody gets a Member's answers, link copy or unsaved text, and the Member finds them", async () => {
+    const storage = memory();
+    const who: { me: Me | null } = { me: ada };
+    const network = shared(who);
+    await open(storage, network, "theirs");
+    rememberPartial(storage, "car", "copy of theirs", ada);
+    leftBehind(storage, null, ada);
+
+    for (const me of [null, bo]) {
+      who.me = me;
+      expect(await open(storage, network)).toMatchObject({ kind: "fresh" });
+      expect(typed(storage, me)).toEqual({});
+    }
+    who.me = ada;
+    expect(await open(storage, network)).toMatchObject({ token: "copy of theirs" });
+    expect(typed(storage, ada)).toEqual({ name: "Ada" });
+  });
+
+  test("answers typed before signing in become the Member's", async () => {
+    const storage = memory();
+    const who: { me: Me | null } = { me: ada };
+    const network = shared(who);
+    rememberPartial(storage, "car", "t1", null);
+    leftBehind(storage, null);
+    expect(await open(storage, network)).toMatchObject({ kind: "resumed", token: "t1" });
+    expect(typed(storage, ada)).toEqual({ name: "Ada" });
+
+    who.me = null;
+    expect(await open(storage, network)).toMatchObject({ kind: "fresh" });
+    expect(typed(storage, null)).toEqual({});
+  });
+
+  test("a Member with their own answers leaves the anonymous ones alone", async () => {
+    const storage = memory();
+    const who: { me: Me | null } = { me: ada };
+    const network = shared(who, { ada: "mine" });
+    rememberPartial(storage, "car", "t1", null);
+    leftBehind(storage, null);
+    expect(await open(storage, network)).toMatchObject({ token: "mine" });
+    expect(typed(storage, ada)).toEqual({});
+
+    who.me = null;
+    expect(await open(storage, network)).toMatchObject({ token: "t1" });
+    expect(typed(storage, null)).toEqual({ name: "Ada" });
   });
 });
 
@@ -151,10 +234,11 @@ describe("a token another device replaced", () => {
     const queue = createSaveQueue({
       slug: "car",
       storage: memory(),
-      send: async () => {
+      owner: () => "ada",
+      send: async (take) => {
         await onPartial(token!, async (own) => {
           if (own !== state.token) throw new PartialNotFoundError();
-          state.answers = queue.current();
+          state.answers = merge(state.answers, take());
         });
       },
       failed: (error) => (error instanceof PartialNotFoundError ? "gone" : "retry"),

@@ -1,6 +1,7 @@
 import type { Answers, Form, SubmissionError } from "@coforms/engine";
 
 import type { FieldError, UploadRefusal } from "@/components/form-renderer/strings";
+import type { Unsaved } from "./save-queue";
 
 export type PublicForm = { versionNumber: number; document: Form };
 
@@ -67,9 +68,10 @@ export async function discardPartial(token: string): Promise<void> {
   if (!res.ok) throw new Error(`Could not discard saved answers (${res.status})`);
 }
 
+/** Merges `answers`, only the changed questions (`null`: cleared), into the saved ones. */
 export async function savePartial(
   token: string,
-  answers: Answers,
+  answers: Unsaved["answers"],
   sectionId?: string,
 ): Promise<void> {
   const res = await fetch(`/api/public/partials/${enc(token)}`, {

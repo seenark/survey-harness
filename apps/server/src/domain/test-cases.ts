@@ -66,6 +66,24 @@ export const testsLine = (status: DraftStatus) => {
   return `tests ${passing}/${status.tests.results.length} passing${uncovered > 0 ? `, ${uncovered} Condition(s) uncovered` : ""}`;
 };
 
+/**
+ * Runs `write` in a transaction that first takes the Draft row lock, so no rename or publish can
+ * commit between its checks and its writes. Null when the Form has no Draft in this workspace.
+ */
+function withLockedDraft<T>(
+  db: Database,
+  workspaceId: string,
+  formId: string,
+  write: (tx: Pick<Database, "draft" | "testCase">) => Promise<T>,
+): Promise<T | null> {
+  return db.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ formId: string }[]>`
+      SELECT d."formId" FROM "draft" d JOIN "form" f ON f."id" = d."formId"
+      WHERE d."formId" = ${formId} AND f."workspaceId" = ${workspaceId} FOR UPDATE OF d`;
+    return locked.length === 0 ? null : write(tx);
+  });
+}
+
 /** Creates or replaces (by name) a test case of the Draft; `createOnly` refuses a taken name. */
 export async function upsertTestCase(
   db: Database,
@@ -78,31 +96,29 @@ export async function upsertTestCase(
   },
 ): Promise<TestCaseResult> {
   const { workspaceId, formId, testCase } = input;
-  const owned = await db.form.findFirst({
-    where: { id: formId, workspaceId },
-    include: { draft: true },
-  });
-  if (!owned?.draft) return { ok: false, kind: "not_found" };
-  const status = await getDraftStatus(db, formId);
-  if (!status) return { ok: false, kind: "not_found" };
-  const problem = referenceCheck(status.document, testCase);
-  if (problem) return { ok: false, kind: "invalid", ...problem };
+  const written = await withLockedDraft(db, workspaceId, formId, async (tx) => {
+    const { document } = (await getDraftStatus(tx, formId))!;
+    const problem = referenceCheck(document, testCase);
+    if (problem) return { ok: false, kind: "invalid", ...problem } as const;
 
-  const data = { answers: testCase.answers as object, expect: testCase.expect as object };
-  const row = { formId, name: testCase.name, ...data };
-  let existing = false;
-  if (input.createOnly) {
-    // One statement, so the unique (formId, name) decides between concurrent saves.
-    const { count } = await db.testCase.createMany({ data: row, skipDuplicates: true });
-    if (count === 0) return { ok: false, kind: "exists" };
-  } else {
-    const found = await db.testCase.findUnique({
+    const data = { answers: testCase.answers as object, expect: testCase.expect as object };
+    const row = { formId, name: testCase.name, ...data };
+    if (input.createOnly) {
+      // The unique (formId, name) refuses a taken name.
+      const { count } = await tx.testCase.createMany({ data: row, skipDuplicates: true });
+      if (count === 0) return { ok: false, kind: "exists" } as const;
+      return { ok: true, existing: false } as const;
+    }
+    const found = await tx.testCase.findUnique({
       where: { formId_name: { formId, name: testCase.name } },
     });
-    existing = found !== null;
-    if (found) await db.testCase.update({ where: { id: found.id }, data });
-    else await db.testCase.create({ data: row });
-  }
+    if (found) await tx.testCase.update({ where: { id: found.id }, data });
+    else await tx.testCase.create({ data: row });
+    return { ok: true, existing: found !== null } as const;
+  });
+  if (!written) return { ok: false, kind: "not_found" };
+  if (!written.ok) return written;
+  const { existing } = written;
   publish(formId, { type: "tests_changed" });
   await recordActivity(
     db,
@@ -123,16 +139,14 @@ export async function deleteTestCase(
   input: { workspaceId: string; formId: string; name: string },
 ): Promise<DeleteTestResult> {
   const { workspaceId, formId, name } = input;
-  const owned = await db.form.findFirst({
-    where: { id: formId, workspaceId },
-    select: { id: true },
+  const deleted = await withLockedDraft(db, workspaceId, formId, async (tx) => {
+    const removed = await tx.testCase.deleteMany({ where: { formId, name } });
+    if (removed.count > 0) return { ok: true } as const;
+    const all = await tx.testCase.findMany({ where: { formId }, select: { name: true } });
+    return { ok: false, kind: "unknown_test", names: all.map((t) => t.name) } as const;
   });
-  if (!owned) return { ok: false, kind: "not_found" };
-  const removed = await db.testCase.deleteMany({ where: { formId, name } });
-  if (removed.count === 0) {
-    const all = await db.testCase.findMany({ where: { formId }, select: { name: true } });
-    return { ok: false, kind: "unknown_test", names: all.map((t) => t.name) };
-  }
+  if (!deleted) return { ok: false, kind: "not_found" };
+  if (!deleted.ok) return deleted;
   publish(formId, { type: "tests_changed" });
   await recordActivity(db, formId, "test_deleted", { name });
   const status = await getDraftStatus(db, formId);

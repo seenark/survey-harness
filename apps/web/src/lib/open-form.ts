@@ -1,6 +1,6 @@
 import type { Me } from "./me";
 import { PartialExpiredError, PartialNotFoundError, type LoadedPartial } from "./public-api";
-import type { KeyValueStore } from "./save-queue";
+import { unsavedKey, type KeyValueStore } from "./save-queue";
 
 export type PartialNetwork = {
   fetchMe: () => Promise<Me | null>;
@@ -24,11 +24,15 @@ export type Opening =
       | { kind: "gone"; reason: "expired" | "missing"; token: string }
     ));
 
-const tokenKey = (slug: string) => `coforms:partial:${slug}`;
+/*
+ * A browser may be shared, so what it holds for a Form is kept per owner: one slot for each Member
+ * and one for people who are not signed in. Nobody reads another owner's slot.
+ */
+const ownerOf = (me: Me | null) => me?.user.id ?? null;
+const slot = (me: Me | null) => (me ? `:${me.user.id}` : "");
+const tokenKey = (slug: string, me: Me | null) => `coforms:partial:${slug}${slot(me)}`;
 /** Which copy came from which continue-later link: hash of the link's token to the copy's token. */
-const copiesKey = (slug: string) => `coforms:partial-copies:${slug}`;
-/** The Member whose token and unsaved changes this browser holds; absent for anyone else. */
-const memberKey = (slug: string) => `coforms:partial-member:${slug}`;
+const copiesKey = (slug: string, me: Me | null) => `coforms:partial-copies:${slug}${slot(me)}`;
 
 /**
  * 64-bit FNV-1a. A link's token is 256 random bits, so it cannot be recovered from this; and unlike
@@ -42,9 +46,9 @@ function linkHash(token: string) {
   return hash.toString(36);
 }
 
-function linkCopies(storage: KeyValueStore, slug: string): Record<string, string> {
+function linkCopies(storage: KeyValueStore, slug: string, me: Me | null): Record<string, string> {
   try {
-    return JSON.parse(storage.getItem(copiesKey(slug)) ?? "{}");
+    return JSON.parse(storage.getItem(copiesKey(slug, me)) ?? "{}");
   } catch {
     return {};
   }
@@ -57,30 +61,56 @@ const loadIfThere = (network: PartialNetwork, token: string) =>
     throw error;
   });
 
-export function rememberMember(storage: KeyValueStore, slug: string, me: Me | null) {
-  if (me) storage.setItem(memberKey(slug), me.user.id);
-  else storage.removeItem(memberKey(slug));
-}
-
 export function rememberPartial(
   storage: KeyValueStore,
   slug: string,
   token: string,
   me: Me | null,
 ) {
-  storage.setItem(tokenKey(slug), token);
-  rememberMember(storage, slug, me);
+  storage.setItem(tokenKey(slug, me), token);
 }
 
-export function forgetPartial(storage: KeyValueStore, slug: string) {
-  storage.removeItem(tokenKey(slug));
-  storage.removeItem(memberKey(slug));
+export function forgetPartial(storage: KeyValueStore, slug: string, me: Me | null) {
+  storage.removeItem(tokenKey(slug, me));
+}
+
+/**
+ * Whoever typed without signing in and then signs in keeps those answers: the anonymous slot
+ * becomes the Member's. It stays where it is when the Member already has answers of their own, here
+ * or on the server; then the token the server handed out for those is returned.
+ */
+async function adoptAnonymous(
+  storage: KeyValueStore,
+  network: PartialNetwork,
+  slug: string,
+  me: Me,
+): Promise<string | undefined> {
+  const typed = unsavedKey(slug, null, null);
+  const ownTyped = unsavedKey(slug, null, ownerOf(me));
+  if (storage.getItem(tokenKey(slug, me)) !== null || storage.getItem(ownTyped) !== null) return;
+  const token = storage.getItem(tokenKey(slug, null));
+  if (token === null && storage.getItem(typed) === null) return;
+  const mine = await network.resumeMemberPartial(slug, token ?? undefined);
+  if (mine && mine.token !== token) return mine.token;
+  const copies = { ...linkCopies(storage, slug, null), ...linkCopies(storage, slug, me) };
+  storage.removeItem(copiesKey(slug, null));
+  storage.setItem(copiesKey(slug, me), JSON.stringify(copies));
+  for (const [from, to] of [
+    [tokenKey(slug, null), tokenKey(slug, me)],
+    [typed, ownTyped],
+  ] as const) {
+    const value = storage.getItem(from);
+    if (value === null) continue;
+    // Removed first: a nearly full storage may not hold both.
+    storage.removeItem(from);
+    storage.setItem(to, value);
+  }
 }
 
 /**
  * Decides what opens: the copy of the link's answers (the same one on every opening), the Member's
- * or this browser's own Partial response, or a fresh Form. The stored token is removed only when it
- * answered 404 or 410 itself.
+ * own Partial response or that of whoever is not signed in, or a fresh Form. The stored token is
+ * removed only when it answered 404 or 410 itself.
  */
 export async function openForm(options: {
   slug: string;
@@ -92,14 +122,15 @@ export async function openForm(options: {
   const { slug, link, storage, network } = options;
   try {
     const me = await network.fetchMe();
-    const stored = storage.getItem(tokenKey(slug));
+    const issued = me ? await adoptAnonymous(storage, network, slug, me) : undefined;
+    const stored = storage.getItem(tokenKey(slug, me));
     let brokenLink = false;
     /** The link of the signed-in Member's own Partial response, which needs no copy. */
     let own: string | null = null;
     // A token from a link this browser did not create is someone else's: continue on a copy, so the
     // link's owner cannot read or overwrite what is typed here.
     if (link !== null && link !== stored) {
-      const copies = linkCopies(storage, slug);
+      const copies = linkCopies(storage, slug, me);
       const hash = linkHash(link);
       const known = copies[hash];
       const kept = known ? await loadIfThere(network, known) : null;
@@ -116,7 +147,7 @@ export async function openForm(options: {
         own = link;
       } else if (copy) {
         // Remembered before loading, so trying again does not make a second copy.
-        storage.setItem(copiesKey(slug), JSON.stringify({ ...copies, [hash]: copy }));
+        storage.setItem(copiesKey(slug, me), JSON.stringify({ ...copies, [hash]: copy }));
         const partial = await network.fetchPartial(copy);
         return { kind: "resumed", me, brokenLink, token: copy, partial };
       } else {
@@ -126,14 +157,10 @@ export async function openForm(options: {
 
     // A Member may have their own Partial response beside a copy: this browser stays on the copy
     // while it exists, or the next opening would hide what was typed on it.
-    const onCopy = stored !== null && Object.values(linkCopies(storage, slug)).includes(stored);
-    const owner = storage.getItem(memberKey(slug));
-    const stay =
-      !own && me && onCopy && (owner === null || owner === me.user.id)
-        ? await loadIfThere(network, stored)
-        : null;
+    const onCopy = stored !== null && Object.values(linkCopies(storage, slug, me)).includes(stored);
+    const stay = !own && me && onCopy ? await loadIfThere(network, stored) : null;
     const mine =
-      me && !stay ? await network.resumeMemberPartial(slug, own ?? stored ?? undefined) : null;
+      me && !stay ? await network.resumeMemberPartial(slug, own ?? stored ?? issued) : null;
     const token = mine?.token ?? own ?? stored;
     if (!token) return { kind: "fresh", me, brokenLink };
     let partial: LoadedPartial;
@@ -143,12 +170,11 @@ export async function openForm(options: {
       const expired = error instanceof PartialExpiredError;
       // A token the server has just handed out is not this browser's to drop.
       if (mine || !(expired || error instanceof PartialNotFoundError)) throw error;
-      forgetPartial(storage, slug);
+      forgetPartial(storage, slug, me);
       return { kind: "gone", me, brokenLink, reason: expired ? "expired" : "missing", token };
     }
-    // Another person's changes on a shared browser must not land on this Member's answers, and a
-    // copy's changes stay with the copy when the Member opens their own link.
-    const carry = mine && token !== stored && !(own && onCopy) && owner === me?.user.id;
+    // A copy's changes stay with the copy when the Member opens their own link.
+    const carry = mine && token !== stored && !(own && onCopy);
     return {
       kind: "resumed",
       me,

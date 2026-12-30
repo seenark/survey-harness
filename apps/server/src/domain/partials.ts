@@ -44,7 +44,7 @@ export type LoadPartialResult =
 
 /** Resolves a resume token to its PartialResponse and pinned Version document. */
 export async function loadPartial(
-  db: Database,
+  db: Pick<Database, "partialResponse">,
   token: string,
   now: Date = new Date(),
 ): Promise<LoadPartialResult> {
@@ -68,6 +68,20 @@ export async function loadPartial(
       memberUserId: row.memberUserId,
     },
   };
+}
+
+/**
+ * {@link loadPartial} with the row locked until the transaction ends. Save, fork, submit and discard
+ * all take this lock before anything else, so none of them reads answers another is changing. A
+ * token replaced while waiting for the lock is `not_found`.
+ */
+async function lockPartial(
+  tx: Pick<Database, "partialResponse" | "$queryRaw">,
+  token: string,
+  now: Date,
+) {
+  await tx.$queryRaw`SELECT "id" FROM "partialResponse" WHERE "tokenHash" = ${hashToken(token)} FOR UPDATE`;
+  return loadPartial(tx, token, now);
 }
 
 /** What a resume sees of the pinned Version after {@link repinToLatest}. */
@@ -194,14 +208,16 @@ export async function forkPartial(
   memberUserId?: string,
   now: Date = new Date(),
 ): Promise<{ ok: true; token: string } | { ok: false; kind: "not_found" | "expired" }> {
-  const loaded = await loadPartial(db, token, now);
-  if (!loaded.ok) return loaded;
-  const { id, formId, document, memberUserId: owner } = loaded.partial;
-  if (memberUserId && owner === memberUserId) return { ok: true, token };
   const forked = randomBytes(32).toString("base64url");
   return db.$transaction(async (tx) => {
-    // Holds off every delete of these rows until the copy's rows exist: an object the cleanup job
-    // finds without a row can never gain one.
+    const loaded = await lockPartial(tx, token, now);
+    if (!loaded.ok) return loaded;
+    const { partial: source } = loaded;
+    const { id, formId, document } = source;
+    if (memberUserId && source.memberUserId === memberUserId) return { ok: true, token } as const;
+    // `deleteUpload` does not take the Partial response's lock. This holds off every delete of these
+    // rows until the copy's rows exist: an object the cleanup job finds without a row can never
+    // gain one.
     const files = await tx.$queryRaw<
       {
         id: string;
@@ -213,12 +229,9 @@ export async function forkPartial(
       }[]
     >`SELECT "id", "questionId", "filename", "contentType", "size", "storageKey" FROM "uploadedFile"
       WHERE "partialResponseId" = ${id} AND "status" = 'attached' FOR KEY SHARE`;
-    // Read after the lock: a submit or discard that got there first leaves nothing to copy.
-    const source = await tx.partialResponse.findUnique({ where: { id } });
-    if (!source) return { ok: false, kind: "not_found" } as const;
 
     const newIds = new Map(files.map((f) => [f.id, randomUUID()]));
-    const answers = { ...((source.answers ?? {}) as Record<string, unknown>) };
+    const answers = { ...source.answers };
     walkQuestions(document, (q) => {
       if (!Object.hasOwn(answers, q.id)) return;
       const value = answers[q.id];
@@ -251,7 +264,7 @@ export async function forkPartial(
         versionId: source.versionId,
         tokenHash: hashToken(forked),
         answers: answers as unknown as AnswersInput,
-        currentSectionId: source.currentSectionId,
+        currentSectionId: source.sectionId,
         memberUserId: linked ? memberUserId : null,
         expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
         uploadedFiles: {
@@ -316,47 +329,56 @@ export async function discardPartial(
   token: string,
   now: Date = new Date(),
 ): Promise<{ ok: true } | { ok: false; kind: "not_found" | "expired" }> {
-  const loaded = await loadPartial(db, token, now);
-  if (!loaded.ok) return loaded;
-  // Deleting the PartialResponse also deletes its file rows; zero rows means another discard won.
-  await db.partialResponse.deleteMany({ where: { id: loaded.partial.id } });
-  return { ok: true };
+  return db.$transaction(async (tx) => {
+    const loaded = await lockPartial(tx, token, now);
+    if (!loaded.ok) return loaded;
+    // Deleting the PartialResponse also deletes its file rows.
+    await tx.partialResponse.delete({ where: { id: loaded.partial.id } });
+    return { ok: true } as const;
+  });
 }
 
 /**
- * Saves answers as sent (unknown questions dropped, values not validated) and extends the expiry.
- * `sectionId`, when given, is the Section the respondent is on; it must be a Section of the pinned Version.
+ * Merges `changes` into the saved answers and extends the expiry: each question named takes the new
+ * value (`null` clears it), the others stay. Unknown questions are dropped, values not validated,
+ * and the size limit is on the merged answers. `sectionId`, when given, is the Section the
+ * respondent is on; it must be a Section of the pinned Version.
  */
 export async function savePartial(
   db: Database,
   token: string,
-  answers: Record<string, unknown>,
+  changes: Record<string, unknown>,
   sectionId?: string,
   now: Date = new Date(),
 ): Promise<
   { ok: true } | { ok: false; kind: "not_found" | "expired" | "too_large" | "bad_section" }
 > {
-  const loaded = await loadPartial(db, token, now);
-  if (!loaded.ok) return loaded;
-  if (
-    sectionId !== undefined &&
-    !loaded.partial.document.sections.some((s) => s.id === sectionId)
-  ) {
-    return { ok: false, kind: "bad_section" };
-  }
-  const known = new Set<string>();
-  walkQuestions(loaded.partial.document, (q) => known.add(q.id));
-  const kept = Object.fromEntries(Object.entries(answers).filter(([id]) => known.has(id)));
-  if (answersTooLarge(kept)) return { ok: false, kind: "too_large" };
-  await db.partialResponse.update({
-    where: { id: loaded.partial.id },
-    data: {
-      answers: kept as unknown as AnswersInput,
-      ...(sectionId === undefined ? {} : { currentSectionId: sectionId }),
-      expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
-    },
+  return db.$transaction(async (tx) => {
+    const loaded = await lockPartial(tx, token, now);
+    if (!loaded.ok) return loaded;
+    const { partial } = loaded;
+    if (sectionId !== undefined && !partial.document.sections.some((s) => s.id === sectionId)) {
+      return { ok: false, kind: "bad_section" } as const;
+    }
+    const known = new Set<string>();
+    walkQuestions(partial.document, (q) => known.add(q.id));
+    const answers = { ...partial.answers };
+    for (const [id, value] of Object.entries(changes)) {
+      if (!known.has(id)) continue;
+      if (value === null) delete answers[id];
+      else answers[id] = value;
+    }
+    if (answersTooLarge(answers)) return { ok: false, kind: "too_large" } as const;
+    await tx.partialResponse.update({
+      where: { id: partial.id },
+      data: {
+        answers: answers as unknown as AnswersInput,
+        ...(sectionId === undefined ? {} : { currentSectionId: sectionId }),
+        expiresAt: new Date(now.getTime() + PARTIAL_TTL_MS),
+      },
+    });
+    return { ok: true } as const;
   });
-  return { ok: true };
 }
 
 export type SubmitPartialResult =
@@ -390,77 +412,69 @@ export async function submitPartial(
   memberUserId?: string,
   now: Date = new Date(),
 ): Promise<SubmitPartialResult> {
-  const loaded = await loadPartial(db, token, now);
-  if (!loaded.ok) return loaded;
-  const { partial } = loaded;
+  let formId = "";
+  const result = await db.$transaction(async (tx): Promise<SubmitPartialResult> => {
+    const loaded = await lockPartial(tx, token, now);
+    if (!loaded.ok) return loaded;
+    const { partial } = loaded;
+    formId = partial.formId;
 
-  if (answersTooLarge(partial.answers)) return { ok: false, kind: "too_large" };
-  const cleaned = cleanSubmission(partial.document, partial.answers);
-  if (!cleaned.ok) return { ok: false, kind: "invalid", errors: submissionErrors(cleaned) };
+    if (answersTooLarge(partial.answers)) return { ok: false, kind: "too_large" };
+    const cleaned = cleanSubmission(partial.document, partial.answers);
+    if (!cleaned.ok) return { ok: false, kind: "invalid", errors: submissionErrors(cleaned) };
 
-  const files = await db.uploadedFile.findMany({
-    where: { partialResponseId: partial.id },
-    select: { id: true, questionId: true, status: true },
-  });
-  const attachedTo = new Map(
-    files.filter((f) => f.status === "attached").map((f) => [f.id, f.questionId]),
-  );
-  const errors: SubmissionError[] = [];
-  const used = new Set<string>();
-  walkQuestions(partial.document, (q) => {
-    if (q.type !== "file_upload") return;
-    const value = cleaned.answers[q.id];
-    if (!Array.isArray(value)) return;
-    for (const id of value as string[]) {
-      if (attachedTo.get(id) === q.id) used.add(id);
-      else
-        errors.push({
-          questionId: q.id,
-          message: "An uploaded file is missing. Upload it again",
-          code: "invalid",
-        });
-    }
-  });
-  if (errors.length > 0) return { ok: false, kind: "invalid", errors };
-
-  class LostRace extends Error {}
-  const claimToken = randomBytes(32).toString("base64url");
-  const claimExpiresAt = new Date(now.getTime() + CLAIM_TTL_MS);
-  let responseId: string;
-  try {
-    responseId = await db.$transaction(async (tx) => {
-      const response = await tx.response.create({
-        data: {
-          formId: partial.formId,
-          versionId: partial.versionId,
-          // AnswerValue is JSON-serialisable; Prisma's input type cannot see through the record.
-          answers: cleaned.answers as unknown as AnswersInput,
-          memberUserId: partial.memberUserId ?? memberUserId,
-          claimTokenHash: hashToken(claimToken),
-          claimExpiresAt,
-        },
-        select: { id: true },
-      });
-      await tx.uploadedFile.updateMany({
-        where: { id: { in: [...used] }, partialResponseId: partial.id },
-        data: { responseId: response.id, partialResponseId: null },
-      });
-      // Deleting the PartialResponse also deletes its remaining (unused or pending) file rows.
-      const removed = await tx.partialResponse.deleteMany({ where: { id: partial.id } });
-      // Another submit of the same token won the race.
-      if (removed.count === 0) throw new LostRace();
-      return response.id;
+    const files = await tx.uploadedFile.findMany({
+      where: { partialResponseId: partial.id },
+      select: { id: true, questionId: true, status: true },
     });
-  } catch (e) {
-    if (e instanceof LostRace) return { ok: false, kind: "not_found" };
-    throw e;
-  }
+    const attachedTo = new Map(
+      files.filter((f) => f.status === "attached").map((f) => [f.id, f.questionId]),
+    );
+    const errors: SubmissionError[] = [];
+    const used = new Set<string>();
+    walkQuestions(partial.document, (q) => {
+      if (q.type !== "file_upload") return;
+      const value = cleaned.answers[q.id];
+      if (!Array.isArray(value)) return;
+      for (const id of value as string[]) {
+        if (attachedTo.get(id) === q.id) used.add(id);
+        else
+          errors.push({
+            questionId: q.id,
+            message: "An uploaded file is missing. Upload it again",
+            code: "invalid",
+          });
+      }
+    });
+    if (errors.length > 0) return { ok: false, kind: "invalid", errors };
+
+    const claimToken = randomBytes(32).toString("base64url");
+    const claimExpiresAt = new Date(now.getTime() + CLAIM_TTL_MS);
+    const response = await tx.response.create({
+      data: {
+        formId: partial.formId,
+        versionId: partial.versionId,
+        // AnswerValue is JSON-serialisable; Prisma's input type cannot see through the record.
+        answers: cleaned.answers as unknown as AnswersInput,
+        memberUserId: partial.memberUserId ?? memberUserId,
+        claimTokenHash: hashToken(claimToken),
+        claimExpiresAt,
+      },
+      select: { id: true },
+    });
+    await tx.uploadedFile.updateMany({
+      where: { id: { in: [...used] }, partialResponseId: partial.id },
+      data: { responseId: response.id, partialResponseId: null },
+    });
+    // Deleting the PartialResponse also deletes its remaining (unused or pending) file rows.
+    await tx.partialResponse.delete({ where: { id: partial.id } });
+    return { ok: true, responseId: response.id, claimToken, claimExpiresAt };
+  });
+  if (!result.ok) return result;
   const form = await db.form.findUnique({
-    where: { id: partial.formId },
+    where: { id: formId },
     select: { workspaceId: true },
   });
-  if (form) {
-    publishWorkspace(form.workspaceId, { type: "response_submitted", formId: partial.formId });
-  }
-  return { ok: true, responseId, claimToken, claimExpiresAt };
+  if (form) publishWorkspace(form.workspaceId, { type: "response_submitted", formId });
+  return result;
 }

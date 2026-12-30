@@ -155,10 +155,15 @@ function renameOperations(
   });
   const pairs = [...rest];
   if (!pairs.some(([, to]) => rest.has(to))) return pairs.map(([from, to]) => op(from, to));
-  return [
-    ...pairs.map(([from]) => op(from, `${from}__swap`)),
-    ...pairs.map(([from, to]) => op(`${from}__swap`, to)),
-  ];
+  // Padding with `_` keeps the name valid for ids and option values alike.
+  const used = new Set([...occupied, ...rest.values()]);
+  const swaps = pairs.map(([from, to]) => {
+    let temporary = `${from}__swap`;
+    while (used.has(temporary)) temporary += "_";
+    used.add(temporary);
+    return { from, to, temporary };
+  });
+  return [...swaps.map((s) => op(s.from, s.temporary)), ...swaps.map((s) => op(s.temporary, s.to))];
 }
 
 /** Renames that give the restored document the names its questions and options were published under. */

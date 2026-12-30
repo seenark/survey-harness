@@ -232,6 +232,9 @@ fuzz("server rule 5: saved answers", 60, async () => {
   return {
     arb: answersArb([...ids]),
     check: async (answers) => {
+      const view = async () =>
+        ((await (await s.load(token)).json()) as { answers: Record<string, unknown> }).answers;
+      const before = await view();
       const body = JSON.stringify({ answers });
       const saved = await send(
         "PUT",
@@ -241,9 +244,13 @@ fuzz("server rule 5: saved answers", 60, async () => {
       );
       expect(saved.status).toBe(200);
       const sent = (JSON.parse(body) as { answers: unknown }).answers;
-      const kept = Object.entries(withoutBroken(sent) as object).filter(([id]) => ids.has(id));
-      const loaded = (await (await s.load(token)).json()) as { answers: unknown };
-      expect(loaded.answers).toEqual(Object.fromEntries(kept));
+      const merged = { ...before };
+      for (const [id, value] of Object.entries(withoutBroken(sent) as object)) {
+        if (!ids.has(id)) continue;
+        if (value === null) delete merged[id];
+        else merged[id] = value;
+      }
+      expect(await view()).toEqual(merged);
     },
   };
 });

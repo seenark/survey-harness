@@ -15,13 +15,7 @@ import {
   storeClaim,
   storedClaim,
 } from "@/lib/member-api";
-import {
-  forgetPartial,
-  openForm,
-  partialFollower,
-  rememberMember,
-  rememberPartial,
-} from "@/lib/open-form";
+import { forgetPartial, openForm, partialFollower, rememberPartial } from "@/lib/open-form";
 import {
   AnswersTooLargeError,
   PartialExpiredError,
@@ -321,12 +315,12 @@ function PublicFormPage() {
     createSaveQueue({
       slug,
       storage,
-      send: async (_answers, sectionId) => {
+      owner: () => member.current?.user.id ?? null,
+      send: async (take, sectionId) => {
         await onPartial(await ensureToken(), (own) => {
           // A Section kept from before the Partial response pinned its Version may not exist in it.
           const known = shown.current.sections.some((s) => s.id === sectionId);
-          // Read late: a first save or a resume may have merged in another device's answers.
-          return savePartial(own, saver.current(), known ? sectionId : undefined);
+          return savePartial(own, take(), known ? sectionId : undefined);
         });
       },
       failed: (error) => {
@@ -345,7 +339,7 @@ function PublicFormPage() {
   const forget = useCallback(() => {
     token.current = null;
     creating.current = null;
-    forgetPartial(storage, slug);
+    forgetPartial(storage, slug, member.current);
   }, [slug]);
 
   /** The Partial response stopped existing; only an expired one takes its unsaved changes along. */
@@ -458,13 +452,22 @@ function PublicFormPage() {
   /** The partial is created on the first answer; the Version it pins replaces what is on screen. */
   const ensureToken = useCallback(async (): Promise<string> => {
     if (token.current) return token.current;
-    creating.current ??= createPartial(slug)
+    creating.current ??= fetchMe()
+      .then((now) => {
+        // Another tab signed in or out: what was typed stays in its owner's slot, and the page
+        // opens again for whoever is here now.
+        if (now?.user.id !== member.current?.user.id) {
+          window.location.reload();
+          throw new Error("The session changed.");
+        }
+        return createPartial(slug);
+      })
       .then((started) => {
         token.current = started.token;
         rememberPartial(storage, slug, started.token, member.current);
         show(started);
         // A Member may have a Partial response already: merge with it, never save over it.
-        setAnswers(saver.bind(started.token, { ...saver.current(), ...started.answers }));
+        setAnswers(saver.bind(started.token, started.answers));
         if (Object.keys(started.answers).length > 0) {
           // Only names the files already attached; the answers do not wait for it.
           void fetchPartial(started.token)
@@ -498,8 +501,6 @@ function PublicFormPage() {
   }, [saver]);
 
   function onChange(next: Answers) {
-    // Changes made before the first save are kept under no token: note whose they are.
-    if (!token.current) rememberMember(storage, slug, member.current);
     setAnswers(next);
     saver.change(next);
   }

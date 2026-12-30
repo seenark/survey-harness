@@ -11,6 +11,13 @@ export type SaveFailure = "retry" | "too_large" | "refused" | "gone";
 
 export type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
+/**
+ * Where unsaved changes are kept: under the token, or before the first save under the owner (a
+ * Member's id, null when not signed in). A token never contains `~`.
+ */
+export const unsavedKey = (slug: string, token: string | null, owner: string | null) =>
+  `coforms:unsaved:${slug}:${token ?? (owner ? `~${owner}` : "")}`;
+
 export const SAVE_DELAY_MS = 800;
 export const MAX_RETRY_DELAY_MS = 30_000;
 
@@ -48,19 +55,23 @@ const ignore = () => {};
 
 /**
  * Saves a respondent's answers one request at a time and keeps what is not saved yet in `storage`,
- * under the Form's slug and the Partial response's token (none before the first save).
+ * under {@link unsavedKey}.
  */
 export function createSaveQueue(options: {
   slug: string;
   storage: KeyValueStore;
-  /** Saves the whole set of answers; a first save also creates the token and calls `bind`. */
-  send: (answers: Answers, sectionId: string | undefined) => Promise<void>;
+  owner: () => string | null;
+  /**
+   * Saves what `take` returns, read at the moment of the request; a first save creates the token
+   * and calls `bind` before that.
+   */
+  send: (take: () => Unsaved["answers"], sectionId: string | undefined) => Promise<void>;
   failed: (error: unknown) => SaveFailure;
   onStatus: (status: SaveStatus) => void;
   /** Starts a timer and returns its cancel. */
   schedule?: (run: () => void, ms: number) => () => void;
 }) {
-  const { slug, storage, send: save, failed, onStatus } = options;
+  const { slug, storage, owner, send: save, failed, onStatus } = options;
   const after = options.schedule ?? schedule;
 
   let token: string | null = null;
@@ -76,7 +87,7 @@ export function createSaveQueue(options: {
   let held = false;
   let gone = false;
 
-  const key = (of: string | null) => `coforms:unsaved:${slug}:${of ?? ""}`;
+  const key = (of: string | null) => unsavedKey(slug, of, owner());
 
   function read(of: string | null): Unsaved {
     try {
@@ -134,12 +145,12 @@ export function createSaveQueue(options: {
   async function attempt() {
     const mine = generation;
     stop();
-    const sent = { ...unsaved.answers };
+    let sent: Unsaved["answers"] = {};
     const sentSection = section;
     const attempted = answers;
     if (failures === 0) report("saving");
     try {
-      await save(answers, sentSection);
+      await save(() => (sent = { ...unsaved.answers }), sentSection);
     } catch (error) {
       if (mine !== generation) throw error;
       const failure = failed(error);
@@ -235,14 +246,20 @@ export function createSaveQueue(options: {
       const stored = read(from);
       const own = from === token ? unsaved : nothing();
       unsaved = { ...stored, ...own, answers: { ...stored.answers, ...own.answers } };
+      // The first token holds nothing of what the page opened with (prefills): that is saved too.
+      if (from === null) {
+        for (const [id, value] of Object.entries(answers)) {
+          if (value !== undefined && !(id in base) && !(id in unsaved.answers)) {
+            unsaved.answers[id] = value;
+          }
+        }
+      }
       storage.removeItem(key(from));
       token = next;
       persist();
       answers = lay(base);
       return answers;
     },
-    /** Every answer as the respondent has it now. */
-    current: () => answers,
     /** Resolves once every change is saved (saving at least once); rejects when a save fails. */
     async flush() {
       await flight?.catch(ignore);

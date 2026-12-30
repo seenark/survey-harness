@@ -8,7 +8,15 @@ import {
   type KeyValueStore,
   type SaveFailure,
   type SaveStatus,
+  type Unsaved,
 } from "./save-queue";
+
+/** What the server does with a save. */
+function merge(saved: Answers, changes: Unsaved["answers"]): Answers {
+  return Object.fromEntries(
+    Object.entries({ ...saved, ...changes }).filter(([, value]) => value !== null),
+  ) as Answers;
+}
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -23,20 +31,26 @@ function memory(): KeyValueStore {
 
 /** A queue over a hand-driven server and clock; the first save creates the token "t1". */
 function harness(storage: KeyValueStore = memory()) {
-  const requests: { answers: Answers; ok: () => void; fail: (kind?: SaveFailure) => void }[] = [];
+  const requests: {
+    answers: Unsaved["answers"];
+    ok: () => void;
+    fail: (kind?: SaveFailure) => void;
+  }[] = [];
   const timers = new Set<{ run: () => void; ms: number }>();
   let server: Answers = {};
   let status: SaveStatus = "idle";
   const queue = createSaveQueue({
     slug: "car",
     storage,
-    send: (answers) =>
+    owner: () => null,
+    send: (take) =>
       new Promise<void>((resolve, reject) => {
         queue.bind("t1");
+        const answers = take();
         requests.push({
           answers,
           ok: () => {
-            server = answers;
+            server = merge(server, answers);
             resolve();
           },
           fail: (kind = "retry") => reject(kind),
@@ -107,7 +121,7 @@ describe("save queue", () => {
     const late = harness(h.storage);
     const opened = late.queue.open("t1", { name: "Ada" }, "s1");
     expect(opened).toMatchObject({ answers: { name: "Ada", note: "hi" }, sectionId: "s2" });
-    expect(late.requests[0]!.answers).toEqual({ name: "Ada", note: "hi" });
+    expect(late.requests[0]!.answers).toEqual({ note: "hi" });
   });
 
   test("an entry goes only with the save that carried it, and a cleared answer stays cleared", async () => {
@@ -125,6 +139,28 @@ describe("save queue", () => {
       name: "newer",
       other: "y",
     });
+  });
+
+  test("a save carries only what changed, with null for a cleared answer", async () => {
+    const h = harness();
+    h.queue.open("t1", { name: "Ada", note: "x", age: 3 });
+    h.queue.change({ name: "Ada L", age: 3 });
+    h.elapse();
+    expect(h.requests[0]!.answers).toEqual({ name: "Ada L", note: null });
+  });
+
+  test("answers the page opened with are saved with the first change", async () => {
+    const h = harness();
+    h.queue.open(null, { email: "a@example.com", team: "red" });
+    h.queue.change({ email: "a@example.com", team: "red", name: "Ada" });
+    // A Member's earlier Partial response: what it holds beats a prefill nobody touched.
+    expect(h.queue.bind("t1", { team: "blue" })).toEqual({
+      email: "a@example.com",
+      team: "blue",
+      name: "Ada",
+    });
+    h.queue.now();
+    expect(h.requests[0]!.answers).toEqual({ email: "a@example.com", name: "Ada" });
   });
 
   test("changes for one Partial response are never laid over another", () => {

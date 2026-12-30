@@ -47,6 +47,7 @@ export type FormRendererProps = {
   onChange: (answers: Answers) => void;
   errors?: Record<string, FieldError>;
   onSubmit?: () => void;
+  /** While true no answer can change: a change made now would not be part of what is sent. */
   submitting?: boolean;
   submitLabel?: string;
   uploadFile?: UploadFile;
@@ -656,13 +657,15 @@ export function FormRenderer({
   latest.current = answers;
   const setAnswer = React.useCallback(
     (id: string, value: AnswerValue | undefined) => {
+      // A disabled fieldset does not stop the signature canvas or a portalled picker.
+      if (submitting) return;
       const next = { ...latest.current };
       if (value === undefined) delete next[id];
       else next[id] = value;
       latest.current = next;
       onChange(next);
     },
-    [onChange],
+    [onChange, submitting],
   );
 
   const [held, setHeld] = React.useState(() => initialErrors(answers, errors));
@@ -713,7 +716,8 @@ export function FormRenderer({
   }
   // Declared after the page-change effect, so this scroll wins over its scroll to the top.
   React.useEffect(() => {
-    if (!target) return;
+    // A disabled field cannot take focus: a refusal is shown once the Form is enabled again.
+    if (!target || submitting) return;
     const field = formRef.current?.querySelector(
       `[data-qid="${CSS.escape(target.id)}"] [data-field]`,
     );
@@ -726,7 +730,7 @@ export function FormRenderer({
     const shown = Array.from(controls).filter((c) => c.getClientRects().length > 0);
     (shown.find((c) => c.dataset.missing) ?? shown[0])?.focus({ preventScroll: true });
     setTarget(null);
-  }, [target, page]);
+  }, [target, page, submitting]);
 
   // A server refusal is a blocked press too.
   React.useEffect(() => {
@@ -785,7 +789,10 @@ export function FormRenderer({
           onSubmit();
         }}
       >
-        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+        <fieldset
+          disabled={readOnly || submitting}
+          className="m-0 min-w-0 border-0 p-0 disabled:[&_canvas]:pointer-events-none"
+        >
           <h1
             className={`mb-12 text-4xl font-semibold tracking-tight text-balance ${
               form.logo?.align === "center" ? "text-center" : ""

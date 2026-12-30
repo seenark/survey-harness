@@ -128,6 +128,27 @@ test("swapped published ids are swapped back onto the same questions", async () 
   ]);
 });
 
+test("a swap is reverted when the usual temporary names are taken", async () => {
+  const option = (value: string) => ({ value, label: value });
+  const s = await history([
+    {
+      id: "q_x",
+      type: "single_choice",
+      title: "First",
+      options: [option("a"), option("b"), option("a__swap")],
+    },
+    { id: "q_y", type: "text", title: "Second" },
+    { id: "q_x__swap", type: "text", title: "Third" },
+  ]);
+  await s.edit(rename("a", "t", "q_x"), rename("b", "a", "q_x"), rename("t", "b", "q_x"));
+  await s.edit(rename("q_x", "q_t"), rename("q_y", "q_x"), rename("q_t", "q_y"));
+  await s.publishForm();
+
+  const { document } = await s.revert(3);
+  expect(ids(document)).toEqual(["q_y", "q_x", "q_x__swap"]);
+  expect(values(items(document)[0])).toEqual(["b", "a", "a__swap"]);
+});
+
 test("an id reused for another question does not take over the first one's rename", async () => {
   const s = await history([name, { id: "q_a", type: "text", title: "First" }]);
   await s.edit({ type: "delete_item", id: "q_a" });
