@@ -34,6 +34,12 @@ const TABS = [
   { to: "/forms/$id/settings", label: "ตั้งค่า" },
 ] as const;
 
+const CONNECTION_LABELS = {
+  connecting: "กำลังเชื่อมต่อ",
+  open: "เชื่อมต่อสดอยู่",
+  lost: "กำลังเชื่อมต่อใหม่",
+} as const;
+
 function FormLayout() {
   const initial = Route.useLoaderData();
   const data = useFormLiveData(initial);
@@ -74,10 +80,10 @@ function FormLayout() {
               </h1>
               <span
                 role="img"
-                aria-label={data.connected ? "เชื่อมต่อสดอยู่" : "กำลังเชื่อมต่อใหม่"}
+                aria-label={CONNECTION_LABELS[data.connection]}
                 className={cn(
                   "size-2 shrink-0 rounded-full transition-colors",
-                  data.connected ? "bg-success" : "bg-muted-foreground/40",
+                  data.connection === "open" ? "bg-success" : "bg-muted-foreground/40",
                 )}
               />
               <ReadinessLabel

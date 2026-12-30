@@ -140,7 +140,9 @@ export function FileField({
         try {
           const res = await uploadFile(questionId, file);
           setNames((prev) => ({ ...prev, [res.fileId]: res.filename }));
-          onChange([...latest.current.filter((f) => f !== res.fileId), res.fileId]);
+          // Several uploads can finish before the next render.
+          latest.current = [...latest.current.filter((f) => f !== res.fileId), res.fileId];
+          onChange(latest.current);
         } catch (error) {
           const why =
             error instanceof UploadRefusedError

@@ -27,7 +27,11 @@ export type FormRouteDeps = {
 const HEARTBEAT_MS = 15_000;
 
 const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
-const notFound = (what = "Form") => Response.json({ error: `${what} not found` }, { status: 404 });
+const notFound = (what = "Form") =>
+  Response.json(
+    { error: `${what} not found`, code: `${what.toLowerCase()}_not_found` },
+    { status: 404 },
+  );
 const revisionParams = t.Object({
   id: t.String(),
   n: t.Numeric({ minimum: 1, maximum: MAX_REVISION_NUMBER, multipleOf: 1 }),
@@ -184,7 +188,10 @@ export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
         if (!result.ok) {
           return result.kind === "not_found"
             ? notFound()
-            : Response.json({ error: result.message }, { status: 400 });
+            : Response.json(
+                { error: result.message, code: "unknown_item", params: { id: body.questionId } },
+                { status: 400 },
+              );
         }
         return result.comment;
       },
@@ -261,7 +268,12 @@ export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
         if (result.ok) return { revision: result.revision, issues: result.issues };
         if (result.kind === "not_found") return notFound();
         if (result.kind === "refused") {
-          return Response.json({ error: result.message, code: result.code }, { status: 400 });
+          return result.code === "text_conflict"
+            ? Response.json(
+                { error: result.message, code: result.code, current: result.current },
+                { status: 409 },
+              )
+            : Response.json({ error: result.message, code: result.code }, { status: 400 });
         }
         return Response.json(
           {
@@ -280,6 +292,7 @@ export function formRoutes({ db, sessionWorkspace }: FormRouteDeps) {
               id: t.String({ minLength: 1 }),
               field: t.String(),
               optionValue: t.Optional(t.String()),
+              from: t.String(),
               value: t.String({ maxLength: 20_000 }),
             }),
             { minItems: 1, maxItems: 50 },

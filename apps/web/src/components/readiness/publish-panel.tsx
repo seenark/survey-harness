@@ -137,6 +137,8 @@ export function ReadinessSheet({
         const body: { version: number } = await res.json();
         setJustPublished(body.version);
       }
+    } catch {
+      setError("ทำรายการไม่สำเร็จ ลองอีกครั้ง");
     } finally {
       setBusy(false);
       refresh();

@@ -12,6 +12,26 @@ type Params = Record<string, unknown>;
 const s = (v: unknown) => String(v ?? "");
 const list = (v: unknown) => (Array.isArray(v) ? v.map(s).join(", ") : s(v));
 
+/** Refusals of admin requests, by the `code` of the error body. */
+const REFUSALS: Record<string, (p: Params) => string> = {
+  image_too_large: (p) => `รูปต้องมีขนาดไม่เกิน ${s(p.maxMb)} MB`,
+  image_empty: () => "ไฟล์รูปว่างเปล่า เลือกไฟล์อื่น",
+  image_type_unsupported: () => "ใช้ได้เฉพาะรูป PNG, JPEG หรือ WebP",
+  image_content_invalid: () => "ไฟล์นี้ไม่ใช่รูป PNG, JPEG หรือ WebP ที่ถูกต้อง",
+  image_unreadable: () => "อ่านขนาดรูปไม่ได้ ไฟล์อาจเสียหายหรือไม่สมบูรณ์",
+  image_not_added: () => "เพิ่มรูปลงในฟอร์มไม่สำเร็จ",
+  form_not_found: () => "ไม่พบฟอร์มนี้ อาจถูกลบไปแล้ว",
+  comment_not_found: () => "ไม่พบความคิดเห็นนี้",
+  unknown_item: () => "ข้อหรือส่วนนี้ไม่มีอยู่ในฟอร์มแล้ว",
+  test_case_invalid: () => "บันทึกกรณีทดสอบไม่ได้ ข้อมูลไม่ตรงกับฟอร์มตอนนี้",
+};
+
+/** Thai for an error body `{ code, params }`; `fallback` (Thai) when the code is missing or unknown. */
+export function formatRefusal(body: unknown, fallback = "ทำรายการไม่สำเร็จ"): string {
+  const { code, params } = (body ?? {}) as { code?: string; params?: Params };
+  return code && Object.hasOwn(REFUSALS, code) ? REFUSALS[code]!(params ?? {}) : fallback;
+}
+
 export type Blocker = {
   code: string;
   params: { count?: number; questionIds?: string[]; testCaseIds?: string[] };
@@ -249,10 +269,18 @@ const KINDS: Record<string, string> = {
   i: "รูปภาพ",
   r: "แถว",
 };
-/** Known question: `คำถาม “title”`; anything else: its kind and id (`กลุ่ม g_extra`, `ข้อ q_gone`). */
+/** Titled: `คำถาม “title”` or `ส่วน “title”`; untitled: kind and id (`กลุ่ม g_extra`, `ข้อ q_gone`). */
 const q = (id: unknown, titles?: Titles) => {
   const title = titles?.get(s(id));
-  return title ? `คำถาม “${title}”` : `${KINDS[s(id).slice(0, 1)] ?? "รายการ"} ${s(id)}`;
+  const prefix = s(id).slice(0, 1);
+  const kind = KINDS[prefix] ?? "รายการ";
+  return title ? `${prefix === "q" ? "คำถาม" : kind} “${title}”` : `${kind} ${s(id)}`;
+};
+
+/** A Condition path is an item id, or `id.options[value]` for one option. */
+const conditionTarget = (path: unknown, titles?: Titles) => {
+  const [id, option] = s(path).split(".options[");
+  return option ? `ตัวเลือก ${option.slice(0, -1)} ใน${q(id, titles)}` : q(id, titles);
 };
 
 const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params, titles?: Titles) => string> =
@@ -266,8 +294,8 @@ const OPERATIONS: Record<(typeof OPERATION_TYPES)[number], (p: Params, titles?: 
         ? `เปลี่ยนค่าตัวเลือก ${s(p.from)} เป็น ${s(p.to)} ใน${q(p.questionId, t)}`
         : `เปลี่ยนรหัส${q(p.to, t)} จาก ${s(p.from)}`,
     set_condition: (p, t) =>
-      `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ${q(p.path, t)}`,
-    set_validations: (p) => `${p.set ? "ตั้ง" : "ลบ"}กฎตรวจคำตอบ ${s(p.id)}`,
+      `${p.set ? "ตั้ง" : "ลบ"}${FIELD_LABELS[s(p.field)] ?? s(p.field)}ของ${conditionTarget(p.path, t)}`,
+    set_validations: (p, t) => `${p.set ? "ตั้ง" : "ลบ"}กฎตรวจคำตอบของ${q(p.id, t)}`,
     set_form: () => "ตั้งค่าฟอร์ม",
     add_image: (p) => `เพิ่มรูป ${s(p.id)} ในคลังรูป`,
     remove_image: (p) => `ลบรูป ${s(p.id)} ออกจากคลังรูป`,
@@ -337,7 +365,10 @@ export function formatActivity(
   if ((ACTIVITY_KINDS as readonly string[]).includes(a.kind))
     return formatOperation({ type: a.kind, ids: [], detail: a.params }, titles);
   const label = ISSUE_LABELS[a.kind];
-  if (label) return `พบ${label}${a.params.at ? ` ที่ ${s(a.params.at)}` : ""}`;
+  if (label) {
+    const at = a.params.at ? ` ที่ ${titles?.get(s(a.params.at)) ?? s(a.params.at)}` : "";
+    return `พบ${label}${at}`;
+  }
   return a.message ?? a.kind;
 }
 

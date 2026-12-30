@@ -9,7 +9,20 @@ export const IMAGE_FILE_ID = /^[A-Za-z0-9_-]{6,64}$/;
 /** Prefix kept from when only logos were stored, so existing files stay reachable. */
 export const imageKey = (fileId: string) => `logos/${fileId}`;
 
-export type ImageFailure = { ok: false; kind: "invalid_image"; message: string };
+export type ImageFailure = {
+  ok: false;
+  kind: "invalid_image";
+  message: string;
+  /** Set on the refusals an admin upload can meet; the web turns them into Thai. */
+  code?: string;
+  params?: Record<string, unknown>;
+};
+
+export const IMAGE_TOO_LARGE = {
+  code: "image_too_large",
+  params: { maxMb: IMAGE_MAX_BYTES / (1024 * 1024) },
+  message: "Image must be between 1 byte and 5 MB.",
+};
 
 const startsWith = (bytes: Uint8Array, signature: number[], offset = 0) =>
   signature.every((b, i) => bytes[offset + i] === b);
@@ -34,16 +47,23 @@ export function checkImageBytes(
     return {
       ok: false,
       kind: "invalid_image",
+      code: "image_type_unsupported",
+      params: { type },
       message: `Image must be a PNG, JPEG or WebP image (got ${type || "unknown type"}). SVG is not accepted.`,
     };
   }
-  if (bytes.byteLength === 0 || bytes.byteLength > IMAGE_MAX_BYTES) {
-    return { ok: false, kind: "invalid_image", message: "Image must be between 1 byte and 5 MB." };
+  if (bytes.byteLength === 0) {
+    return { ok: false, kind: "invalid_image", ...IMAGE_TOO_LARGE, code: "image_empty" };
+  }
+  if (bytes.byteLength > IMAGE_MAX_BYTES) {
+    return { ok: false, kind: "invalid_image", ...IMAGE_TOO_LARGE };
   }
   if (!matchesType(bytes, type)) {
     return {
       ok: false,
       kind: "invalid_image",
+      code: "image_content_invalid",
+      params: { type },
       message: `The file content is not a valid ${type} image.`,
     };
   }

@@ -2,8 +2,8 @@ import { Button } from "@coforms/ui/components/button";
 import { Undo2Icon } from "lucide-react";
 
 import { formatWhen, fullDate } from "@/lib/format";
-import type { HistoryItem } from "@/lib/history";
-import { formatActivity, formatOperation, OPERATION_TYPES } from "@/lib/messages";
+import { extraActivity, type HistoryItem } from "@/lib/history";
+import { formatActivity, formatOperation } from "@/lib/messages";
 
 const When = ({ at }: { at: string }) => (
   <time dateTime={at} title={fullDate(at)}>
@@ -13,19 +13,15 @@ const When = ({ at }: { at: string }) => (
 
 type Props = {
   items: HistoryItem[];
-  titles: Map<string, string>;
   onRevert: (number: number) => void;
 };
 
-// Operation kinds are already spelled out by the Revision itself.
-const extraActivity = (item: Extract<HistoryItem, { kind: "revision" }>) =>
-  item.activity.filter((a) => !(OPERATION_TYPES as readonly string[]).includes(a.kind));
-
-export function Timeline({ items, titles, onRevert }: Props) {
+export function Timeline({ items, onRevert }: Props) {
   const latest = items.find((i) => i.kind === "revision")?.number;
   return (
     <ol className="relative ml-2 space-y-4 border-l pl-5">
       {items.map((item) => {
+        const titles = new Map(Object.entries(item.titles));
         return item.kind === "activity" ? (
           <li key={item.activity.id} className="relative text-xs text-muted-foreground">
             <span

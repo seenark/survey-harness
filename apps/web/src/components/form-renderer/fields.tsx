@@ -169,7 +169,7 @@ function DatetimeField({
   const text = asString(value);
   const [timeDraft, setTimeDraft] = React.useState("");
   const date = mode === "time" ? "" : text.slice(0, 10);
-  const time = mode === "time" ? text : text.slice(11, 16) || timeDraft;
+  const time = mode === "time" ? text : date ? text.slice(11, 16) : timeDraft;
   if (mode === "time") {
     return (
       <input
@@ -187,9 +187,7 @@ function DatetimeField({
     <DatePicker
       id={id}
       value={date || undefined}
-      onChange={(d) =>
-        onChange(d === undefined ? undefined : mode === "date" ? d : `${d}T${time || "00:00"}`)
-      }
+      onChange={(d) => onChange(d === undefined || mode === "date" || !time ? d : `${d}T${time}`)}
       min={q.minDate}
       max={q.maxDate}
       calendar={lang === "th" ? "buddhist" : "gregorian"}
@@ -208,19 +206,24 @@ function DatetimeField({
       <input
         type="time"
         aria-label={q.title}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        // Where a blocked press should land when only the time is missing.
+        data-missing={invalid && !time ? true : undefined}
         value={time}
         disabled={!date}
         className={`${inputClass} sm:max-w-36`}
         onChange={(e) => {
-          setTimeDraft(e.target.value);
-          if (date) onChange(`${date}T${e.target.value || "00:00"}`);
+          const next = e.target.value;
+          setTimeDraft(next);
+          if (date) onChange(next ? `${date}T${next}` : date);
         }}
       />
     </div>
   );
 }
 
-function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) {
+function ClearButton({ show, onClick, form }: { show: boolean; onClick: () => void; form?: Form }) {
   if (!show) return null;
   return (
     <button
@@ -228,7 +231,7 @@ function ClearButton({ show, onClick }: { show: boolean; onClick: () => void }) 
       onClick={onClick}
       className="mt-1 inline-flex min-h-11 items-center px-1 text-sm text-[color:var(--co-muted)] underline underline-offset-4"
     >
-      ล้างตัวเลือก
+      {strings(form).clearChoice}
     </button>
   );
 }
@@ -255,6 +258,7 @@ function SingleChoice({ q, id, value, onChange, options, optionExtras, form }: F
       <ClearButton
         show={options.some((o) => o.value === current) && !q.required}
         onClick={() => onChange(undefined)}
+        form={form}
       />
     </div>
   );
@@ -316,28 +320,36 @@ function MultiChoice({
 
 function Dropdown({ q, id, value, onChange, options, invalid, describedBy, form }: FieldProps) {
   const s = STRINGS[langOf(form)];
+  const current = asString(value);
   return (
-    <Listbox
-      id={id}
-      value={asString(value) || undefined}
-      onChange={(v) => onChange(v)}
-      options={options.map((o) => {
-        const src = optionImage(form, q, o.value);
-        return {
-          value: o.value,
-          label: <RichText md={o.label} mode="inline" />,
-          searchText: o.label,
-          image: src ? { src } : undefined,
-        };
-      })}
-      placeholder={s.choose}
-      searchPlaceholder={s.search}
-      emptyText={s.empty}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      className={pickerClass}
-      sheetTitle={stripRichText(q.title)}
-    />
+    <div>
+      <Listbox
+        id={id}
+        value={current || undefined}
+        onChange={(v) => onChange(v)}
+        options={options.map((o) => {
+          const src = optionImage(form, q, o.value);
+          return {
+            value: o.value,
+            label: <RichText md={o.label} mode="inline" />,
+            searchText: o.label,
+            image: src ? { src } : undefined,
+          };
+        })}
+        placeholder={s.choose}
+        searchPlaceholder={s.search}
+        emptyText={s.empty}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={pickerClass}
+        sheetTitle={stripRichText(q.title)}
+      />
+      <ClearButton
+        show={options.some((o) => o.value === current) && !q.required}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
+    </div>
   );
 }
 
@@ -351,6 +363,7 @@ function Scale({
   required,
   labels,
   stars,
+  form,
 }: {
   name: string;
   from: number;
@@ -360,6 +373,7 @@ function Scale({
   required: boolean;
   labels?: [string, string];
   stars?: boolean;
+  form?: Form;
 }) {
   const items = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   return (
@@ -406,12 +420,16 @@ function Scale({
           <span className="text-right">{labels[1]}</span>
         </div>
       ) : null}
-      <ClearButton show={value !== undefined && !required} onClick={() => onChange(undefined)} />
+      <ClearButton
+        show={value !== undefined && !required}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
     </div>
   );
 }
 
-function Rating({ q, id, value, onChange }: FieldProps<Of<"rating">>) {
+function Rating({ q, id, value, onChange, form }: FieldProps<Of<"rating">>) {
   return (
     <Scale
       name={id}
@@ -421,11 +439,12 @@ function Rating({ q, id, value, onChange }: FieldProps<Of<"rating">>) {
       onChange={onChange}
       required={q.required === true}
       stars
+      form={form}
     />
   );
 }
 
-function Nps({ q, id, value, onChange }: FieldProps) {
+function Nps({ q, id, value, onChange, form }: FieldProps) {
   return (
     <Scale
       name={id}
@@ -435,11 +454,12 @@ function Nps({ q, id, value, onChange }: FieldProps) {
       onChange={onChange}
       required={q.required === true}
       labels={["ไม่แนะนำเลย", "แนะนำอย่างยิ่ง"]}
+      form={form}
     />
   );
 }
 
-function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
+function Matrix({ q, id, value, onChange, form }: FieldProps<Of<"matrix">>) {
   const current = asRecord(value);
   const pick = (row: string, column: string) => onChange({ ...current, [row]: column });
   return (
@@ -504,6 +524,11 @@ function Matrix({ q, id, value, onChange }: FieldProps<Of<"matrix">>) {
           </fieldset>
         ))}
       </div>
+      <ClearButton
+        show={!q.required && q.rows.some((r) => Object.hasOwn(current, r.value))}
+        onClick={() => onChange(undefined)}
+        form={form}
+      />
     </div>
   );
 }

@@ -3,22 +3,9 @@ import type { Database } from "@coforms/db";
 import type { Storage } from "../storage";
 
 import { publish, publishWorkspace } from "../events";
-import type { Actor } from "./forms";
 import { recordActivity } from "./activity";
+import { draftSummaries, type Actor } from "./forms";
 import { getDraftStatus, type Blocker } from "./status";
-
-/** JSON with sorted object keys, so documents round-tripped through jsonb compare equal. */
-function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value)
-      .sort()
-      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
-      .map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
 
 export type RequestPublishResult =
   | { ok: true; pendingId: string; blockers: Blocker[]; publishable: boolean }
@@ -62,9 +49,10 @@ export type ConfirmPublishResult =
   | { ok: false; kind: "blocked"; blockers: Blocker[] };
 
 /**
- * Admin confirmation: re-checks the publish gate, then in one transaction snapshots the Draft as
- * Version n+1, confirms pending requests and discards the Form's try-mode TestResponses.
- * Publishing an unchanged Draft is a no-op that returns the current Version.
+ * Admin confirmation, in one transaction: locks the Draft row, checks the publish gate on it,
+ * snapshots it as Version n+1, confirms pending requests and discards the Form's try-mode
+ * TestResponses. Publishing a Draft equal to the live Version creates nothing, confirms pending
+ * requests and returns the current Version.
  */
 export async function confirmPublish(
   db: Database,
@@ -78,20 +66,29 @@ export async function confirmPublish(
   });
   if (!owned) return { ok: false, kind: "not_found" };
 
-  const status = await getDraftStatus(db, formId);
-  if (!status) return { ok: false, kind: "not_found" };
-  if (!status.publishable) return { ok: false, kind: "blocked", blockers: status.blockers };
-
   const result = await db.$transaction(async (tx) => {
-    // Serialises concurrent publishes of the same Form.
+    // Same lock as every Draft write, so what the gate reads is what gets published.
     const rows = await tx.$queryRaw<{ document: unknown }[]>`
       SELECT "document" FROM "draft" WHERE "formId" = ${formId} FOR UPDATE`;
-    if (rows.length === 0) return null;
-    const draftDocument = rows[0]!.document;
+    if (rows.length === 0) return { ok: false, kind: "not_found" } as const;
+    const status = (await getDraftStatus(tx, formId))!;
+    if (!status.publishable) {
+      return { ok: false, kind: "blocked", blockers: status.blockers } as const;
+    }
 
-    const latest = await tx.version.findFirst({ where: { formId }, orderBy: { number: "desc" } });
-    if (latest && stableStringify(latest.document) === stableStringify(draftDocument)) {
-      return { version: latest.number, created: false, storageKeys: [] as string[] };
+    const latest = await tx.version.findFirst({
+      where: { formId },
+      orderBy: { number: "desc" },
+      select: { number: true },
+    });
+    const { count } = await tx.pendingPublish.updateMany({
+      where: { formId, status: "pending" },
+      data: { status: "confirmed" },
+    });
+    const settled = count > 0;
+    if (!(await draftSummaries(tx, [formId])).get(formId)!.draftDiffers) {
+      const storageKeys: string[] = [];
+      return { ok: true, version: latest!.number, created: false, settled, storageKeys } as const;
     }
     const number = (latest?.number ?? 0) + 1;
     const lastRevision = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
@@ -99,13 +96,9 @@ export async function confirmPublish(
       data: {
         formId,
         number,
-        document: draftDocument as object,
+        document: rows[0]!.document as object,
         revisionNumber: lastRevision._max.number ?? 0,
       },
-    });
-    await tx.pendingPublish.updateMany({
-      where: { formId, status: "pending" },
-      data: { status: "confirmed" },
     });
     const files = await tx.uploadedFile.findMany({
       where: { testResponse: { formId } },
@@ -116,13 +109,16 @@ export async function confirmPublish(
     await tx.activityEntry.create({
       data: { formId, kind: "published", params: { version: number } },
     });
-    return { version: number, created: true, storageKeys: files.map((f) => f.storageKey) };
+    const storageKeys = files.map((f) => f.storageKey);
+    return { ok: true, version: number, created: true, settled, storageKeys } as const;
   });
-  if (!result) return { ok: false, kind: "not_found" };
-  if (result.created) {
-    // Objects go after the commit; a failed delete leaves nothing referencing them.
-    await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
+  if (!result.ok) return result;
+  // Objects go after the commit; a failed delete leaves nothing referencing them.
+  await Promise.all(result.storageKeys.map((key) => storage.delete(key)));
+  if (result.created || result.settled) {
     publish(formId, { type: "publish_changed", status: "confirmed", version: result.version });
+  }
+  if (result.created) {
     publishWorkspace(workspaceId, { type: "published", formId });
     publish(formId, { type: "activity", kind: "published", params: { version: result.version } });
   }
@@ -161,7 +157,7 @@ export async function getPublication(
       slug: true,
       versions: {
         orderBy: { number: "desc" },
-        select: { number: true, publishedAt: true, revisionNumber: true },
+        select: { number: true, publishedAt: true },
       },
       pendingPublishes: {
         where: { status: "pending" },
@@ -172,16 +168,13 @@ export async function getPublication(
     },
   });
   if (!form) return null;
-  const latest = await db.revision.aggregate({
-    where: { formId: input.formId },
-    _max: { number: true },
-  });
+  const summary = (await draftSummaries(db, [input.formId])).get(input.formId)!;
   const live = form.versions[0] ?? null;
   return {
     pending: form.pendingPublishes[0] ?? null,
     versions: form.versions.map((v) => ({ number: v.number, publishedAt: v.publishedAt })),
     liveVersion: live?.number ?? null,
-    draftDiffers: live === null || (latest._max.number ?? 0) !== live.revisionNumber,
+    draftDiffers: summary.draftDiffers,
     publicUrl: `${input.baseUrl}/f/${form.slug}`,
   };
 }

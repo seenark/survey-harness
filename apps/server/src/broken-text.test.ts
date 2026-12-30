@@ -58,7 +58,9 @@ describe("broken characters over HTTP", () => {
         method: "PATCH",
         headers: { origin: baseUrl, "content-type": "application/json" },
         body: JSON.stringify({
-          edits: [{ id: "q_name", field: "title", value: `Na${NUL}me${LONE} ${GOOD}` }],
+          edits: [
+            { id: "q_name", field: "title", from: "q_name", value: `Na${NUL}me${LONE} ${GOOD}` },
+          ],
         }),
       },
       s.cookie,

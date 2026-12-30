@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { formatWhen, fullDate } from "@/lib/format";
 import { postComment, resolveComment, type CommentItem } from "@/lib/form-live";
+import { formatRefusal } from "@/lib/messages";
 
 /** Write a comment on one question, or on the whole form when `questionId` is null. */
 function CommentBox({
@@ -28,8 +29,8 @@ function CommentBox({
       await postComment(formId, { body: body.trim(), questionId: questionId ?? undefined });
       setBody("");
       onSaved();
-    } catch {
-      setError("บันทึกความคิดเห็นไม่สำเร็จ");
+    } catch (e) {
+      setError(formatRefusal((e as Error).cause, "บันทึกความคิดเห็นไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -189,8 +190,8 @@ export function CommentsSheet({
     try {
       await resolveComment(formId, id);
       onChanged();
-    } catch {
-      setError("ปิดความคิดเห็นไม่สำเร็จ");
+    } catch (e) {
+      setError(formatRefusal((e as Error).cause, "ปิดความคิดเห็นไม่สำเร็จ"));
     }
   }
 

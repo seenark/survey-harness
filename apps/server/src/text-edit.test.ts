@@ -45,9 +45,9 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     const off = subscribe(s.form.id, (e) => events.push(e.type));
     const res = await s.patch({
       edits: [
-        { id: "q_pick", field: "title", value: "Choose **one**" },
-        { id: "q_pick", field: "description", value: "Hint" },
-        { id: "form", field: "welcome.title", value: "Hello" },
+        { id: "q_pick", field: "title", from: "Pick", value: "Choose **one**" },
+        { id: "q_pick", field: "description", from: "", value: "Hint" },
+        { id: "form", field: "welcome.title", from: "Survey", value: "Hello" },
       ],
     });
     off();
@@ -66,8 +66,12 @@ describe("PATCH /api/forms/:id/draft/text", () => {
 
   test("an empty description removes the field", async () => {
     const s = await setup();
-    await s.patch({ edits: [{ id: "q_pick", field: "description", value: "Hint" }] });
-    const res = await s.patch({ edits: [{ id: "q_pick", field: "description", value: "" }] });
+    await s.patch({
+      edits: [{ id: "q_pick", field: "description", from: "", value: "Hint" }],
+    });
+    const res = await s.patch({
+      edits: [{ id: "q_pick", field: "description", from: "Hint", value: "" }],
+    });
     expect(res.status).toBe(200);
     expect((await s.draft()).sections[0].items[0].description).toBeUndefined();
   });
@@ -75,7 +79,7 @@ describe("PATCH /api/forms/:id/draft/text", () => {
   test("an option label edit keeps the value and the other options", async () => {
     const s = await setup();
     const res = await s.patch({
-      edits: [{ id: "q_pick", field: "option", optionValue: "b", value: "Bee" }],
+      edits: [{ id: "q_pick", field: "option", optionValue: "b", from: "B", value: "Bee" }],
     });
     expect(res.status).toBe(200);
     expect((await s.draft()).sections[0].items[0].options).toEqual([
@@ -88,8 +92,8 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     const s = await setup();
     const res = await s.patch({
       edits: [
-        { id: "q_pick", field: "option", optionValue: "a", value: "Ay" },
-        { id: "q_pick", field: "option", optionValue: "b", value: "Bee" },
+        { id: "q_pick", field: "option", optionValue: "a", from: "A", value: "Ay" },
+        { id: "q_pick", field: "option", optionValue: "b", from: "B", value: "Bee" },
       ],
     });
     expect(res.status).toBe(200);
@@ -104,8 +108,8 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     const before = (await s.revisions()).length;
     const res = await s.patch({
       edits: [
-        { id: "q_pick", field: "title", value: "ok" },
-        { id: "q_pick", field: "show_if", value: "true" },
+        { id: "q_pick", field: "title", from: "Pick", value: "ok" },
+        { id: "q_pick", field: "show_if", from: "", value: "true" },
       ],
     });
     expect(res.status).toBe(400);
@@ -117,7 +121,7 @@ describe("PATCH /api/forms/:id/draft/text", () => {
     const s = await setup();
     const other = await createSignedInUser(auth, { name: "Eve", email: "eve@example.com" });
     const res = await s.patch(
-      { edits: [{ id: "q_pick", field: "title", value: "pwned" }] },
+      { edits: [{ id: "q_pick", field: "title", from: "Pick", value: "pwned" }] },
       other.cookie,
     );
     expect(res.status).toBe(404);

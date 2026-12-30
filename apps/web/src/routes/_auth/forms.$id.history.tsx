@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { walkQuestions } from "@coforms/engine";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { RevertSheet } from "@/components/history/revert-sheet";
 import { Timeline } from "@/components/history/timeline";
@@ -18,11 +17,12 @@ function HistoryPage() {
   const [attempt, setAttempt] = useState(0);
   const [reverting, setReverting] = useState<number | null>(null);
 
-  // Live revisions/activity change whenever the draft does; refetch the merged timeline then.
-  const stamp = `${data.revisions.length}:${data.activity.length}`;
+  // Every live reload (any server event, or a reconnect) replaces this array, even when its
+  // length stays the same; refetch the merged timeline then.
+  const { activity } = data;
   useEffect(() => {
     let current = true;
-    void stamp;
+    void activity;
     void attempt;
     setFailed(false);
     fetchHistory(formId).then(
@@ -32,14 +32,7 @@ function HistoryPage() {
     return () => {
       current = false;
     };
-  }, [formId, stamp, attempt]);
-
-  const document = data.form.document;
-  const titles = useMemo(() => {
-    const map = new Map<string, string>();
-    walkQuestions(document, (q) => map.set(q.id, q.title));
-    return map;
-  }, [document]);
+  }, [formId, activity, attempt]);
 
   const { refresh } = data;
   const onReverted = useCallback(() => {
@@ -56,7 +49,7 @@ function HistoryPage() {
       ) : items.length === 0 ? (
         <EmptyState title="ยังไม่มีประวัติ" description="ทุกการแก้ไขฉบับร่างจะถูกบันทึกไว้ที่นี่ และย้อนกลับได้" />
       ) : (
-        <Timeline items={items} titles={titles} onRevert={setReverting} />
+        <Timeline items={items} onRevert={setReverting} />
       )}
       <RevertSheet
         formId={formId}

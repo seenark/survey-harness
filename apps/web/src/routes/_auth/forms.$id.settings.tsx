@@ -10,6 +10,7 @@ import { ImageLibrary } from "@/components/settings/images";
 import { formImageUrl } from "@/components/form-renderer/images";
 import { themeStyle } from "@/components/form-renderer/theme";
 import { useFormLive } from "@/lib/form-live";
+import { uploadLogo } from "@/lib/forms";
 
 export const Route = createFileRoute("/_auth/forms/$id/settings")({ component: SettingsPage });
 
@@ -60,17 +61,7 @@ function Logo({ formId, document }: { formId: string; document: Form }) {
     }
     setBusy(true);
     try {
-      const body = new FormData();
-      body.set("file", file);
-      const res = await fetch(`/api/forms/${encodeURIComponent(formId)}/logo`, {
-        method: "POST",
-        body,
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        const message = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;
-        throw new Error(message ?? `อัปโหลดไม่สำเร็จ (${res.status})`);
-      }
+      await uploadLogo(formId, file);
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "อัปโหลดไม่สำเร็จ");

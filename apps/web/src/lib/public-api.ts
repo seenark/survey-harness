@@ -26,7 +26,12 @@ export async function fetchPublicForm(slug: string): Promise<PublicForm> {
   return res.json();
 }
 
-export type StartedPartial = PublicForm & { token: string; sectionId: string | null };
+/** `answers` is not empty when a Member's Partial response already existed. */
+export type StartedPartial = PublicForm & {
+  token: string;
+  sectionId: string | null;
+  answers: Answers;
+};
 
 /** Starts a partial; for a signed-in Member the server links it to them. */
 export async function createPartial(slug: string): Promise<StartedPartial> {
@@ -105,6 +110,7 @@ export async function submitPartial(token: string): Promise<SubmitOutcome> {
       errors: Object.fromEntries(body.errors.map(({ questionId, ...e }) => [questionId, e])),
     };
   }
+  if (res.status === 404) throw new PartialNotFoundError("Saved answers not found.");
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
   return { ok: false, errors: {}, message: "Could not submit. Please try again." };
 }
@@ -138,6 +144,7 @@ export async function uploadPartialFile(
     body: JSON.stringify({ questionId, filename: file.name, contentType, size: file.size }),
   });
   if (requested.status === 410) throw new PartialExpiredError("Saved answers expired.");
+  if (requested.status === 404) throw new PartialNotFoundError("Saved answers not found.");
   if (!requested.ok) throw await uploadError(requested);
   const {
     fileId,
@@ -157,6 +164,7 @@ export async function uploadPartialFile(
     const done = await fetch(`/api/public/partials/${enc(token)}/uploads/${enc(fileId)}/complete`, {
       method: "POST",
     });
+    if (done.status === 404) throw new PartialNotFoundError("Upload not found.");
     if (!done.ok) throw await uploadError(done);
   } catch (error) {
     await releaseSlot(token, fileId);
@@ -169,6 +177,7 @@ export async function deletePartialFile(token: string, fileId: string): Promise<
   const res = await fetch(`/api/public/partials/${enc(token)}/uploads/${enc(fileId)}`, {
     method: "DELETE",
   });
+  if (res.status === 404) throw new PartialNotFoundError("Upload not found.");
   if (res.status === 410) throw new PartialExpiredError("Saved answers expired.");
   if (!res.ok) throw new Error("Could not remove the file.");
 }

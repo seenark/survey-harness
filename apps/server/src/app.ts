@@ -11,9 +11,11 @@ import {
   oauthProviderAuthServerMetadata,
   oauthProviderOpenIdConfigMetadata,
 } from "@better-auth/oauth-provider";
+import { IMAGE_MAX_BYTES } from "@coforms/engine";
 import { Elysia, NotFoundError, ValidationError } from "elysia";
 
 import { cleanText, hasBrokenText } from "./clean-text";
+import { IMAGE_TOO_LARGE } from "./domain/branding";
 import { formRoutes } from "./routes/forms";
 import { brandingRoutes } from "./routes/branding";
 import { clientsRoutes } from "./routes/clients";
@@ -38,8 +40,11 @@ export type AppDeps = {
 
 const PUBLIC_CORS = { "Access-Control-Allow-Origin": "*" };
 
-/** Largest request body the server accepts; uploads go straight to object storage. */
+/** Largest request body of every route but the image uploads; files go straight to object storage. */
 export const MAX_REQUEST_BODY_BYTES = 3 * 1024 * 1024;
+/** An image at its limit plus the multipart framing and alt text; deploy/Caddyfile says the same. */
+export const MAX_IMAGE_BODY_BYTES = IMAGE_MAX_BYTES + 64 * 1024;
+const IMAGE_UPLOAD_PATH = /^\/api\/forms\/[^/]+\/(logo|images)$/;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** State-changing /api routes that are not cookie-authenticated admin actions. */
@@ -70,7 +75,8 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
   const appOrigin = new URL(baseUrl).origin;
 
   return (
-    new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
+    // Bun has one limit per server, so it is the larger one and onRequest holds the rest to theirs.
+    new Elysia({ serve: { maxRequestBodySize: MAX_IMAGE_BODY_BYTES } })
       .onError(({ code, error }) => {
         if (error instanceof NoWorkspaceError) {
           return Response.json(
@@ -97,6 +103,21 @@ export function createApp({ db, auth, storage, baseUrl: rawBaseUrl }: AppDeps) {
         if (request.headers.get("origin") !== appOrigin) {
           return Response.json({ error: "Forbidden: cross-origin request" }, { status: 403 });
         }
+      })
+      .onRequest(async ({ request }) => {
+        if (!request.body) return;
+        const isImage =
+          request.method === "POST" && IMAGE_UPLOAD_PATH.test(new URL(request.url).pathname);
+        const declared = request.headers.get("content-length");
+        // A chunked body declares no length, so it is measured on a copy.
+        const size =
+          declared === null ? (await request.clone().arrayBuffer()).byteLength : Number(declared);
+        if (size <= (isImage ? MAX_IMAGE_BODY_BYTES : MAX_REQUEST_BODY_BYTES)) return;
+        const { message, ...refusal } = IMAGE_TOO_LARGE;
+        return Response.json(
+          isImage ? { error: message, ...refusal } : { error: "Request body is too large" },
+          { status: 413 },
+        );
       })
       // `parse: "none"`: Better Auth and MCP read the request stream themselves.
       .all(

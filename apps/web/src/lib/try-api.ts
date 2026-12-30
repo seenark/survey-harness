@@ -3,6 +3,8 @@ import type { SubmissionError } from "@coforms/engine";
 import { simulate, walkQuestions } from "@coforms/engine";
 import type { FieldError } from "@/components/form-renderer/strings";
 
+import { formatRefusal } from "./messages";
+
 export type TryOutcome =
   | { ok: true }
   | { ok: false; errors: Record<string, FieldError>; message: string | null };
@@ -26,13 +28,6 @@ async function send(path: string, body: unknown) {
   return { res, json };
 }
 
-function errorMessage(json: unknown, status: number): string {
-  if (json && typeof json === "object" && "error" in json && typeof json.error === "string") {
-    return json.error;
-  }
-  return `Request failed (${status})`;
-}
-
 /** Sends the answers as a test response; 422 errors are mapped to question ids. */
 export async function submitTestResponse(formId: string, answers: Answers): Promise<TryOutcome> {
   const { res, json } = await send(`${base(formId)}/test-responses`, { answers });
@@ -47,7 +42,8 @@ export async function submitTestResponse(formId: string, answers: Answers): Prom
   return {
     ok: false,
     errors,
-    message: Object.keys(errors).length > 0 ? null : errorMessage(json, res.status),
+    message:
+      Object.keys(errors).length > 0 ? null : formatRefusal(json, "ส่งคำตอบทดสอบไม่สำเร็จ ลองอีกครั้ง"),
   };
 }
 
@@ -71,10 +67,18 @@ export function buildExpectation(document: Form, answers: Answers): TestExpectat
 
 export async function saveAsTest(
   formId: string,
-  input: { name: string; answers: Answers; expect: TestExpectation },
-): Promise<{ ok: true; passed: boolean } | { ok: false; message: string }> {
+  input: { name: string; answers: Answers; expect: TestExpectation; replace?: boolean },
+): Promise<{ ok: true; passed: boolean } | { ok: false; exists: boolean; message: string }> {
   const { res, json } = await send(`${base(formId)}/test-cases`, input);
-  if (!res.ok) return { ok: false, message: errorMessage(json, res.status) };
+  if (!res.ok) {
+    const exists =
+      !!json && typeof json === "object" && "code" in json && json.code === "test_case_exists";
+    return {
+      ok: false,
+      exists,
+      message: formatRefusal(json, "บันทึกกรณีทดสอบไม่สำเร็จ ลองอีกครั้ง"),
+    };
+  }
   const passed = !!json && typeof json === "object" && "passed" in json && json.passed === true;
   return { ok: true, passed };
 }
@@ -84,5 +88,7 @@ export async function reportWrongPath(
   input: { body: string; answers: Answers },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const { res, json } = await send(`${base(formId)}/comments`, { ...input, kind: "wrong_path" });
-  return res.ok ? { ok: true } : { ok: false, message: errorMessage(json, res.status) };
+  return res.ok
+    ? { ok: true }
+    : { ok: false, message: formatRefusal(json, "ส่งความคิดเห็นไม่สำเร็จ ลองอีกครั้ง") };
 }

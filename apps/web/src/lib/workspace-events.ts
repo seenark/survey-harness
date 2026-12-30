@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { connectLive, type LiveEnv } from "@/lib/live-source";
+
 export type WorkspaceEvent = {
   type:
     | "form_created"
@@ -12,10 +14,41 @@ export type WorkspaceEvent = {
   clientId?: string;
 };
 
-/**
- * Subscribes to the session-scoped workspace stream. EventSource reconnects by itself;
- * `onReconnect` fires after every open following the first so callers can refetch what they missed.
- */
+// The server names each SSE frame after its type, so every type needs its own listener.
+const TYPES: Record<WorkspaceEvent["type"], true> = {
+  form_created: true,
+  draft_changed: true,
+  published: true,
+  response_submitted: true,
+  client_used: true,
+  client_revoked: true,
+};
+
+/** The session-scoped workspace stream. `onReconnect` fires when events may have been missed. */
+export function connectWorkspaceEvents(
+  onEvent: (event: WorkspaceEvent) => void,
+  onReconnect: () => void,
+  env?: LiveEnv,
+) {
+  return connectLive(
+    "/api/events",
+    {
+      types: Object.keys(TYPES),
+      onEvent: (e) => {
+        try {
+          onEvent(JSON.parse(e.data) as WorkspaceEvent);
+        } catch {
+          // ignore malformed frames
+        }
+      },
+      onOpen: (missed) => {
+        if (missed) onReconnect();
+      },
+    },
+    env,
+  );
+}
+
 export function useWorkspaceEvents(
   onEvent: (event: WorkspaceEvent) => void,
   onReconnect?: () => void,
@@ -23,20 +56,12 @@ export function useWorkspaceEvents(
   const handlers = useRef({ onEvent, onReconnect });
   handlers.current = { onEvent, onReconnect };
 
-  useEffect(() => {
-    const source = new EventSource("/api/events", { withCredentials: true });
-    let opened = false;
-    source.onopen = () => {
-      if (opened) handlers.current.onReconnect?.();
-      opened = true;
-    };
-    source.onmessage = (e) => {
-      try {
-        handlers.current.onEvent(JSON.parse(e.data) as WorkspaceEvent);
-      } catch {
-        // ignore malformed frames
-      }
-    };
-    return () => source.close();
-  }, []);
+  useEffect(
+    () =>
+      connectWorkspaceEvents(
+        (event) => handlers.current.onEvent(event),
+        () => handlers.current.onReconnect?.(),
+      ),
+    [],
+  );
 }

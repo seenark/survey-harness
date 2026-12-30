@@ -20,7 +20,6 @@ import { RichText } from "@/components/rich-text";
 import { collectErrors } from "./collect-errors";
 import {
   initialErrors,
-  isAnswered,
   leaveQuestion,
   pressButton,
   syncErrors,
@@ -724,9 +723,8 @@ export function FormRenderer({
       "input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),canvas",
     );
     // A matrix renders a wide and a narrow set of radios; only one of them is displayed.
-    Array.from(controls)
-      .find((c) => c.getClientRects().length > 0)
-      ?.focus({ preventScroll: true });
+    const shown = Array.from(controls).filter((c) => c.getClientRects().length > 0);
+    (shown.find((c) => c.dataset.missing) ?? shown[0])?.focus({ preventScroll: true });
     setTarget(null);
   }, [target, page]);
 
@@ -769,7 +767,7 @@ export function FormRenderer({
         paged || readOnly ? null : (
           <Progress
             t={t}
-            answered={sim.visibleQuestions.filter((id) => isAnswered(answers[id])).length}
+            answered={sim.answeredQuestions.length}
             total={sim.visibleQuestions.length}
           />
         )

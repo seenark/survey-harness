@@ -115,6 +115,15 @@ export function createSaveQueue(options: {
     }, ms);
   }
 
+  function lay(base: Answers): Answers {
+    const next = { ...base };
+    for (const [id, value] of Object.entries(unsaved.answers)) {
+      if (value === null) delete next[id];
+      else next[id] = value;
+    }
+    return next;
+  }
+
   function changed() {
     persist();
     if (status === "saved") report("idle");
@@ -194,12 +203,7 @@ export function createSaveQueue(options: {
       const own = of === token ? unsaved : nothing();
       token = of;
       unsaved = { ...stored, ...own, answers: { ...stored.answers, ...own.answers } };
-      const next = { ...base };
-      for (const [id, value] of Object.entries(unsaved.answers)) {
-        if (value === null) delete next[id];
-        else next[id] = value;
-      }
-      answers = next;
+      answers = lay(base);
       section = unsaved.sectionId ?? sectionId;
       gone = false;
       now();
@@ -222,13 +226,23 @@ export function createSaveQueue(options: {
       unsaved.sectionId = sectionId;
       changed();
     },
-    /** Moves the unsaved changes to the Partial response that now holds these answers. */
-    bind(next: string) {
-      if (next === token) return;
-      storage.removeItem(key(token));
+    /**
+     * `next` is the token that holds these answers now: the changes waiting under `from` move to it
+     * and are laid over `base`. Returns the answers to show.
+     */
+    bind(next: string, base: Answers = answers, from: string | null = token) {
+      if (next === from) return answers;
+      const stored = read(from);
+      const own = from === token ? unsaved : nothing();
+      unsaved = { ...stored, ...own, answers: { ...stored.answers, ...own.answers } };
+      storage.removeItem(key(from));
       token = next;
       persist();
+      answers = lay(base);
+      return answers;
     },
+    /** Every answer as the respondent has it now. */
+    current: () => answers,
     /** Resolves once every change is saved (saving at least once); rejects when a save fails. */
     async flush() {
       await flight?.catch(ignore);

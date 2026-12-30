@@ -16,6 +16,8 @@ export type Simulation = {
   visibleOptions: Record<string, string[]>;
   /** Visible questions that must be answered, in document order. */
   requiredQuestions: string[];
+  /** Visible questions with an answer that counts (a selection of only hidden options does not). */
+  answeredQuestions: string[];
   /** Visible Section ids in order. */
   visibleSections: string[];
   /** Every visible non-Section item id (groups, text blocks, images, rows, questions) in document order. */
@@ -82,6 +84,7 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
     visibleQuestions: [],
     visibleOptions: {},
     requiredQuestions: [],
+    answeredQuestions: [],
     visibleSections: [],
     visibleItems: [],
     failedRules: {},
@@ -122,6 +125,7 @@ export function simulateWithHooks(form: Form, answers: Answers, hooks: SimulateH
     if ("options" in q) raw = withoutHidden(q, raw, out.visibleOptions[q.id]!);
     const a = hooks.resolveAnswer ? hooks.resolveAnswer(q, raw, { required }) : raw;
     if (!isAnswered(a)) return;
+    out.answeredQuestions.push(q.id);
     effective[q.id] = a as AnswerValue;
     const failed = (q.validations ?? []).flatMap((v, index) =>
       evaluateRule(v.rule, effective) ? [] : [{ index, message: v.message }],

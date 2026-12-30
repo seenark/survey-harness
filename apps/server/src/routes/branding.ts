@@ -1,7 +1,7 @@
 import { IMAGE_MAX_BYTES } from "@coforms/engine";
 import { Elysia, t } from "elysia";
 
-import { IMAGE_FILE_ID, imageKey } from "../domain/branding";
+import { IMAGE_FILE_ID, IMAGE_TOO_LARGE, imageKey } from "../domain/branding";
 import { isPublicImage, listImages, removeImage, storeImage } from "../domain/images";
 import type { RouteDeps } from "./publish";
 
@@ -16,7 +16,8 @@ export const brandingRoutes = ({ db, sessionWorkspace, storage }: RouteDeps) => 
     const current = await sessionWorkspace(request);
     if (!current) return { status: 401, body: { error: "Unauthorized" } } as const;
     if (file.size > IMAGE_MAX_BYTES) {
-      return { status: 422, body: { error: "Image must be between 1 byte and 5 MB." } } as const;
+      const { message, ...refusal } = IMAGE_TOO_LARGE;
+      return { status: 422, body: { error: message, ...refusal } } as const;
     }
     const applied = await storeImage(db, storage, {
       workspaceId: current.workspace.id,
@@ -28,10 +29,12 @@ export const brandingRoutes = ({ db, sessionWorkspace, storage }: RouteDeps) => 
     });
     if (applied.ok) return { status: 200, body: { applied } } as const;
     if (applied.kind === "not_found") {
-      return { status: 404, body: { error: "Form not found" } } as const;
+      const body = { error: "Form not found", code: "form_not_found" };
+      return { status: 404, body } as const;
     }
-    const message = "message" in applied ? applied.message : "Could not add the image";
-    return { status: 422, body: { error: message } } as const;
+    const { code, params } =
+      applied.kind === "invalid_image" ? applied : { code: "image_not_added", params: undefined };
+    return { status: 422, body: { error: applied.message, code, params } } as const;
   };
 
   const notFound = () => Response.json({ error: "Image not found" }, { status: 404 });

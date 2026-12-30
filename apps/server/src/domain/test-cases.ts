@@ -8,6 +8,7 @@ import { getDraftStatus, type DraftStatus } from "./status";
 export type TestCaseResult =
   | { ok: true; created: boolean; status: DraftStatus }
   | { ok: false; kind: "not_found" }
+  | { ok: false; kind: "exists" }
   | { ok: false; kind: "invalid"; message: string; suggested_fix: string };
 
 /** Question ids and option values of a Form, to check that a test case talks about real things. */
@@ -65,10 +66,16 @@ export const testsLine = (status: DraftStatus) => {
   return `tests ${passing}/${status.tests.results.length} passing${uncovered > 0 ? `, ${uncovered} Condition(s) uncovered` : ""}`;
 };
 
-/** Creates or replaces (by name) a test case of the Draft. */
+/** Creates or replaces (by name) a test case of the Draft; `createOnly` refuses a taken name. */
 export async function upsertTestCase(
   db: Database,
-  input: { workspaceId: string; formId: string; testCase: TestCase; fromTry?: boolean },
+  input: {
+    workspaceId: string;
+    formId: string;
+    testCase: TestCase;
+    fromTry?: boolean;
+    createOnly?: boolean;
+  },
 ): Promise<TestCaseResult> {
   const { workspaceId, formId, testCase } = input;
   const owned = await db.form.findFirst({
@@ -81,12 +88,21 @@ export async function upsertTestCase(
   const problem = referenceCheck(status.document, testCase);
   if (problem) return { ok: false, kind: "invalid", ...problem };
 
-  const existing = await db.testCase.findUnique({
-    where: { formId_name: { formId, name: testCase.name } },
-  });
   const data = { answers: testCase.answers as object, expect: testCase.expect as object };
-  if (existing) await db.testCase.update({ where: { id: existing.id }, data });
-  else await db.testCase.create({ data: { formId, name: testCase.name, ...data } });
+  const row = { formId, name: testCase.name, ...data };
+  let existing = false;
+  if (input.createOnly) {
+    // One statement, so the unique (formId, name) decides between concurrent saves.
+    const { count } = await db.testCase.createMany({ data: row, skipDuplicates: true });
+    if (count === 0) return { ok: false, kind: "exists" };
+  } else {
+    const found = await db.testCase.findUnique({
+      where: { formId_name: { formId, name: testCase.name } },
+    });
+    existing = found !== null;
+    if (found) await db.testCase.update({ where: { id: found.id }, data });
+    else await db.testCase.create({ data: row });
+  }
   publish(formId, { type: "tests_changed" });
   await recordActivity(
     db,

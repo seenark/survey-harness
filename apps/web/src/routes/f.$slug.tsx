@@ -16,6 +16,13 @@ import {
   storedClaim,
 } from "@/lib/member-api";
 import {
+  forgetPartial,
+  openForm,
+  partialFollower,
+  rememberMember,
+  rememberPartial,
+} from "@/lib/open-form";
+import {
   AnswersTooLargeError,
   PartialExpiredError,
   PartialNotFoundError,
@@ -29,6 +36,7 @@ import {
   savePartial,
   submitPartial,
   uploadPartialFile,
+  type PartialFile,
   type PublicForm,
 } from "@/lib/public-api";
 import { createSaveQueue, safeStorage, type SaveStatus } from "@/lib/save-queue";
@@ -65,6 +73,8 @@ type Stage = "welcome" | "form" | "done";
 type CopyOffer = "offer" | "kept" | "dismissed";
 /** The notice about a newer Version: closed, open, or asking to confirm starting over. */
 type VersionPrompt = null | "notice" | "confirm";
+/** Whether the Form is on screen, and if not, why. */
+type Phase = "opening" | "ready" | "failed" | "expired" | "missing";
 
 /** A new partial starts from the Member's profile and the link's prefilled answers; the link wins. */
 function freshAnswers(form: Form, me: Me | null, params: URLSearchParams): Answers {
@@ -74,8 +84,10 @@ function freshAnswers(form: Form, me: Me | null, params: URLSearchParams): Answe
   };
 }
 
-const tokenKey = (slug: string) => `coforms:partial:${slug}`;
 const storage = safeStorage(() => localStorage);
+const network = { fetchMe, resumeMemberPartial, fetchPartial, forkPartial };
+const fileMeta = (files: PartialFile[]): FileMeta =>
+  Object.fromEntries(files.map((f) => [f.fileId, { filename: f.filename, size: f.size }]));
 
 const quietButton =
   "inline-flex min-h-11 items-center justify-center rounded-[var(--co-radius)] border border-[color:var(--co-border)] px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)]";
@@ -212,12 +224,14 @@ function Sheet({
 }
 
 /** Standalone message page (not found, load failure, expired) in the default branding. */
-function Notice({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+function Notice({ title, body, action }: { title: string; body?: string; action?: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col" style={themeStyle({} as Form)}>
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-16 text-center">
         <h1 className="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
-        <p className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]">{body}</p>
+        {body ? (
+          <p className="mt-4 max-w-prose text-lg text-[color:var(--co-muted)]">{body}</p>
+        ) : null}
         {action ? <div className="mt-8">{action}</div> : null}
       </main>
       <PoweredBy />
@@ -228,8 +242,9 @@ function Notice({ title, body, action }: { title: string; body: string; action?:
 function PublicFormPage() {
   const { slug } = Route.useParams();
   const latest = Route.useLoaderData();
-  const [checking, setChecking] = useState(true);
-  const [expired, setExpired] = useState(false);
+  const [phase, setPhase] = useState<Phase>("opening");
+  const [attempt, setAttempt] = useState(0);
+  const [brokenLink, setBrokenLink] = useState(false);
   const [live, setLive] = useState<PublicForm>(latest);
   const [stage, setStage] = useState<Stage>(latest.document.welcome ? "welcome" : "form");
   const [answers, setAnswers] = useState<Answers>({});
@@ -261,15 +276,34 @@ function PublicFormPage() {
     setLive(next);
   }, []);
 
+  const [onPartial] = useState(() =>
+    partialFollower({
+      slug,
+      network,
+      current: () => token.current,
+      member: () => member.current,
+      // The renderer stays mounted, so the respondent keeps their page and focus.
+      moved: (from, to, partial) => {
+        token.current = to;
+        rememberPartial(storage, slug, to, member.current);
+        show({ versionNumber: partial.versionNumber, document: partial.document });
+        setAnswers(saver.bind(to, partial.answers, from));
+        setFiles(fileMeta(partial.files));
+      },
+    }),
+  );
+
   const [saver] = useState(() =>
     createSaveQueue({
       slug,
       storage,
-      send: async (answers, sectionId) => {
-        const own = await ensureToken();
-        // A Section kept from before the Partial response pinned its Version may not exist in it.
-        const known = shown.current.sections.some((s) => s.id === sectionId);
-        await savePartial(own, answers, known ? sectionId : undefined);
+      send: async (_answers, sectionId) => {
+        await onPartial(await ensureToken(), (own) => {
+          // A Section kept from before the Partial response pinned its Version may not exist in it.
+          const known = shown.current.sections.some((s) => s.id === sectionId);
+          // Read late: a first save or a resume may have merged in another device's answers.
+          return savePartial(own, saver.current(), known ? sectionId : undefined);
+        });
       },
       failed: (error) => {
         if (error instanceof AnswersTooLargeError) return "too_large";
@@ -287,15 +321,16 @@ function PublicFormPage() {
   const forget = useCallback(() => {
     token.current = null;
     creating.current = null;
-    storage.removeItem(tokenKey(slug));
+    forgetPartial(storage, slug);
   }, [slug]);
 
   /** The Partial response stopped existing; only an expired one takes its unsaved changes along. */
   const expire = useCallback(
     (error: unknown) => {
       forget();
-      if (error instanceof PartialExpiredError) saver.clear();
-      setExpired(true);
+      const expired = error instanceof PartialExpiredError;
+      if (expired) saver.clear();
+      setPhase(expired ? "expired" : "missing");
     },
     [forget, saver],
   );
@@ -304,7 +339,7 @@ function PublicFormPage() {
   const startFresh = useCallback(() => {
     forget();
     saver.clear();
-    setExpired(false);
+    setPhase("ready");
     show(latest);
     const prefilled = freshAnswers(
       latest.document,
@@ -321,18 +356,15 @@ function PublicFormPage() {
     setStage(latest.document.welcome ? "welcome" : "form");
   }, [forget, latest, saver, show]);
 
-  // Resume from ?resume=<token>, a signed-in Member's unsent copy, or the token this browser
-  // stored; runs once on the client.
+  // Opens the Form once on the client, and again on "try again".
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const me = await fetchMe().catch(() => null);
-      if (cancelled) return;
-      member.current = me;
       const url = new URL(window.location.href);
 
       // Back from "keep a copy" sign-in: link the Response just sent, then show the ending again.
-      if (me && url.searchParams.has("keep")) {
+      if (url.searchParams.has("keep") && (await fetchMe().catch(() => null))) {
+        if (cancelled) return;
         url.searchParams.delete("keep");
         window.history.replaceState(null, "", url);
         const claim = storedClaim(slug);
@@ -341,71 +373,63 @@ function PublicFormPage() {
         if (claim && kept) forgetClaim(slug);
         setCopyOffer(kept ? "kept" : "dismissed");
         setStage("done");
-        setChecking(false);
+        setPhase("ready");
         return;
       }
 
-      const fromUrl = url.searchParams.get("resume");
-      const stored = storage.getItem(tokenKey(slug));
-      const resumed =
-        me && !fromUrl
-          ? await resumeMemberPartial(slug, stored ?? undefined).catch(() => null)
-          : null;
+      const link = url.searchParams.get("resume");
+      const opening = await openForm({ slug, link, storage, network });
       if (cancelled) return;
-      const saved = fromUrl ?? resumed?.token ?? stored;
-      if (!saved) {
-        const opened = saver.open(null, freshAnswers(latest.document, me, url.searchParams));
+      if (opening.kind === "failed") {
+        setPhase("failed");
+        return;
+      }
+      // The link stays in the address until opening worked, so that trying again still has it.
+      if (link !== null) {
+        url.searchParams.delete("resume");
+        window.history.replaceState(null, "", url);
+      }
+      member.current = opening.me;
+      setBrokenLink(opening.brokenLink);
+      if (opening.kind === "gone") {
+        if (opening.reason === "expired") saver.clear(opening.token);
+        setPhase(opening.reason);
+        return;
+      }
+      if (opening.kind === "fresh") {
+        const opened = saver.open(
+          null,
+          freshAnswers(latest.document, opening.me, url.searchParams),
+        );
         setAnswers(opened.answers);
         if (opened.restored) {
           setInitialSectionId(opened.sectionId);
           setStage("form");
         }
-        setChecking(false);
+        setPhase("ready");
         return;
       }
-      // A token from a link this browser did not create is someone else's: continue on a copy, so the
-      // link's owner cannot read or overwrite what is typed here.
-      const foreign = fromUrl !== null && fromUrl !== stored;
-      try {
-        const own = foreign ? await forkPartial(saved) : saved;
-        const partial = await fetchPartial(own);
-        if (cancelled) return;
-        token.current = own;
-        storage.setItem(tokenKey(slug), own);
-        show({ versionNumber: partial.versionNumber, document: partial.document });
-        const opened = saver.open(own, partial.answers, partial.sectionId ?? undefined);
-        setAnswers(opened.answers);
-        setFiles(
-          Object.fromEntries(
-            partial.files.map((f) => [f.fileId, { filename: f.filename, size: f.size }]),
-          ),
-        );
-        setInitialSectionId(opened.sectionId);
-        setStage(
-          Object.keys(opened.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
-        );
-        if (partial.newerVersionNumber !== null) setVersionPrompt("notice");
-      } catch (error) {
-        if (cancelled) return;
-        forget();
-        if (error instanceof PartialExpiredError) {
-          saver.clear(saved);
-          setExpired(true);
-        }
-      } finally {
-        if (!cancelled) {
-          if (fromUrl) {
-            url.searchParams.delete("resume");
-            window.history.replaceState(null, "", url);
-          }
-          setChecking(false);
-        }
+      const { partial } = opening;
+      token.current = opening.token;
+      rememberPartial(storage, slug, opening.token, opening.me);
+      show({ versionNumber: partial.versionNumber, document: partial.document });
+      if (opening.carryFrom !== undefined) {
+        saver.bind(opening.token, partial.answers, opening.carryFrom);
       }
+      const opened = saver.open(opening.token, partial.answers, partial.sectionId ?? undefined);
+      setAnswers(opened.answers);
+      setFiles(fileMeta(partial.files));
+      setInitialSectionId(opened.sectionId);
+      setStage(
+        Object.keys(opened.answers).length > 0 || !partial.document.welcome ? "form" : "welcome",
+      );
+      if (partial.newerVersionNumber !== null) setVersionPrompt("notice");
+      setPhase("ready");
     })();
     return () => {
       cancelled = true;
     };
-  }, [slug, forget, saver, show]);
+  }, [slug, attempt, saver, show]);
 
   /** The partial is created on the first answer; the Version it pins replaces what is on screen. */
   const ensureToken = useCallback(async (): Promise<string> => {
@@ -413,9 +437,16 @@ function PublicFormPage() {
     creating.current ??= createPartial(slug)
       .then((started) => {
         token.current = started.token;
-        storage.setItem(tokenKey(slug), started.token);
-        saver.bind(started.token);
+        rememberPartial(storage, slug, started.token, member.current);
         show(started);
+        // A Member may have a Partial response already: merge with it, never save over it.
+        setAnswers(saver.bind(started.token, { ...saver.current(), ...started.answers }));
+        if (Object.keys(started.answers).length > 0) {
+          // Only names the files already attached; the answers do not wait for it.
+          void fetchPartial(started.token)
+            .then((p) => setFiles((prev) => ({ ...fileMeta(p.files), ...prev })))
+            .catch(() => {});
+        }
         return started.token;
       })
       .catch((error) => {
@@ -443,26 +474,36 @@ function PublicFormPage() {
   }, [saver]);
 
   function onChange(next: Answers) {
+    // Changes made before the first save are kept under no token: note whose they are.
+    if (!token.current) rememberMember(storage, slug, member.current);
     setAnswers(next);
     saver.change(next);
   }
 
+  function expireIfGone(error: unknown) {
+    if (error instanceof PartialExpiredError || error instanceof PartialNotFoundError) {
+      expire(error);
+    }
+  }
+
   async function uploadFile(questionId: string, file: File) {
     try {
-      const res = await uploadPartialFile(await ensureToken(), questionId, file);
+      const res = await onPartial(await ensureToken(), (own) =>
+        uploadPartialFile(own, questionId, file),
+      );
       setFiles((prev) => ({ ...prev, [res.fileId]: { filename: res.filename, size: file.size } }));
       return res;
     } catch (error) {
-      if (error instanceof PartialExpiredError) expire(error);
+      expireIfGone(error);
       throw error;
     }
   }
 
   async function removeFile(_questionId: string, fileId: string) {
     try {
-      await deletePartialFile(await ensureToken(), fileId);
+      await onPartial(await ensureToken(), (own) => deletePartialFile(own, fileId));
     } catch (error) {
-      if (error instanceof PartialExpiredError) expire(error);
+      expireIfGone(error);
       throw error;
     }
     setFiles((prev) => {
@@ -489,7 +530,7 @@ function PublicFormPage() {
     saver.hold();
     try {
       if (own) {
-        await discardPartial(own).catch((error) => {
+        await onPartial(own, discardPartial).catch((error) => {
           if (!(error instanceof PartialNotFoundError || error instanceof PartialExpiredError)) {
             throw error;
           }
@@ -534,7 +575,7 @@ function PublicFormPage() {
       await saver.flush();
       // Answers changed while submitting must not reach, or recreate, the submitted token.
       saver.hold();
-      const outcome = await submitPartial(await ensureToken());
+      const outcome = await onPartial(await ensureToken(), submitPartial);
       if (outcome.ok) {
         // A signed-in Member's Response is linked already; anyone else may keep a copy later.
         if (member.current) setCopyOffer("kept");
@@ -556,8 +597,9 @@ function PublicFormPage() {
         if (outcome.message) setFailure(outcome.message);
       }
     } catch (error) {
-      if (error instanceof PartialExpiredError) expire(error);
-      else {
+      if (error instanceof PartialExpiredError || error instanceof PartialNotFoundError) {
+        expire(error);
+      } else {
         setFailure(
           error instanceof AnswersTooLargeError
             ? strings(live.document).answersTooLarge
@@ -573,20 +615,40 @@ function PublicFormPage() {
   const form = live.document;
   const t = strings(form);
 
-  if (checking) return null;
+  if (phase === "opening") return null;
 
-  if (expired) {
+  if (phase === "failed") {
     return (
       <Notice
-        title="คำตอบที่บันทึกไว้หมดอายุแล้ว"
-        body="คำตอบที่บันทึกไว้จะเก็บไว้ 30 วัน โปรดเริ่มกรอกใหม่อีกครั้ง"
+        title={t.loadFailed}
+        action={
+          <button
+            type="button"
+            onClick={() => {
+              setPhase("opening");
+              setAttempt((n) => n + 1);
+            }}
+            className={primaryButton}
+          >
+            {t.retry}
+          </button>
+        }
+      />
+    );
+  }
+
+  if (phase === "expired" || phase === "missing") {
+    return (
+      <Notice
+        title={phase === "expired" ? t.answersExpired : t.answersGone}
+        body={phase === "expired" ? t.expiryRule : undefined}
         action={
           <button
             type="button"
             onClick={startFresh}
             className="inline-flex min-h-12 items-center justify-center rounded-[var(--co-radius)] bg-[var(--co-brand)] px-6 text-lg font-medium text-[color:var(--co-on-brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--co-brand)] focus-visible:ring-offset-2"
           >
-            เริ่มใหม่
+            {t.startAgain}
           </button>
         }
       />
@@ -596,6 +658,14 @@ function PublicFormPage() {
   return (
     <div className="flex min-h-svh flex-col" style={themeStyle(form)}>
       <div className="flex-1">
+        {brokenLink && stage !== "done" ? (
+          <p
+            role="alert"
+            className="mx-auto w-full max-w-2xl px-5 pt-6 text-base text-[color:var(--co-error)] @md:px-8"
+          >
+            {t.brokenLink}
+          </p>
+        ) : null}
         {stage === "welcome" ? (
           <WelcomeCard form={form} onStart={() => setStage("form")} />
         ) : stage === "done" ? (

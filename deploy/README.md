@@ -9,7 +9,8 @@ Create `~/coforms/.env.prod` on the host first, from `deploy/env.prod.example`
 - Caddy: `/api/*`, `/mcp*`, `/.well-known/*` -> server; `/<S3_BUCKET>/*` -> RustFS (path-style presigned
   URLs, `S3_PUBLIC_ENDPOINT` = `PUBLIC_URL`); everything else -> web.
 - Server runs `prisma migrate deploy` on every start.
-- Request bodies are capped at 3 MB (Caddy and the server); the bucket path allows 25 MB. Containers have
+- Request bodies are capped at 3 MB (Caddy and the server). `POST` to a Form's `logo` and `images` routes
+  allows 5184 KiB (a 5 MiB image plus form overhead); the bucket path allows 25 MB. Containers have
   memory limits (server/web 512m, postgres/rustfs 1g, caddy 128m).
 - Caddy adds `nosniff`, `Referrer-Policy` and `X-Frame-Options: DENY`. Bucket responses get a sandbox CSP;
   `/<S3_BUCKET>/uploads/*` is always served as an attachment, logos stay inline.
@@ -17,6 +18,17 @@ Create `~/coforms/.env.prod` on the host first, from `deploy/env.prod.example`
 - `ALLOWED_EMAILS` (comma-separated) decides who gets a workspace to build Forms; empty means every account gets one. Any Google account can sign up as a Member (answers only, no workspace).
 - Admin API mutations under `/api/*` (except `/api/auth/*` and `/api/public/*`) require an `Origin` header equal to `BETTER_AUTH_URL`.
 - Generate secrets with `openssl rand -hex 32`.
+
+## Applying a Caddyfile change
+
+`deploy/Caddyfile` is mounted into the running Caddy, and its admin API is off, so `up -d --build` alone
+does not load a change. After `scripts/deploy.sh`, restart Caddy on the host:
+
+```sh
+cd ~/coforms && docker compose -f compose.prod.yaml --env-file .env.prod restart caddy
+```
+
+The image limit change (5 MB images and logos) needs this once. Until then uploads over 3 MB get a 413.
 
 ## Backups
 

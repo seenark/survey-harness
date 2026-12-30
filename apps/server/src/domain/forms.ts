@@ -4,6 +4,7 @@ import {
   publishedIdsOf,
   renameAnswers,
   renameExpectations,
+  stripRichText,
   validate,
   walkItems,
   type Answers,
@@ -104,35 +105,47 @@ export async function getForm(
   };
 }
 
+/**
+ * Per Form: the Draft's title, and whether the Draft differs from the live Version (true when there
+ * is none). Compared in the database, where jsonb equality ignores key order.
+ */
+export async function draftSummaries(db: Pick<Database, "$queryRaw">, formIds: string[]) {
+  const rows = await db.$queryRaw<{ formId: string; title: string; draftDiffers: boolean }[]>`
+    SELECT d."formId", d."document"->>'title' AS "title",
+      d."document" IS DISTINCT FROM (
+        SELECT v."document" FROM "version" v
+        WHERE v."formId" = d."formId" ORDER BY v."number" DESC LIMIT 1
+      ) AS "draftDiffers"
+    FROM "draft" d WHERE d."formId" = ANY(${formIds})`;
+  return new Map(
+    rows.map((r) => [r.formId, { title: stripRichText(r.title), draftDiffers: r.draftDiffers }]),
+  );
+}
+
 export async function listForms(db: Database, workspaceId: string) {
   const forms = await db.form.findMany({
     where: { workspaceId },
     include: {
       draft: { select: { updatedAt: true } },
-      versions: {
-        orderBy: { number: "desc" },
-        take: 1,
-        select: { number: true, revisionNumber: true },
-      },
-      revisions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
+      versions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
       activity: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 },
       _count: { select: { responses: true } },
     },
     orderBy: { createdAt: "desc" },
   });
-  return forms.map((f) => {
-    const live = f.versions[0] ?? null;
-    return {
-      id: f.id,
-      slug: f.slug,
-      title: f.title,
-      updatedAt: f.draft?.updatedAt ?? f.createdAt,
-      liveVersion: live?.number ?? null,
-      draftDiffers: !live || live.revisionNumber !== (f.revisions[0]?.number ?? 0),
-      responseCount: f._count.responses,
-      latestActivity: f.activity[0] ? toActivity(f.activity[0]) : null,
-    };
-  });
+  const summaries = await draftSummaries(
+    db,
+    forms.map((f) => f.id),
+  );
+  return forms.map((f) => ({
+    id: f.id,
+    slug: f.slug,
+    ...summaries.get(f.id)!,
+    updatedAt: f.draft?.updatedAt ?? f.createdAt,
+    liveVersion: f.versions[0]?.number ?? null,
+    responseCount: f._count.responses,
+    latestActivity: f.activity[0] ? toActivity(f.activity[0]) : null,
+  }));
 }
 
 export type ApplyResult =
@@ -157,11 +170,22 @@ export type ApplyResult =
       inUse?: { imageId: string; items: string[] };
     };
 
+type ApplyInput<Ops> = {
+  workspaceId: string;
+  formId: string;
+  ops: Ops;
+  actor: Actor;
+  images?: readonly FormImage[];
+  removeImages?: readonly string[];
+};
+type BuildOperations<R> = (locked: Form) => readonly Operation[] | { refusal: R };
+type Refused<R> = { ok: false; kind: "refused"; refusal: R };
+
 const optionPath = (op: { id: string; optionValue?: string }) =>
   op.optionValue ? `${op.id}.options[${op.optionValue}]` : op.id;
 
 /** What an Operation touched: stored on the Revision (`ids`, `detail`) and, as `detail`, on its activity entry. */
-function describeOperation(op: Operation): Required<RevisionOperation> {
+export function describeOperation(op: Operation): Required<RevisionOperation> {
   const of = (ids: string[], detail: ActivityParams = {}): Required<RevisionOperation> => ({
     type: op.type,
     ids,
@@ -232,7 +256,7 @@ function issueParams(issue: Issue): ActivityParams {
  * Moves stored comments and Test cases along with `renames`, applied to each row in order so that swaps
  * within one batch come out right. Returns which of the two changed.
  */
-async function followRenames(
+export async function followRenames(
   db: Pick<Database, "comment" | "testCase">,
   formId: string,
   renames: readonly Rename[],
@@ -288,23 +312,25 @@ async function followRenames(
  * in one transaction; the Draft row is locked so concurrent edits get consecutive Revision numbers.
  * Ids that a published Version already used cannot be renamed. Comments and Test cases follow a rename in
  * the same transaction. Returns the validation issues of the result and logs the error/warning issues this
- * write introduced.
+ * write introduced. `ops` may instead be built from the locked Draft, so nothing can change in between;
+ * that function may refuse, and when it returns no operations nothing is written.
  */
-export async function applyDraftOperations(
+export function applyDraftOperations(
   db: Database,
-  input: {
-    workspaceId: string;
-    formId: string;
-    ops: readonly Operation[];
-    actor: Actor;
-    images?: readonly FormImage[];
-    removeImages?: readonly string[];
-  },
-): Promise<ApplyResult> {
-  const { workspaceId, formId, ops, actor } = input;
+  input: ApplyInput<readonly Operation[]>,
+): Promise<ApplyResult>;
+export function applyDraftOperations<R>(
+  db: Database,
+  input: ApplyInput<BuildOperations<R>>,
+): Promise<ApplyResult | Refused<R>>;
+export async function applyDraftOperations<R>(
+  db: Database,
+  input: ApplyInput<readonly Operation[] | BuildOperations<R>>,
+): Promise<ApplyResult | Refused<R>> {
+  const { workspaceId, formId, actor } = input;
   const lines: { kind: string; params: ActivityParams }[] = [];
   let moved = { comments: false, tests: false };
-  const result = await db.$transaction(async (tx): Promise<ApplyResult> => {
+  const result = await db.$transaction(async (tx): Promise<ApplyResult | Refused<R>> => {
     const owned = await tx.form.findFirst({
       where: { id: formId, workspaceId },
       select: { id: true },
@@ -317,6 +343,9 @@ export async function applyDraftOperations(
     const versions = await tx.version.findMany({ where: { formId }, select: { document: true } });
     const publishedIds = publishedIdsOf(versions.map((v) => loadDocument(v.document)));
     const stored = loadDocument(rows[0]!.document);
+    const built = typeof input.ops === "function" ? input.ops(stored) : input.ops;
+    if ("refusal" in built) return { ok: false, kind: "refused", refusal: built.refusal };
+    const ops = built;
     const before: Form = input.images?.length
       ? { ...stored, images: [...(stored.images ?? []), ...input.images] }
       : stored;
@@ -356,6 +385,9 @@ export async function applyDraftOperations(
     const fresh = issues.filter((i) => i.severity !== "suggestion" && !known.has(issueKey(i)));
 
     const last = await tx.revision.aggregate({ where: { formId }, _max: { number: true } });
+    if (typeof input.ops === "function" && ops.length === 0) {
+      return { ok: true, document: form, revision: last._max.number ?? 0, issues, notes: [] };
+    }
     const number = (last._max.number ?? 0) + 1;
     const library = (type: string, ids: readonly string[]): Required<RevisionOperation>[] =>
       ids.map((id) => ({ type, ids: [id], detail: { id } }));
@@ -405,7 +437,7 @@ export async function applyDraftOperations(
       notes: applied.notes ?? [],
     };
   });
-  if (result.ok) {
+  if (result.ok && lines.length > 0) {
     publish(formId, { type: "draft_changed", revision: result.revision });
     publishWorkspace(workspaceId, { type: "draft_changed", formId });
     if (moved.comments) publish(formId, { type: "comments_changed" });

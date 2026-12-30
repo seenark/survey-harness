@@ -13,7 +13,12 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 
 import { contrastWarning } from "../domain/branding";
 import { resolveComment, getOpenFeedback } from "../domain/comments";
-import { applyDraftOperations, getForm } from "../domain/forms";
+import {
+  applyDraftOperations,
+  draftSummaries,
+  getForm,
+  type RevisionOperation,
+} from "../domain/forms";
 import { addImageFromUrl } from "../domain/images";
 import { requestPublish } from "../domain/publish";
 import { revertToRevision } from "../domain/revisions";
@@ -125,26 +130,92 @@ function outlineItem(item: Item, admin: ReadonlySet<string>): Record<string, unk
   return o;
 }
 
-/** Ids touched by anyone but this client in Revisions newer than this client's latest one. */
-async function adminEdited(
-  db: HandlerContext["db"],
-  formId: string,
-  clientId: string,
-): Promise<Set<string>> {
+type Children = Item[][];
+const childrenOf = (item: Item): Children => {
+  if (item.type === "row") return item.columns;
+  if (item.type === "group") return [item.items];
+  return [("children" in item ? item.children : undefined) ?? []];
+};
+
+/** Every Section and item by id: its own fields, and the ids under it in order. */
+function nodesOf(form: Form) {
+  const nodes = new Map<string, { own: string; children: string[][] }>();
+  const add = (node: object & { id: string }, children: Children) => {
+    nodes.set(node.id, {
+      own: JSON.stringify({ ...node, items: undefined, children: undefined, columns: undefined }),
+      children: children.map((list) => list.map((i) => i.id)),
+    });
+    for (const item of children.flat()) add(item, childrenOf(item));
+  };
+  for (const section of form.sections) add(section, [section.items]);
+  return nodes;
+}
+
+/**
+ * What a revert changed: Form fields, ids added or altered (a container also when its contents were
+ * reordered), and ids it removed.
+ */
+function documentChanges(before: Form, after: Form) {
+  const was = nodesOf(before);
+  const now = nodesOf(after);
+  const kept = (ids: string[]) => ids.filter((id) => was.has(id) && now.has(id));
+  const shape = (children: string[][]) => JSON.stringify(children.map(kept));
+  const ids = [...now].flatMap(([id, node]) => {
+    const old = was.get(id);
+    return old && old.own === node.own && shape(old.children) === shape(node.children) ? [] : [id];
+  });
+  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => {
+    const [a, b] = [before, after].map((form) =>
+      key === "sections"
+        ? JSON.stringify(kept(form.sections.map((s) => s.id)))
+        : JSON.stringify(form[key as keyof Form]),
+    );
+    return a !== b;
+  });
+  return { fields, ids, removed: [...was.keys()].filter((id) => !now.has(id)) };
+}
+
+/**
+ * What the admin changed in Revisions newer than this client's latest one: item and section ids, the
+ * Form's own fields, and ids a revert removed.
+ */
+async function adminEdited(db: HandlerContext["db"], formId: string, clientId: string) {
   const rows = await db.revision.findMany({
     where: { formId },
     orderBy: { number: "desc" },
     take: 50,
-    select: { authorClientId: true, authorKind: true, operations: true },
+    select: { number: true, authorClientId: true, authorKind: true, operations: true },
   });
   const ids = new Set<string>();
+  const fields = new Set<string>();
+  const removed = new Set<string>();
+  const reverts: number[] = [];
   for (const r of rows) {
     if (r.authorKind === "ai" && r.authorClientId === clientId) break;
     if (r.authorKind !== "admin") continue;
-    for (const op of r.operations as { ids?: string[] }[])
+    for (const op of r.operations as Partial<RevisionOperation>[]) {
       for (const id of op.ids ?? []) ids.add(id);
+      if (op.type === "set_form") {
+        for (const field of (op.detail?.fields ?? []) as string[]) fields.add(field);
+      }
+      if (op.type === "revert") reverts.push(r.number);
+    }
   }
-  return ids;
+  // A revert records no ids, so compare its document with the one it replaced.
+  if (reverts.length) {
+    const found = await db.revision.findMany({
+      where: { formId, number: { in: reverts.flatMap((n) => [n - 1, n]) } },
+      select: { number: true, document: true },
+    });
+    const documents = new Map(found.map((r) => [r.number, r.document as unknown as Form]));
+    for (const n of reverts) {
+      const changes = documentChanges(documents.get(n - 1)!, documents.get(n)!);
+      for (const field of changes.fields) fields.add(field);
+      for (const id of changes.ids) ids.add(id);
+      for (const id of changes.removed) removed.add(id);
+    }
+  }
+  return { ids, fields, removed };
 }
 
 type Handlers = { [N in ToolName]: Handler<N> };
@@ -152,34 +223,40 @@ type Handlers = { [N in ToolName]: Handler<N> };
 export const handlers: Handlers = {
   async list_forms({ query, cursor, limit }, { db, p }) {
     const take = limit ?? 20;
+    // The title lives in the Draft document; the `title` column keeps the one given at creation.
+    const matching = query
+      ? await db.$queryRaw<{ formId: string }[]>`
+          SELECT d."formId" FROM "draft" d JOIN "form" f ON f."id" = d."formId"
+          WHERE f."workspaceId" = ${p.workspaceId}
+            AND position(lower(${query}) in lower(d."document"->>'title')) > 0`
+      : null;
     const rows = await db.form.findMany({
       where: {
         workspaceId: p.workspaceId,
-        ...(query ? { title: { contains: query, mode: "insensitive" } } : {}),
+        ...(matching ? { id: { in: matching.map((m) => m.formId) } } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
         draft: { select: { updatedAt: true } },
-        versions: {
-          orderBy: { number: "desc" },
-          take: 1,
-          select: { number: true, revisionNumber: true },
-        },
-        revisions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
+        versions: { orderBy: { number: "desc" }, take: 1, select: { number: true } },
         _count: { select: { responses: true } },
       },
     });
     const page = rows.slice(0, take);
+    const summaries = await draftSummaries(
+      db,
+      page.map((f) => f.id),
+    );
     return text({
       forms: page.map((f) => {
-        const live = f.versions[0];
+        const summary = summaries.get(f.id)!;
         return {
           formId: f.id,
-          title: f.title,
-          live: live?.number ?? null,
-          draftChanged: !live || live.revisionNumber !== (f.revisions[0]?.number ?? 0),
+          title: summary.title,
+          live: f.versions[0]?.number ?? null,
+          draftChanged: summary.draftDiffers,
           responses: f._count.responses,
           updatedAt: (f.draft?.updatedAt ?? f.createdAt).toISOString(),
         };
@@ -212,11 +289,16 @@ export const handlers: Handlers = {
           : {}),
       });
     }
-    const admin = await adminEdited(c.db, formId, c.p.clientId);
+    const changes = await adminEdited(c.db, formId, c.p.clientId);
+    const admin = changes.ids;
+    const present = allIds(doc);
+    const removed = [...changes.removed].filter((id) => !present.has(id));
     const out: Record<string, unknown> = {
       formId,
       title: stripRichText(doc.title),
       url: designUrl(c, formId),
+      ...(changes.fields.size ? { admin: [...changes.fields] } : {}),
+      ...(removed.length ? { adminRemoved: removed } : {}),
       ...(doc.layout ? { layout: doc.layout } : {}),
       sections: doc.sections.map((s) => ({
         id: s.id,
@@ -366,9 +448,9 @@ export const handlers: Handlers = {
     for (const [index, testCase] of cases.entries()) {
       const r = await upsertTestCase(c.db, { ...target, testCase });
       if (!r.ok) {
-        return r.kind === "not_found"
-          ? NOT_FOUND
-          : text({ error: r.message, index, fix: r.suggested_fix, saved }, true);
+        return r.kind === "invalid"
+          ? text({ error: r.message, index, fix: r.suggested_fix, saved }, true)
+          : NOT_FOUND;
       }
       saved.push(testCase.name);
     }

@@ -1,46 +1,134 @@
+import { walkItems, type Form } from "@coforms/engine";
 import { Button } from "@coforms/ui/components/button";
 import { Input } from "@coforms/ui/components/input";
 import { Textarea } from "@coforms/ui/components/textarea";
 import { cn } from "@coforms/ui/lib/utils";
 import { PencilIcon } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { RichText } from "@/components/rich-text";
-import { patchText, type TextEditInput } from "@/lib/form-live";
+import { patchText, TextEditError, type TextEditInput } from "@/lib/form-live";
 import { BLANK_TEXT_MESSAGE } from "@/lib/messages";
 
 const HINT = "คลิกเพื่อแก้ข้อความ";
 
+type Target = Omit<TextEditInput, "value" | "from">;
+type LostText = { target: Target; text: string };
+
+/** Set by the mounted `LostTexts`; an editor reports here as it is torn down. */
+let keepLost: (lost: LostText) => void = () => {};
+
+function targetExists(form: Form, { id, field, optionValue }: Target): boolean {
+  if (id === "form") return true;
+  let found = field !== "option" && form.sections.some((s) => s.id === id);
+  walkItems(form, (item) => {
+    if (item.id !== id) return;
+    found =
+      field !== "option" ||
+      ("options" in item && item.options.some((o) => o.value === optionValue));
+  });
+  return found;
+}
+
+/**
+ * A live update that deletes a text also unmounts its open editor. This keeps what was typed there on
+ * screen so it can be copied.
+ */
+export function LostTexts({ form }: { form: Form }) {
+  const [lost, setLost] = useState<LostText[]>([]);
+  useEffect(() => {
+    keepLost = (entry) => setLost((list) => [...list, entry]);
+    return () => {
+      keepLost = () => {};
+    };
+  }, []);
+  return lost.map((entry, i) =>
+    targetExists(form, entry.target) ? null : (
+      <div key={i} role="alert" className="space-y-2 rounded-md border p-3 text-sm">
+        <p>ข้อความที่คุณกำลังแก้ถูกลบไปแล้ว คัดลอกข้อความของคุณได้จากช่องนี้</p>
+        <Textarea readOnly aria-label="ข้อความของคุณ" value={entry.text} />
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => setLost((list) => list.filter((x) => x !== entry))}
+        >
+          ปิด
+        </Button>
+      </div>
+    ),
+  );
+}
+
+function failureMessage(error: unknown, value: string): string {
+  const code = error instanceof TextEditError ? error.code : undefined;
+  if (code === "text_target_unknown") {
+    return "ข้อความนี้ถูกลบไปแล้ว คัดลอกข้อความของคุณไว้ก่อนปิดช่องนี้";
+  }
+  // A blank value is only refused for a title or label; an optional text is removed instead.
+  if (code === "text_edit_invalid") {
+    return value.trim() ? "ใช้ข้อความนี้ไม่ได้ ลองแก้แล้วบันทึกอีกครั้ง" : BLANK_TEXT_MESSAGE;
+  }
+  if (code === "text_field_refused") return "แก้ข้อความส่วนนี้จากหน้านี้ไม่ได้";
+  return "บันทึกไม่สำเร็จ ลองอีกครั้ง";
+}
+
 /** The inline editor: one line for titles, labels and captions; Markdown with a live preview for the rest. */
 function TextEditor({
+  target,
   initial,
   block,
   label,
   onSave,
   onClose,
 }: {
+  target: Target;
   initial: string;
   /** Markdown body (textarea + preview tab) instead of a single line. */
   block: boolean;
   label: string;
-  onSave: (value: string) => Promise<void>;
+  onSave: (value: string, from: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [value, setValue] = useState(initial);
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The Draft's text after it changed under this editor. */
+  const [conflict, setConflict] = useState<string | null>(null);
+  // The text this editor opened with: live updates change `initial` while it is open.
+  const from = useRef(initial);
+  const typed = useRef(initial);
+  const closed = useRef(false);
+  const unmounted = useRef(() => {});
+  unmounted.current = () => {
+    if (!closed.current && typed.current !== from.current) {
+      keepLost({ target, text: typed.current });
+    }
+  };
+  useEffect(() => () => unmounted.current(), []);
 
+  const change = (next: string) => {
+    typed.current = next;
+    setValue(next);
+  };
+  const close = () => {
+    closed.current = true;
+    onClose();
+  };
   const save = async () => {
     if (saving) return;
+    if (value === from.current) return close();
     setSaving(true);
     setError(null);
+    setConflict(null);
     try {
-      await onSave(value);
-      onClose();
-    } catch {
-      // A blank value only fails when it is a title or label; an optional text is removed instead.
-      setError(value.trim() ? "บันทึกไม่สำเร็จ ลองอีกครั้ง" : BLANK_TEXT_MESSAGE);
+      await onSave(value, from.current);
+      close();
+    } catch (e) {
+      if (e instanceof TextEditError && e.code === "text_conflict" && e.current !== undefined) {
+        setConflict(e.current);
+      } else setError(failureMessage(e, value));
       setSaving(false);
     }
   };
@@ -48,7 +136,7 @@ function TextEditor({
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      close();
     } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !block)) {
       e.preventDefault();
       void save();
@@ -92,7 +180,7 @@ function TextEditor({
           aria-label={label}
           value={value}
           disabled={saving}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
           className="min-h-24 text-sm"
         />
@@ -102,7 +190,7 @@ function TextEditor({
           aria-label={label}
           value={value}
           disabled={saving}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
         />
       )}
@@ -111,13 +199,48 @@ function TextEditor({
           {error}
         </span>
       ) : null}
+      {conflict !== null ? (
+        <span role="alert" className="block space-y-2">
+          <span className="block">ข้อความนี้ถูกแก้ไประหว่างที่คุณเปิดช่องนี้</span>
+          {[
+            ["ข้อความล่าสุด", conflict],
+            ["ข้อความของคุณ", value],
+          ].map(([name, text]) => (
+            <span key={name} className="block rounded-md border p-2">
+              <span className="block text-xs text-muted-foreground">{name}</span>
+              <span className="block break-words whitespace-pre-wrap">{text || "(ว่าง)"}</span>
+            </span>
+          ))}
+        </span>
+      ) : null}
       <span className="flex gap-2">
-        <Button type="button" size="sm" disabled={saving} onClick={() => void save()}>
-          บันทึก
-        </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onClose}>
-          ยกเลิก
-        </Button>
+        {conflict !== null ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving}
+              onClick={() => {
+                from.current = conflict;
+                void save();
+              }}
+            >
+              ใช้ข้อความของฉัน
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
+              ใช้ข้อความล่าสุด
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="button" size="sm" disabled={saving} onClick={() => void save()}>
+              บันทึก
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={close}>
+              ยกเลิก
+            </Button>
+          </>
+        )}
       </span>
     </span>
   );
@@ -137,7 +260,7 @@ export function EditableText({
   children,
 }: {
   formId: string;
-  edit: Omit<TextEditInput, "value">;
+  edit: Target;
   initial: string;
   block: boolean;
   label: string;
@@ -148,12 +271,13 @@ export function EditableText({
   if (open) {
     return (
       <TextEditor
+        target={edit}
         initial={initial}
         block={block}
         label={label}
         onClose={() => setOpen(false)}
-        onSave={async (value) => {
-          if (value !== initial) await patchText(formId, [{ ...edit, value }]);
+        onSave={async (value, from) => {
+          await patchText(formId, [{ ...edit, from, value }]);
           onSaved();
         }}
       />
@@ -211,14 +335,13 @@ export function OptionLabelEdit({
   if (open) {
     return (
       <TextEditor
+        target={{ id: questionId, field: "option", optionValue }}
         initial={label}
         block={false}
         label={`ป้ายตัวเลือก ${label}`}
         onClose={() => setOpen(false)}
-        onSave={async (value) => {
-          if (value !== label) {
-            await patchText(formId, [{ id: questionId, field: "option", optionValue, value }]);
-          }
+        onSave={async (value, from) => {
+          await patchText(formId, [{ id: questionId, field: "option", optionValue, from, value }]);
           onSaved();
         }}
       />

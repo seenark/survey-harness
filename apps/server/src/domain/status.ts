@@ -31,7 +31,10 @@ export type DraftStatus = {
 const unique = (ids: (string | undefined)[]) => [...new Set(ids.filter((id) => id !== undefined))];
 
 /** Validation and test state of a Form's Draft. Used by the readiness sheet, MCP tools and the publish gate. */
-export async function getDraftStatus(db: Database, formId: string): Promise<DraftStatus | null> {
+export async function getDraftStatus(
+  db: Pick<Database, "draft" | "testCase">,
+  formId: string,
+): Promise<DraftStatus | null> {
   const draft = await db.draft.findUnique({ where: { formId } });
   if (!draft) return null;
   const parsed = parseForm(draft.document);
