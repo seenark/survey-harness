@@ -13,6 +13,7 @@ import { childSlots } from "../tree";
 import { simulate, simulateWithHooks, type ConditionSite } from "../simulate";
 import type { Issue, Params } from "./issue";
 import { buildComponents, type Component } from "./components";
+import { witnessDomains, type DomainOf } from "./domains";
 import { conditionSites, optionsOf, type Model, type QInfo } from "./model";
 
 export const MAX_COMBINATIONS = 10_000;
@@ -110,15 +111,15 @@ function answerParams(answers: Answers, ids: readonly string[]): Params {
   };
 }
 
-/** Enumerates the answer combinations of one component's varied questions (capped at MAX_COMBINATIONS). */
+/**
+ * Enumerates the combinations of one component's varied questions, `domains[k]` being the values of
+ * `vary[k]` (capped at MAX_COMBINATIONS). `visit` returns true to stop early.
+ */
 function forEachCombination(
-  comp: Component,
-  lits: Map<string, Literals>,
-  visit: (answers: Answers) => void,
+  vary: readonly QInfo[],
+  domains: readonly (readonly (AnswerValue | undefined)[])[],
+  visit: (answers: Answers) => unknown,
 ): { total: number; capped: boolean } {
-  const { vary } = comp;
-  const domains = vary.map((i) => candidates(i, lits.get(i.q.id)));
-
   let total = 1;
   for (const d of domains) total *= d.length;
   const count = Math.min(total, MAX_COMBINATIONS);
@@ -128,14 +129,17 @@ function forEachCombination(
     let rest = n;
     for (let k = vary.length - 1; k >= 0; k--) {
       const d = domains[k]!;
-      const v = d[rest % d.length]!.value;
+      const v = d[rest % d.length];
       rest = Math.floor(rest / d.length);
       if (v !== undefined) answers[vary[k]!.q.id] = v;
     }
-    visit(answers);
+    if (visit(answers) === true) break;
   }
   return { total, capped: total > MAX_COMBINATIONS };
 }
+
+const baseDomains = (vary: readonly QInfo[], lits: Map<string, Literals>) =>
+  vary.map((i) => candidates(i, lits.get(i.q.id)).map((c) => c.value));
 
 type Best = { n: number; answers: Answers };
 
@@ -150,7 +154,9 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
 
   const visibleEver = new Set<string>();
   const emptyOptions = new Map<string, Answers>();
-  const never = new Set<string>();
+  /** Items no tried answers show; true when that proves no answers can. */
+  const never = new Map<string, boolean>();
+  let domainOf: DomainOf | undefined;
   const sectionOf = (id: string) => model.byId.get(id)!.ancestors.at(-1)!;
 
   // Longest path: components are independent, so their longest paths add up.
@@ -167,7 +173,8 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   for (const comp of comps) {
     let top: Best = { n: -1, answers: {} };
     const pages = new Map<string, Best>();
-    const { total, capped: isCapped } = forEachCombination(comp, lits, (answers) => {
+    const domains = baseDomains(comp.vary, lits);
+    const { total, capped: isCapped } = forEachCombination(comp.vary, domains, (answers) => {
       const sim = simulate(comp.form, answers);
       const visible = new Set(sim.visibleQuestions);
       for (const id of visible) visibleEver.add(id);
@@ -185,13 +192,27 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
     });
     bestTotal.push(top);
     for (const [s, b] of pages) bestPage.set(s, [...(bestPage.get(s) ?? []), b]);
-    if (isCapped) {
-      if (!capped || total > capped.total) capped = { comp, total };
-    } else {
-      // A capped component may have missed the states that show a member.
-      for (const i of comp.questions) if (!visibleEver.has(i.q.id)) never.add(i.q.id);
-      for (const s of comp.sections) if (!visibleEver.has(s)) never.add(s);
-    }
+    if (isCapped && (!capped || total > capped.total)) capped = { comp, total };
+
+    // Only items still unseen need the wider search, so the other checks keep their values.
+    const unseen = [...comp.questions.map((i) => i.q.id), ...comp.sections].filter(
+      (id) => !visibleEver.has(id),
+    );
+    if (unseen.length === 0) continue;
+    domainOf ??= witnessDomains(model, allSources(model));
+    const wide = comp.vary.map(domainOf);
+    const search = forEachCombination(
+      comp.vary,
+      wide.map((d) => [...d.values, undefined]),
+      (answers) => {
+        const sim = simulate(comp.form, answers);
+        for (const id of sim.visibleQuestions) visibleEver.add(id);
+        for (const id of sim.visibleSections) visibleEver.add(id);
+        return unseen.every((id) => visibleEver.has(id));
+      },
+    );
+    const certain = !search.capped && wide.every((d) => d.exact);
+    for (const id of unseen) if (!visibleEver.has(id)) never.set(id, certain);
   }
 
   const merge = (parts: Best[]): Answers => Object.assign({}, ...parts.map((p) => p.answers));
@@ -199,13 +220,19 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
   const pageCount = (s: string) =>
     (plainPage.get(s) ?? 0) + (bestPage.get(s) ?? []).reduce((n, b) => n + b.n, 0);
 
+  const uncertain = (id: string) =>
+    `No tried answers show ${id}, but not every possible answer could be tried, so this does not block publishing. Check its show_if`;
+
   for (const s of form.sections) {
-    if (!never.has(s.id) || unreliable.has(s.id)) continue;
+    const certain = never.get(s.id);
+    if (certain === undefined || unreliable.has(s.id)) continue;
     issues.push({
       code: "section_never_visible",
-      severity: "error",
-      message: `Section ${s.id} can never be shown: no combination of answers satisfies its show_if \`${s.show_if}\`.`,
-      params: { sectionId: s.id, source: s.show_if! },
+      severity: certain ? "error" : "warning",
+      message: certain
+        ? `Section ${s.id} can never be shown: no combination of answers satisfies its show_if \`${s.show_if}\`.`
+        : `${uncertain(s.id)} \`${s.show_if}\`.`,
+      params: { sectionId: s.id, source: s.show_if!, ...(!certain && { uncertain: true }) },
       location: { sectionId: s.id, field: "show_if" },
       suggested_fix: {
         description: `Change the show_if of ${s.id} so some answers make it visible, or remove the section.`,
@@ -215,15 +242,20 @@ export function exploreIssues(form: Form, model: Model, unreliable: ReadonlySet<
 
   for (const i of model.list) {
     const q = i.q;
-    if (!never.has(q.id) || unreliableAll.has(q.id)) continue;
+    const certain = never.get(q.id);
+    if (certain === undefined || unreliableAll.has(q.id)) continue;
     if (i.ancestors.some((a) => model.byId.has(a) && never.has(a))) continue;
+    const source = q.show_if ? ` \`${q.show_if}\`` : "";
     issues.push({
       code: "question_never_visible",
-      severity: "error",
-      message: `${q.id} can never be shown: no combination of answers satisfies its show_if${q.show_if ? ` \`${q.show_if}\`` : ""}.`,
+      severity: certain ? "error" : "warning",
+      message: certain
+        ? `${q.id} can never be shown: no combination of answers satisfies its show_if${source}.`
+        : `${uncertain(q.id)}${source}.`,
       params: {
         questionId: q.id,
         ...(q.show_if !== undefined && { source: q.show_if }),
+        ...(!certain && { uncertain: true }),
       },
       location: { questionId: q.id, field: "show_if" },
       suggested_fix: {
@@ -372,7 +404,8 @@ export function reachableOutcomes(
   const lits = collectLiterals(model);
   let anyCapped = false;
   for (const comp of buildComponents(form, model).comps) {
-    const { capped } = forEachCombination(comp, lits, (answers) => {
+    const domains = baseDomains(comp.vary, lits);
+    const { capped } = forEachCombination(comp.vary, domains, (answers) => {
       simulateWithHooks(comp.form, answers, {
         onCondition(s, result) {
           const k = site(s);
